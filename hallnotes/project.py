@@ -167,9 +167,20 @@ def _keep_history(src, pf):
         f.unlink()
 
 
+def remove_variants(src):
+    """Start fresh: delete the recording's preview variants (variants/ in its work folder). Exports stay.
+    Returns how many audio files were removed."""
+    d = work_dir(src) / "variants"
+    if not d.is_dir() or d.parent.parent != folder(src):   # only this recording's own variants folder
+        return 0
+    n = sum(1 for _ in d.rglob("*.wav"))
+    shutil.rmtree(d)
+    return n
+
+
 def archive(src):
     """Start fresh: move the project file into history/ as archived-<last saved>, kept for good.
-    Variants and exports stay where they are. Returns the archived path, or None if there was no project."""
+    Exports stay where they are. Returns the archived path, or None if there was no project."""
     pf = project_file(src)
     if not pf.exists():
         return None

@@ -85,8 +85,8 @@ one back. Variants are never overwritten either: each new one gets the next free
 reads **Open project** for recordings that already have one, and the list marks them.
 
 To begin again from the recommendations, click **Start fresh** (in the notice shown when a project opens, or
-in the Finish panel). The project moves to `history/` as `archived-…`, where it is kept for good. Variants
-and exports stay where they are.
+in the Finish panel). The project moves to `history/` as `archived-…`, where it is kept for good, and its
+preview variants are deleted. Exports stay where they are.
 
 ### Optional: faster limiter
 

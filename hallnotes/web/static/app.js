@@ -121,7 +121,9 @@ function showTab(t) {
 async function analyze() {
   const path = $("#file").value;
   if (!path) return;
-  await busy("Analyzing (loudness, structure, noises)…", async () => {
+  // Opening a project measures the recording again too (measurements aren't stored in the project).
+  const opening = S.withProject && S.withProject.has(path);
+  await busy(opening ? "Opening the project (measuring the recording)…" : "Analyzing (loudness, structure, noises)…", async () => {
     const r = await api("/api/analyze", { path });
     S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
@@ -234,7 +236,7 @@ function projectNotice(p, path, projectFile) {
     $("#pd-title").textContent = "This recording already has a project";
     $("#pd-text").textContent = `Found a project already started for ${rec}, last saved ${when(p.modified)}. It will be opened, with your settings, previews and exports.`;
     file = `${S.root}/${projectFile}`;
-    fresh = "To start fresh instead, click Start fresh: the project moves to its history folder and a new one starts from the recommendations. Nothing is deleted.";
+    fresh = "To start fresh instead, click Start fresh: the project moves to its history folder, its preview variants are deleted, and a new one starts from the recommendations. Exports are kept.";
   }
   $("#pd-path").textContent = file; $("#pd-fresh").textContent = fresh; $("#pd-skip").checked = false;
   $("#pd-copy").textContent = "Copy path";
@@ -256,19 +258,21 @@ async function startFresh() {
   const msg = (hasProject ? "Move this project to its history folder and start a new one from the recommendations?"
     : S.project && S.project.imported_from ? "Start a new project from the recommendations instead of the settings saved earlier?"
     : "Start over from the recommendations?") +
-    "\n\nThe recording is analyzed again, and your settings, applied recommendations and list of previews here are replaced. Variant and export files stay on disk" +
+    "\n\nThe recording is analyzed again, your settings and applied recommendations are replaced, and the preview variants (A, B, C…) are deleted. Exports stay on disk" +
     (hasProject ? ", and the old project file is kept in history." : ".");
   if (!confirm(msg)) return false;
-  let archived = null;
-  try { archived = (await api("/api/project/start-fresh", { path: S.path })).archived; }
+  const pl = $("#player"); pl.pause(); pl.removeAttribute("src");   // stop playing a variant about to be deleted
+  let archived = null, removed = 0;
+  try { ({ archived, variants_removed: removed } = await api("/api/project/start-fresh", { path: S.path })); }
   catch (e) { status("Couldn't start fresh: " + e.message); return false; }
-  const pl = $("#player"); pl.pause(); pl.removeAttribute("src");
   S.project = null;
   $("#file").value = S.path;
+  markProject(S.path, false);       // the project is in history now: this is a new analysis
   await analyze();                  // a new analysis: measurements, noise candidates and recommendations
   if (S.project) return false;      // shouldn't happen: the project was just moved aside
   await saveProject(true);          // the new project replaces any 0.1 settings for good
-  status(archived ? `Analyzed again and started fresh. The old project is in ${archived}.` : "Analyzed again and started fresh from the recommendations.");
+  const gone = removed ? ` Deleted ${removed} preview file${removed === 1 ? "" : "s"}.` : "";
+  status((archived ? `Analyzed again and started fresh. The old project is in ${archived}.` : "Analyzed again and started fresh from the recommendations.") + gone);
   return true;
 }
 function renderProjectInfo() {

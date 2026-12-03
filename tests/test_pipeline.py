@@ -157,6 +157,12 @@ def test_start_fresh_archives_and_keeps(tmp_path, monkeypatch):
     names = [f.name for f in project.history_dir(src).glob("*.json")]
     assert dest.name in names                              # ... but the archived project is kept
     assert len([n for n in names if not n.startswith("archived-")]) == 2
+    ex = project.excerpt_dir(src, 1.0, 4.0)                # start fresh deletes the variants, keeps exports
+    ex.mkdir(parents=True); (ex / "O.wav").write_bytes(b""); (ex / "A.wav").write_bytes(b"")
+    out = project.exports_dir(src); out.mkdir(parents=True); (out / "piece_320k.mp3").write_bytes(b"x")
+    assert project.remove_variants(src) == 2
+    assert not (project.work_dir(src) / "variants").exists() and (out / "piece_320k.mp3").exists()
+    assert project.remove_variants(src) == 0
 
 
 def test_exports_default_to_project_folder(raw):
@@ -223,7 +229,7 @@ def test_server_project_flow(raw):
     pk = client.get("/api/peaks", params={"path": name, "a": 9.0, "b": 10.0, "n": 1000}).json()
     assert pk["t0"] == 9.0 and len(pk["min"]) == len(pk["max"]) >= 1000 and pk["dt"] <= 0.0011
     fresh = client.post("/api/project/start-fresh", json={"path": name}).json()
-    assert fresh["archived"].startswith("hallnotes/synthetic/history/archived-")
+    assert fresh["archived"].startswith("hallnotes/synthetic/history/archived-") and "variants_removed" in fresh
     assert client.post("/api/analyze", json={"path": name}).json()["project"] is None
 
 

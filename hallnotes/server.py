@@ -393,13 +393,14 @@ def api_save_project(req: ProjectReq):
 @app.post("/api/project/start-fresh")
 def api_start_fresh(req: PathReq):
     """Move the recording's project into its history folder (kept, never pruned), so the next save starts a
-    new project. Variants and exports stay on disk. The cached analysis is dropped, so the page analyzes the
-    recording again (with the current detectors and preferences)."""
+    new project, and delete its preview variants. Exports stay on disk. The cached analysis is dropped, so the
+    page analyzes the recording again (with the current detectors and preferences)."""
     src = _safe(req.path)
     dest = project.archive(src)
+    removed = project.remove_variants(src)
     for k in [k for k in _ANALYSIS if k[0] == str(src)]:
         del _ANALYSIS[k]
-    return {"archived": _rel_root(dest) if dest else None}
+    return {"archived": _rel_root(dest) if dest else None, "variants_removed": removed}
 
 
 @app.get("/api/spectrogram")
