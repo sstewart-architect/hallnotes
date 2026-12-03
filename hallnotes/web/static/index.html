@@ -8,10 +8,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hallnotes</title>
 <link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231c1a18'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' font-weight='bold' fill='%239c8056' text-anchor='middle'%3EH%3C/text%3E%3C/svg%3E">
 </head>
 <body>
 <header>
-  <div class="brand">Hall<span>notes</span></div>
+  <div class="brand">Hallnotes</div>
   <select id="file"></select>
   <button id="analyze" class="primary">Analyze</button>
   <span id="status"></span>
@@ -34,6 +35,8 @@
         <button id="btn-noise" disabled>Use as noise region</button>
         <button id="btn-repair" disabled>Add repair here</button>
         <button id="btn-music" disabled>Set music span</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button id="btn-selall" class="quiet" disabled title="Select the whole recording (⌘A / Ctrl+A)">Select all</button>
       </div>
     </div>
 

@@ -57,6 +57,7 @@ async function init() {
   $("#btn-noise").onclick = () => { S.cfg.noise_region = S.sel.map(r2); refresh(); };
   $("#btn-repair").onclick = () => { addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
   $("#btn-music").onclick = () => { S.cfg.music = S.sel.map(r2); refresh(); };
+  $("#btn-selall").onclick = selectAll;
   $("#btn-save").onclick = () => busy("Saving…", async () => {
     const r = await api("/api/config", { path: S.path, config: S.cfg }); status("Saved " + r.saved);
   });
@@ -78,7 +79,7 @@ async function analyze() {
     S.cfg = Object.assign({ title: path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, ""), artist: "" }, clone(base));
     if (r.saved) status("Loaded your saved settings for this file.");
     else S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
-    refresh(); renderVariants(); showTab("recs");
+    refresh(); updateSel(); renderVariants(); showTab("recs");
   });
 }
 
@@ -86,8 +87,23 @@ function refresh() { renderRecs(); renderSettings(); renderRepairs(); renderNois
 
 // ---------- waveform ----------
 const W = { cv: null, ctx: null, drag: null };
+// Canvas colours come from the CSS custom properties in style.css, so the waveform follows the theme.
+const C = {};
+function loadColors() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ["wave", "music", "applause", "noise", "repair", "accent", "accent-hover", "accent-dim", "text", "muted", "sans"])
+    C[k] = cs.getPropertyValue(`--${k}`).trim();
+}
+function rgba(hex, a) {
+  const n = parseInt(hex.replace("#", ""), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+function selectAll() {
+  if (!S.a) return;
+  S.sel = [0, S.a.duration]; updateSel(); drawWave();
+}
 function setupWave() {
-  W.cv = $("#wave"); W.ctx = W.cv.getContext("2d");
+  W.cv = $("#wave"); W.ctx = W.cv.getContext("2d"); loadColors();
   const x2t = (x) => S.view[0] + (x / W.cv.clientWidth) * (S.view[1] - S.view[0]);
   W.cv.addEventListener("mousedown", (e) => { if (!S.a) return; W.drag = x2t(e.offsetX); S.sel = [W.drag, W.drag]; });
   W.cv.addEventListener("mousemove", (e) => {
@@ -119,8 +135,10 @@ function setupWave() {
 function updateSel() {
   const on = !!S.sel;
   ["#btn-preview", "#btn-orig", "#btn-noise", "#btn-repair", "#btn-music"].forEach((b) => $(b).disabled = !on);
+  $("#btn-selall").disabled = !S.a;
+  $("#selinfo").classList.toggle("nums", on);
   $("#selinfo").textContent = on ? `Selection ${fmt(S.sel[0])} – ${fmt(S.sel[1])} (${(S.sel[1] - S.sel[0]).toFixed(2)} s, RAW time)`
-    : "Drag on the waveform to select. Click a gold marker to hear a noise candidate. Scroll to zoom, double-click to reset.";
+    : "Drag on the waveform to select. Click a marker to hear a noise candidate. Scroll to zoom, double-click to reset.";
 }
 function drawWave() {
   const cv = W.cv, ctx = W.ctx, dpr = window.devicePixelRatio || 1;
@@ -131,13 +149,13 @@ function drawWave() {
   const [v0, v1] = S.view, t2x = (t) => ((t - v0) / (v1 - v0)) * w;
   const band = (a, b, col, y0 = 0, y1 = H) => { const x0 = t2x(a), x1 = t2x(b); if (x1 < 0 || x0 > w) return; ctx.fillStyle = col; ctx.fillRect(x0, y0, Math.max(1, x1 - x0), y1 - y0); };
   const c = S.cfg, A = S.a;
-  (A.applause || []).forEach(([a, b]) => band(a, b, "rgba(224,147,74,.16)"));
-  if (c.trim) { band(0, c.trim[0] || 0, "rgba(0,0,0,.55)"); if (c.trim[1]) band(c.trim[1], A.duration, "rgba(0,0,0,.55)"); }
-  if (c.noise_region) band(c.noise_region[0], c.noise_region[1], "rgba(106,163,224,.35)");
-  (c.repairs || []).forEach((r) => (r.events || []).forEach(([a, b]) => band(a, b, r.enabled === false ? "rgba(224,106,106,.15)" : "rgba(224,106,106,.5)")));
+  (A.applause || []).forEach(([a, b]) => band(a, b, rgba(C.applause, .16)));
+  if (c.trim) { band(0, c.trim[0] || 0, "rgba(0,0,0,.5)"); if (c.trim[1]) band(c.trim[1], A.duration, "rgba(0,0,0,.5)"); }
+  if (c.noise_region) band(c.noise_region[0], c.noise_region[1], rgba(C.noise, .32));
+  (c.repairs || []).forEach((r) => (r.events || []).forEach(([a, b]) => band(a, b, r.enabled === false ? rgba(C.repair, .15) : rgba(C.repair, .45))));
   // waveform
   const P = A.peaks, mid = H / 2;
-  ctx.fillStyle = "#c9b98f";
+  ctx.fillStyle = C.wave;
   const i0 = Math.max(0, Math.floor(v0 / P.dt)), i1 = Math.min(P.max.length, Math.ceil(v1 / P.dt));
   const step = Math.max(1, Math.floor((i1 - i0) / w));
   for (let i = i0; i < i1; i += step) {
@@ -148,21 +166,21 @@ function drawWave() {
   }
   // markers
   const vline = (t, col, dash = []) => { const x = t2x(t); if (x < 0 || x > w) return; ctx.strokeStyle = col; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); ctx.stroke(); ctx.setLineDash([]); };
-  if (c.music) { vline(c.music[0], "#6fbf8a"); vline(c.music[1], "#6fbf8a"); }
-  if (c.opening) vline(c.opening.end, "#6aa3e0", [4, 4]);
-  if (c.duck) vline(c.duck[0], "#e0934a", [2, 3]);
-  if (c.fade_out) { vline(c.fade_out[0], "#e0934a"); }
+  if (c.music) { vline(c.music[0], C.music); vline(c.music[1], C.music); }
+  if (c.opening) vline(c.opening.end, C.noise, [4, 4]);
+  if (c.duck) vline(c.duck[0], C.applause, [2, 3]);
+  if (c.fade_out) { vline(c.fade_out[0], C.applause); }
   (A.noise_candidates || []).forEach((n) => {
     const x = t2x((n.t0 + n.t1) / 2); if (x < 0 || x > w) return;
-    ctx.fillStyle = n === S.hlCand ? "#fff" : (n.at_loud_peak ? "#8a6a2c" : "#d9a441");
+    ctx.fillStyle = n === S.hlCand ? C.text : (n.at_loud_peak ? C["accent-dim"] : C["accent-hover"]);
     ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x - 5, 12); ctx.lineTo(x + 5, 12); ctx.fill();
   });
-  if (S.sel) band(S.sel[0], S.sel[1], "rgba(255,255,255,.12)");
+  if (S.sel) band(S.sel[0], S.sel[1], rgba(C.text, .1));
   // playhead of the current variant (preview time -> RAW time)
   const pl = $("#player");
-  if (S.excerpt && !pl.paused) vline(S.excerpt[0] + pl.currentTime, "#fff");
+  if (S.excerpt && !pl.paused) vline(S.excerpt[0] + pl.currentTime, C.text);
   // time ruler
-  ctx.fillStyle = "#8e93a0"; ctx.font = "10px system-ui";
+  ctx.fillStyle = C.muted; ctx.font = `10px ${C.sans}`;
   const span = v1 - v0, ticks = [1, 2, 5, 10, 15, 30, 60, 120].find((s) => span / s < 12) || 300;
   for (let t = Math.ceil(v0 / ticks) * ticks; t < v1; t += ticks) { const x = t2x(t); ctx.fillRect(x, H - 4, 1, 4); ctx.fillText(fmt(t).replace(/\.\d+$/, ""), x + 3, H - 5); }
 }
@@ -249,7 +267,7 @@ function renderSettings() {
     c.ride ? field("", h("span", { class: "muted" }, "thr"), num(c.ride, "thr_db", null, 1), h("span", { class: "muted" }, "ratio"), num(c.ride, "ratio", null, 0.1)) : null,
     field("Target", num(c, "target_lufs", null, 0.5), h("span", { class: "muted" }, "LUFS, ceiling"), num(c, "ceiling_db", null, 0.1), h("span", { class: "muted" }, "dBTP")),
     h("h3", {}, "Raw JSON"),
-    h("textarea", { rows: 8, style: "width:100%;background:#0e1013;color:#c9c5bc;border:1px solid #2c313a;border-radius:6px;font:12px ui-monospace,monospace",
+    h("textarea", { rows: 8,
       onchange: (e) => { try { S.cfg = JSON.parse(e.target.value); refresh(); } catch (err) { status("JSON error: " + err.message); } } }, JSON.stringify(c, null, 1)),
   ].filter(Boolean));
 }
@@ -375,7 +393,8 @@ function selectVariant(i, autoplay = false) {
   renderVariants();
 }
 window.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && S.a) { e.preventDefault(); selectAll(); return; }
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= S.variants.length) selectVariant(n - 1);
   if (e.key === " " && S.variants.length) { e.preventDefault(); const pl = $("#player"); pl.paused ? pl.play() : pl.pause(); }

@@ -36,4 +36,4 @@ hallnotes = "hallnotes.cli:main"
 include = ["hallnotes*"]
 
 [tool.setuptools.package-data]
-hallnotes = ["web/static/*"]
+hallnotes = ["web/static/*", "web/static/fonts/*"]

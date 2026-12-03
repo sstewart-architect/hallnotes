@@ -151,3 +151,6 @@ GPL-3.0-or-later. Copyright (C) 2026 Scott Allen Stewart.
 The showcase audio in `docs/samples/` is not covered by the GPL: it is copyright the composer and
 performers and licensed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/).
 See [docs/samples/LICENSE.md](docs/samples/LICENSE.md).
+
+The bundled fonts in `hallnotes/web/static/fonts/` (Cormorant Garamond and Inter) are licensed under the
+SIL Open Font License 1.1; see [their README](hallnotes/web/static/fonts/README.md).
