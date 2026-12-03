@@ -47,7 +47,7 @@ def main(argv=None):
             print(f"   {h['n']:2}  {h['t0']:8.2f}-{h['t1']:<8.2f} {h['kind']:7} +{h['rise_db']:4.1f} dB  {h['guess']}")
         print("\nRecommendations:")
         for x in recs:
-            tag = {"warn": "!", "info": "i", "suggest": "*"}[x["level"]]
+            tag = {"warn": "!", "info": "i", "suggest": "*", "option": "+"}[x["level"]]
             print(f" {tag} {x['reason']}")
         print("\nSuggested config:\n" + json.dumps(cfg, default=float))
     elif args.cmd == "render":

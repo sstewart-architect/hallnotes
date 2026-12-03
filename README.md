@@ -39,9 +39,14 @@ In the app:
 2. Read the **Recommendations**: apply them one at a time or with **Apply all suggestions**.
 3. Check the **Noises** tab: **Play** a candidate to hear 3 seconds at master level, and choose a preset
    from **repair as…** for the ones you want removed.
-4. Select a passage on the waveform and click **Render preview of selection**. Change a setting and render
+4. Check where the music starts and ends and where the applause starts. Zoom in until you can see the
+   moment (the time under the mouse is shown), or click there, **Play original**, and pause on what you hear.
+   Then click **Music start**, **Music end** or **Applause duck start** (keys S, E, D): each is set at the
+   playhead, or at the selection if nothing is playing.
+5. Select a passage on the waveform and click **Render preview of selection**. Change a setting and render
    again to compare versions A, B, C… against the level-matched original.
-5. Click **Render full piece and export**. Your work is saved in a project automatically as you go (see
+6. Tick the files you want under **Files to export** (all four are ticked to start with) and click
+   **Render full piece and export**. Your work is saved in a project automatically as you go (see
    below).
 
 ## Projects
@@ -139,9 +144,9 @@ hallnotes render hallnotes/piece.hallnotes-project.json [--web]   # full render 
 ```
 
 `render` takes a project file, or a settings file with a `"src"` key (see [examples/](examples/)), and
-writes the same files as **Render full piece and export**, to `hallnotes/<recording>/exports/` unless the
-settings give an `out_dir`. `--web` adds the website MP3. All times in settings are seconds in the RAW file,
-which is the time shown on the waveform.
+writes the 24-bit master, CD WAV and MP3 to `hallnotes/<recording>/exports/` unless the settings give an
+`out_dir`. `--web` adds the website MP3. All times in settings files are seconds in the RAW file; the app shows
+and takes them as minutes:seconds, like the waveform.
 
 ## Preferences
 
@@ -149,6 +154,11 @@ Recommendations use targets and thresholds from a preferences file. Copy
 [examples/preferences.example.json](examples/preferences.example.json), edit it, and pass
 `--prefs my-prefs.json`. The defaults are -19 LUFS, -1.3 dBTP, reverb -12 dB wet, +1.5 dB air, no
 compression, and widening only for near-mono sources (L/R correlation above 0.9).
+
+A new project covers the whole file: no head cut, applause duck or fade-out, and loudness measured from start
+to end. The music start and end that Hallnotes detects are offered as recommendations (**Cut the head**,
+**Music span**, **Applause duck**, **Fade out**) for you to apply once you've checked the markers on the
+waveform. Set `"auto_timing": true` to apply them to new projects automatically.
 
 ## Troubleshooting
 

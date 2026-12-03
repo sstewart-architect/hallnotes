@@ -12,5 +12,6 @@
   "head_room_s": 1.0,
   "duck_db_ensemble": -6,
   "duck_db_loud_applause": -18,
-  "applause_fade_s": 5.0
+  "applause_fade_s": 5.0,
+  "auto_timing": false
 }

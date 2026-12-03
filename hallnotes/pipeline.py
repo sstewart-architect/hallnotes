@@ -276,17 +276,31 @@ def output_paths(cfg):
     return out_dir, stem
 
 
-def master_and_export(cfg):
+EXPORT_FORMATS = ("master", "cd", "mp3")   # 24-bit master WAV, 16-bit 44.1 kHz CD WAV, tagged 320k MP3
+
+
+def master_and_export(cfg, formats=EXPORT_FORMATS):
     """Full render + deliverables in the output folder (default hallnotes/<recording>/exports/, so nothing next
-    to the RAW is overwritten): 24-bit master, 16-bit CD WAV, tagged 320k MP3."""
+    to the RAW is overwritten): any of 24-bit master, 16-bit CD WAV, tagged 320k MP3. The CD WAV and MP3 are
+    made from the master, which is written to a temporary file if it isn't wanted itself."""
+    formats = set(formats)
     c = normalize(cfg)
     y, sr, rep = render(c)
     out_dir, stem = output_paths(c)
     out_dir.mkdir(parents=True, exist_ok=True)
     base = str(out_dir / stem)
-    master_wav = f"{base}_master_24bit_{sr // 1000}k.wav"
-    sf.write(master_wav, y, sr, subtype="PCM_24")
-    rep["files"] = measure.export(master_wav, base, c["title"], c["artist"])
+    keep = "master" in formats
+    master_wav = f"{base}_master_24bit_{sr // 1000}k.wav" if keep else f"{base}_master_tmp.wav"
+    files = []
+    if keep or formats & {"cd", "mp3"}:
+        sf.write(master_wav, y, sr, subtype="PCM_24")
+        try:
+            files = ([master_wav] if keep else []) + measure.export(master_wav, base, c["title"], c["artist"],
+                                                                     cd="cd" in formats, mp3="mp3" in formats)
+        finally:
+            if not keep and os.path.exists(master_wav):
+                os.remove(master_wav)
+    rep["files"] = files
     return rep
 
 

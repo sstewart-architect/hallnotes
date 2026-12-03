@@ -22,6 +22,14 @@ const fmt = (t) => {
   return `${sign}${m}:${s.toFixed(2).padStart(5, "0")}`;
 };
 const r2 = (x) => Math.round(x * 100) / 100;
+// "1:23.45", "83.45" or "1:02:03.5" -> seconds; "" -> null; anything else -> NaN
+function parseT(s) {
+  s = String(s).trim();
+  if (!s) return null;
+  const parts = s.split(":");
+  if (parts.length > 3 || parts.some((p) => !/^\d+(\.\d*)?$|^\.\d+$/.test(p.trim()))) return NaN;
+  return parts.reduce((t, p) => t * 60 + parseFloat(p), 0);
+}
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function status(msg, busy = false, el = $("#status")) { el.textContent = msg; el.classList.toggle("busy", busy); }
 async function api(url, body) {
@@ -79,6 +87,10 @@ async function init() {
   setupWave();
   $("#btn-preview").onclick = renderPreview;
   $("#btn-orig").onclick = () => playClip(S.sel[0], S.sel[1], 0);
+  fmtBoxes().forEach((b) => b.addEventListener("change", () => { $("#btn-export").disabled = !chosenFormats().length; markDirty(); }));
+  $("#mk-start").onclick = () => markAt("start");
+  $("#mk-end").onclick = () => markAt("end");
+  $("#mk-duck").onclick = () => markAt("duck");
   $("#btn-noise").onclick = () => { S.cfg.noise_region = S.sel.map(r2); refresh(); };
   $("#btn-repair").onclick = () => { addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
   $("#btn-music").onclick = () => { S.cfg.music = S.sel.map(r2); refresh(); };
@@ -114,6 +126,7 @@ async function analyze() {
     S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
     S.excerpts = []; S.exports = []; S.project = r.project; S.projectFile = r.project_file; S.savedAt = null;
+    showFormats();   // all four, unless the project says otherwise
     const p = r.project;
     S.suggested = r.suggested;
     S.cfg = Object.assign({ title: defaultTitle(path), artist: "" }, clone(p ? p.settings : r.suggested));
@@ -124,6 +137,7 @@ async function analyze() {
       S.sel = inRec(p.selection) || null;
       S.excerpts = (p.excerpts || []).map((ex) => ({ excerpt: inRec(ex.excerpt), items: ex.items.map(fromStored) }));
       S.exports = p.exports || [];
+      showFormats(p.export_formats);
       if (S.excerpts.length) showExcerpt(S.excerpts.length - 1);
       S.savedAt = p.imported_from ? null : p.modified;
       status(p.imported_from ? `Imported your settings from ${p.imported_from}; they'll be saved in the project.`
@@ -177,7 +191,7 @@ function saveProject(quiet = false, force = false) {
 function projectData() {
   return { created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], view: S.view,
     selection: S.sel, excerpts: S.excerpts.map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(toStored) })),
-    exports: S.exports };
+    exports: S.exports, export_formats: chosenFormats() };
 }
 async function saveNow(quiet, force) {
   if (!S.path) return;
@@ -249,6 +263,7 @@ async function startFresh() {
   const pl = $("#player"); pl.pause(); pl.removeAttribute("src");
   S.project = null; S.savedAt = null; S.applied = new Set(); S.prev = {};
   S.excerpts = []; S.exports = []; S.variants = []; S.excerpt = null; S.active = -1;
+  showFormats();
   S.view = [0, S.a.duration]; S.sel = null;
   S.cfg = Object.assign({ title: defaultTitle(S.path), artist: "" }, clone(S.suggested));
   S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
@@ -345,6 +360,8 @@ function setupWave() {
   const x2t = (x) => Math.min(S.a.duration, Math.max(0, S.view[0] + (x / W.cv.clientWidth) * (S.view[1] - S.view[0])));   // never outside the recording
   const xOf = (e) => e.clientX - W.cv.getBoundingClientRect().left;   // works outside the canvas too
   W.cv.addEventListener("mousedown", (e) => { if (!S.a) return; W.drag = x2t(xOf(e)); S.sel = [W.drag, W.drag]; });
+  W.cv.addEventListener("mousemove", (e) => { if (S.a && W.drag == null) { S.hover = x2t(xOf(e)); drawWave(); } });
+  W.cv.addEventListener("mouseleave", () => { S.hover = null; drawWave(); });
   window.addEventListener("mousemove", (e) => {   // on the window, so dragging past either end stops at 0 or the end
     if (W.drag == null) return;
     const t = x2t(xOf(e)); S.sel = [Math.min(W.drag, t), Math.max(W.drag, t)]; drawWave();
@@ -368,13 +385,23 @@ function setupWave() {
     }
     const t = x2t(e.offsetX), k = e.deltaY > 0 ? 1.25 : 0.8;
     let a = t - (t - S.view[0]) * k, b = t + (S.view[1] - t) * k;
-    if (b - a < 0.5) return;
+    if (b - a < 0.05) return;   // down to 50 ms across, to find where a note or the applause starts
     S.view = [Math.max(0, a), Math.min(S.a.duration, b)]; drawWave();
   }, { passive: false });
   W.cv.addEventListener("dblclick", () => { if (S.a) { S.view = [0, S.a.duration]; drawWave(); } });
   window.addEventListener("resize", drawWave);
   const pl = $("#player");
   pl.addEventListener("timeupdate", drawWave);
+  // Moving the player's position: the line on the waveform follows (scrolling to it if it's off screen),
+  // and playback starts from there.
+  pl.addEventListener("seeked", () => {
+    if (S.codeSeek && Date.now() - S.codeSeek < 1000) { S.codeSeek = 0; return; }
+    const t = rawPlayTime();
+    if (t != null && S.a && (t < S.view[0] || t > S.view[1])) { const half = (S.view[1] - S.view[0]) / 2; setView(t - half, t + half); }
+    drawWave();
+    if (pl.paused && pl.getAttribute("src") && pl.currentTime < pl.duration - 0.05) play(pl);
+  });
+  pl.addEventListener("play", () => { const tick = () => { drawWave(); if (!pl.paused) requestAnimationFrame(tick); }; tick(); });
   pl.addEventListener("play", renderVariants); pl.addEventListener("pause", renderVariants);
   pl.addEventListener("error", () => {   // say so instead of failing silently
     if (!pl.getAttribute("src")) return;
@@ -386,6 +413,7 @@ function updateSel() {
   const on = !!S.sel;
   ["#btn-preview", "#btn-orig", "#btn-noise", "#btn-repair", "#btn-music"].forEach((b) => $(b).disabled = !on);
   $("#btn-selall").disabled = !S.a;
+  ["#mk-start", "#mk-end", "#mk-duck"].forEach((b) => $(b).disabled = !S.a);
   $("#selinfo").classList.toggle("nums", on);
   $("#selinfo").textContent = on ? `Selection ${fmt(S.sel[0])} – ${fmt(S.sel[1])} (${(S.sel[1] - S.sel[0]).toFixed(2)} s, RAW time)`
     : "Drag on the waveform to select. Click a marker to hear a noise candidate. Scroll to zoom, Shift+scroll or drag the bar below to move, double-click to see it all.";
@@ -405,14 +433,15 @@ function drawWave() {
   if (c.noise_region) band(c.noise_region[0], c.noise_region[1], rgba(C.noise, .32));
   (c.repairs || []).forEach((r) => (r.events || []).forEach(([a, b]) => band(a, b, r.enabled === false ? rgba(C.repair, .15) : rgba(C.repair, .45))));
   // waveform
-  const P = A.peaks, mid = H / 2;
+  const P = detailCovers() ? S.detail : Object.assign({ t0: 0 }, A.peaks), mid = H / 2;
+  scheduleDetail(w);
   ctx.fillStyle = C.wave;
-  const i0 = Math.max(0, Math.floor(v0 / P.dt)), i1 = Math.min(P.max.length, Math.ceil(v1 / P.dt));
+  const i0 = Math.max(0, Math.floor((v0 - P.t0) / P.dt)), i1 = Math.min(P.max.length, Math.ceil((v1 - P.t0) / P.dt));
   const step = Math.max(1, Math.floor((i1 - i0) / w));
   for (let i = i0; i < i1; i += step) {
     let mn = 1, mx = -1;
     for (let j = i; j < Math.min(i + step, i1); j++) { mn = Math.min(mn, P.min[j]); mx = Math.max(mx, P.max[j]); }
-    const x = t2x(i * P.dt);
+    const x = t2x(P.t0 + i * P.dt);
     ctx.fillRect(x, mid - mx * mid * 0.95, Math.max(1, w / ((i1 - i0) / step)), Math.max(1, (mx - mn) * mid * 0.95));
   }
   // markers
@@ -429,19 +458,90 @@ function drawWave() {
   if (S.sel) band(S.sel[0], S.sel[1], rgba(C.text, .1));
   // playhead of the current variant (preview time -> RAW time)
   const pl = $("#player");
-  if (S.excerpt && S.active >= 0 && !pl.paused) vline(S.excerpt[0] + pl.currentTime, C.text);
+  if (S.excerpt && S.active >= 0 && (!pl.paused || pl.currentTime > 0)) vline(S.excerpt[0] + pl.currentTime, C.text);
+  // the original's playhead (also when paused, so you can stop on a moment and set a marker there)
+  const ph = playheadTime();
+  const tag = (t, col, y) => {   // time label beside a line
+    const x = t2x(t); if (x < 0 || x > w) return;
+    const s = fmt(t); ctx.font = `11px ${C.sans}`; const tw = ctx.measureText(s).width + 8, lx = x + tw + 4 > w ? x - tw - 3 : x + 3;
+    ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(lx, y, tw, 16); ctx.fillStyle = col; ctx.fillText(s, lx + 4, y + 12);
+  };
+  if (ph != null) { vline(ph, C.text); tag(ph, C.text, 4); }
+  if (S.hover != null && W.drag == null) { vline(S.hover, rgba(C.text, .35)); tag(S.hover, C.muted, ph != null ? 24 : 4); }
+  $("#mark-src").textContent = ph != null ? `Set at the playhead (${fmt(ph)}):`
+    : S.sel ? "Set at the selection (start, or end for Music end):" : "Play the original or select, then set:";
   // time ruler
   ctx.fillStyle = C.muted; ctx.font = `10px ${C.sans}`;
   const span = v1 - v0, ticks = [1, 2, 5, 10, 15, 30, 60, 120].find((s) => span / s < 12) || 300;
   for (let t = Math.ceil(v0 / ticks) * ticks; t < v1; t += ticks) { const x = t2x(t); ctx.fillRect(x, H - 4, 1, 4); ctx.fillText(fmt(t).replace(/\.\d+$/, ""), x + 3, H - 5); }
 }
 
+// Detailed waveform for a zoomed-in view: the overview has 4000 points for the whole file, too coarse to see
+// where a note starts. Fetched for the view plus half a view either side, once the view settles.
+function detailCovers() {
+  const d = S.detail, [v0, v1] = S.view;
+  return !!(d && d.path === S.path && d.a <= v0 && d.b >= v1 && d.dt <= (v1 - v0) / (W.cv.clientWidth || 1000) * 1.5);
+}
+function scheduleDetail(w) {
+  const [v0, v1] = S.view, span = v1 - v0;
+  if (span / S.a.peaks.dt > w * 1.2 || detailCovers()) return;   // the overview is fine here
+  clearTimeout(S.detailTimer);
+  S.detailTimer = setTimeout(async () => {
+    const [u0, u1] = S.view, sp = u1 - u0, a = Math.max(0, u0 - sp / 2), b = Math.min(S.a.duration, u1 + sp / 2);
+    const n = Math.ceil(((b - a) / sp) * w), path = S.path;
+    try {
+      const r = await fetch(`/api/peaks?path=${encodeURIComponent(path)}&a=${a}&b=${b}&n=${n}`);
+      if (!r.ok || path !== S.path) return;
+      S.detail = Object.assign(await r.json(), { path, a, b }); drawWave();
+    } catch (e) { /* keep the overview */ }
+  }, 120);
+}
+// RAW time of whatever the player holds: a variant or original of the shown excerpt, or a clip of the original.
+function rawPlayTime() {
+  const pl = $("#player");
+  if (S.active >= 0 && S.excerpt) return S.excerpt[0] + pl.currentTime;
+  return playheadTime();
+}
+// RAW time of the original's playhead, or null when the original isn't loaded.
+function playheadTime() {
+  const pl = $("#player");
+  if (!S.clip || S.active >= 0 || !(pl.getAttribute("src") || "").startsWith("/api/clip") || !(pl.currentTime > 0)) return null;
+  return Math.min(S.clip.b, S.clip.a + pl.currentTime);
+}
+// Set the music start / end or the applause duck at the playhead (or the selection), to the hundredth.
+function markAt(kind) {
+  if (!S.a) return;
+  const D = S.a.duration, ph = playheadTime();
+  const t = ph != null ? ph : S.sel ? (kind === "end" ? S.sel[1] : S.sel[0]) : null;
+  const say = (m) => status(m, false, $("#sel-status"));
+  if (t == null) return say("Play the original (or select on the waveform) to set a marker.");
+  const v = r2(t), c = S.cfg, mus = c.music || [0, r2(D)], from = ph != null ? "the playhead" : "the selection";
+  if (kind === "start") {
+    if (v >= mus[1]) return say(`The music start (${fmt(v)}) must be before the music end (${fmt(mus[1])}).`);
+    c.music = [v, mus[1]]; say(`Music start set to ${fmt(v)} (from ${from}).`);
+  } else if (kind === "end") {
+    if (v <= mus[0]) return say(`The music end (${fmt(v)}) must be after the music start (${fmt(mus[0])}).`);
+    c.music = [mus[0], v]; say(`Music end set to ${fmt(v)} (from ${from}).`);
+  } else {
+    const ramp = c.duck ? r2(c.duck[1] - c.duck[0]) : 0.7, db = c.duck ? c.duck[2] : -6;
+    c.duck = [v, r2(v + ramp), db];
+    let extra = "";
+    if (!c.fade_out) { c.fade_out = [r2(Math.min(D, v + 0.25)), r2(Math.min(D, v + 5.25))]; extra = ` Added a fade-out of the applause, ${fmt(c.fade_out[0])} – ${fmt(c.fade_out[1])}.`; }
+    say(`Applause duck starts at ${fmt(v)} (${db} dB over ${ramp} s, from ${from}).${extra}`);
+  }
+  refresh();
+}
+
 // ---------- recommendations ----------
 const NAMES = { trim: "Cut the head", fade_in: "Fade in", noise_region: "Noise sample", denoise: "Room reduction",
   opening: "Opening reduction", widen_db: "Stereo width", reverb_wet_db: "Reverb", air_db: "Air EQ", compress: "Compression",
-  target_lufs: "Loudness", duck: "Applause duck", fade_out: "Fade out" };
-function valStr(v) {
+  target_lufs: "Loudness", duck: "Applause duck", fade_out: "Fade out", music: "Music span" };
+const TIMES = { trim: [0, 1], music: [0, 1], duck: [0, 1], fade_out: [0, 1], noise_region: [0, 1] };
+function valStr(v, setting) {
   if (v === null) return "off";
+  if (Array.isArray(v) && TIMES[setting]) return v.slice(0, 2).map((x) => (x == null ? "end" : fmt(x))).join(" – ") + (v.length > 2 ? `, ${v[2]} dB` : "");
+  if (setting === "opening" && v && typeof v === "object")
+    return `over ${v.over_db} dB, ends at ${fmt(v.end)}`;
   if (Array.isArray(v)) return v.map((x) => (x == null ? "end" : typeof x === "number" ? r2(x) : x)).join(" – ");
   if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${k} ${Array.isArray(x) ? x.join("–") : x}`).join(", ");
   return String(v);
@@ -463,20 +563,20 @@ function renderRecs() {
       btn = back === undefined
         ? h("button", { class: "small", disabled: true, title: r.setting === "target_lufs"
             ? "Loudness is always applied. Change the target in Settings." : "There is no other value to go back to." }, "Turn off")
-        : h("button", { class: "small", title: `Set ${NAMES[r.setting] || r.setting} to ${valStr(back)}`,
+        : h("button", { class: "small", title: `Set ${NAMES[r.setting] || r.setting} to ${valStr(back, r.setting)}`,
             onclick: () => { unapply(r); refresh(); } }, "Turn off");
     }
     el.append(h("div", { class: `rec ${r.level} ${applied ? "applied" : ""}` },
       h("div", { class: "head" },
         h("span", { class: "what" }, r.setting ? NAMES[r.setting] || r.setting : ({ warn: "Check", info: "Note" }[r.level] || "")),
-        r.setting ? h("span", { class: "acts" }, h("span", { class: "val" }, valStr(r.value)),
+        r.setting ? h("span", { class: "acts" }, h("span", { class: "val" }, valStr(r.value, r.setting)),
           applied ? h("span", { class: "state" }, "Applied") : null, btn) : null),
       h("p", {}, r.reason)));
   }
 }
 // What each setting is when its effect is switched off. Loudness has no off state.
 const OFF = { trim: null, fade_in: 0, noise_region: null, denoise: null, opening: null, widen_db: 0,
-  reverb_wet_db: null, air_db: 0, compress: null, duck: null, fade_out: null };
+  reverb_wet_db: null, air_db: 0, compress: null, duck: null, fade_out: null, music: null };
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function apply(r) {
   if (!S.applied.has(r.id)) S.prev[r.id] = clone(S.cfg[r.setting] ?? null);
@@ -500,11 +600,25 @@ function unapply(r) {
 // ---------- settings ----------
 function num(obj, key, idx, stepv = 0.01, opts = {}) {
   const cur = idx == null ? obj[key] : (obj[key] || [])[idx];
-  return h("input", { type: "number", step: stepv, value: cur ?? "", placeholder: opts.ph || "", onchange: (e) => {
+  return h("input", { type: "number", class: opts.cls || "", step: stepv, value: cur ?? "", placeholder: opts.ph || "", onchange: (e) => {
     const v = e.target.value === "" ? null : parseFloat(e.target.value);
     if (idx == null) obj[key] = v; else { obj[key] = obj[key] || (opts.init ? clone(opts.init) : [null, null]); obj[key][idx] = v; }
     if (opts.after) opts.after(); drawWave();
   } });
+}
+// A time in the recording, shown and typed as m:ss.xx like the waveform (plain seconds are accepted too).
+function tnum(obj, key, idx, opts = {}) {
+  const cur = idx == null ? obj[key] : (obj[key] || [])[idx];
+  return h("input", { type: "text", class: "time", value: cur == null ? "" : fmt(cur), placeholder: opts.ph || "m:ss.xx",
+    title: "Minutes:seconds, as on the waveform (e.g. 1:23.45). Plain seconds work too.", onchange: (e) => {
+      const v = parseT(e.target.value);
+      if (Number.isNaN(v)) { e.target.classList.add("bad"); status(`"${e.target.value}" isn't a time: use minutes:seconds, e.g. 1:23.45.`); return; }
+      e.target.classList.remove("bad");
+      const t = v == null ? null : r2(Math.min(S.a.duration, v));
+      if (idx == null) obj[key] = t; else { obj[key] = obj[key] || (opts.init ? clone(opts.init) : [null, null]); obj[key][idx] = t; }
+      e.target.value = t == null ? "" : fmt(t);
+      if (opts.after) opts.after(); drawWave();
+    } });
 }
 function toggle(label, on, onChange) {
   return h("label", { class: "chk" }, h("input", { type: "checkbox", checked: on, onchange: (e) => { onChange(e.target.checked); renderSettings(); drawWave(); } }), label);
@@ -520,23 +634,23 @@ function renderSettings() {
     h("h3", {}, "Labels"),
     field("Title", h("input", { type: "text", value: c.title || "", onchange: (e) => c.title = e.target.value })),
     field("Artist", h("input", { type: "text", value: c.artist || "", onchange: (e) => c.artist = e.target.value })),
-    h("h3", {}, "Start and end (RAW seconds)"),
-    field("Cut head / tail", num(c, "trim", 0, 0.01, { ph: "none" }), num(c, "trim", 1, 0.01, { ph: "end" })),
+    h("h3", {}, "Start and end (RAW time, minutes:seconds)"),
+    field("Cut head / tail", tnum(c, "trim", 0, { ph: "none" }), tnum(c, "trim", 1, { ph: "end" })),
     field("Fade in (s)", num(c, "fade_in", null, 0.1)),
-    field("Music span", num(c, "music", 0), num(c, "music", 1)),
-    field("Applause duck", num(c, "duck", 0, 0.01, { init: [null, null, -6] }), num(c, "duck", 1, 0.01, { init: [null, null, -6] }),
-      num(c, "duck", 2, 1, { init: [null, null, -6] }), h("span", { class: "muted" }, "dB"),
+    field("Music span", tnum(c, "music", 0), tnum(c, "music", 1)),
+    field("Applause duck", tnum(c, "duck", 0, { init: [null, null, -6] }), tnum(c, "duck", 1, { init: [null, null, -6] }),
+      num(c, "duck", 2, 1, { init: [null, null, -6], cls: "narrow" }), h("span", { class: "muted" }, "dB"),
       c.duck ? h("button", { class: "small", onclick: () => { c.duck = null; refresh(); } }, "none") : null),
-    field("Fade out", num(c, "fade_out", 0), num(c, "fade_out", 1, 0.01, { ph: "end" }),
+    field("Fade out", tnum(c, "fade_out", 0), tnum(c, "fade_out", 1, { ph: "end" }),
       c.fade_out ? h("button", { class: "small", onclick: () => { c.fade_out = null; refresh(); } }, "none") : null),
     h("h3", {}, "Room noise"),
     field("Reduction", h("select", { onchange: (e) => { c.denoise = e.target.value === "off" ? null : e.target.value; renderSettings(); } },
       ...["off", "light", "stronger"].concat(dn === "custom" ? ["custom"] : []).map((o) => h("option", { value: o, selected: o === dn }, o)))),
-    field("Noise sample", num(c, "noise_region", 0), num(c, "noise_region", 1),
+    field("Noise sample", tnum(c, "noise_region", 0), tnum(c, "noise_region", 1),
       c.noise_region ? h("button", { class: "small", onclick: () => { c.noise_region = null; refresh(); } }, "auto") : h("span", { class: "muted" }, "auto (quietest moments)")),
     field("Opening", toggle("extra reduction", !!c.opening, (on) => {
       c.opening = on ? { region: c.noise_region || S.a.quietest_second, over_db: 3, end: r2((S.a.music_start || 0) + 10) } : null; })),
-    c.opening ? field("", h("span", { class: "muted" }, "over"), num(c.opening, "over_db", null, 0.5), h("span", { class: "muted" }, "dB, ends at"), num(c.opening, "end", null, 0.5), h("span", { class: "muted" }, "s")) : null,
+    c.opening ? field("", h("span", { class: "muted" }, "over"), num(c.opening, "over_db", null, 0.5), h("span", { class: "muted" }, "dB, ends at"), tnum(c.opening, "end", null)) : null,
     h("h3", {}, "Space and tone"),
     field("Reverb", h("select", { onchange: (e) => { c.reverb_wet_db = { off: null, slight: -17, more: -12, custom: c.reverb_wet_db ?? -14 }[e.target.value]; renderSettings(); } },
       ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
@@ -572,7 +686,7 @@ function renderRepairs() {
     el.append(h("div", { class: "repair" },
       h("div", { class: "row" },
         h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); } }),
-        num(ev, 0, null, 0.01), "–", num(ev, 1, null, 0.01),
+        tnum(ev, 0, null), "–", tnum(ev, 1, null),
         h("select", { onchange: (e) => r.preset = e.target.value },
           ...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === r.preset, title: lab }, k)))),
       h("div", { class: "muted", style: "margin:4px 0" }, S.presets[r.preset] || "custom parameters"),
@@ -732,6 +846,7 @@ function selectVariant(i, fromStart = false, forcePlay = false) {
   const t = fromStart || finished ? 0 : pl.currentTime;
   S.active = i; pl.src = S.variants[i].url;
   pl.addEventListener("loadedmetadata", () => {
+    S.codeSeek = Date.now();   // keeping the place: not a seek by the user
     pl.currentTime = t < pl.duration - 0.15 ? t : 0;
     if (resume) play(pl);
   }, { once: true });
@@ -742,19 +857,36 @@ window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && S.a) { e.preventDefault(); selectAll(); return; }
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= S.variants.length) playVariant(n - 1);
-  if (e.key === " " && S.variants.length) { e.preventDefault(); const pl = $("#player"); pl.paused ? pl.play() : pl.pause(); }
+  if (e.key === " " && $("#player").getAttribute("src")) { e.preventDefault(); const pl = $("#player"); pl.paused ? pl.play() : pl.pause(); }
+  if (S.a && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    const k = { s: "start", e: "end", d: "duck" }[e.key.toLowerCase()];
+    if (k) { e.preventDefault(); markAt(k); }
+  }
 });
 function playClip(a, b, gain) {
   const pl = $("#player");
   S.active = -1; renderVariants();
+  S.clip = { a: Math.max(0, a), b };   // so the playhead can be drawn, and markers set at it
   pl.src = `/api/clip?path=${encodeURIComponent(S.path)}&a=${Math.max(0, a)}&b=${b}&gain_db=${gain.toFixed(1)}`;
   pl.play().catch(() => {});
 }
 
 // ---------- export ----------
+// Which files to export (all four unless the project says otherwise); saved with the project.
+const FORMATS = ["master", "cd", "mp3", "web"];
+const fmtBoxes = () => [...document.querySelectorAll('input[name="fmt"]')];
+function chosenFormats() { return fmtBoxes().filter((b) => b.checked).map((b) => b.value); }
+function showFormats(list) {
+  const on = new Set(Array.isArray(list) ? list : FORMATS);
+  fmtBoxes().forEach((b) => b.checked = on.has(b.value));
+  $("#fmt-master").textContent = S.a ? `24-bit master WAV (${S.a.sr / 1000} kHz)` : "24-bit master WAV";
+  $("#btn-export").disabled = !on.size;
+}
 async function exportFull() {
   if (!S.path) return;
-  const cfg = Object.assign(clone(S.cfg), { web_version: $("#webver").checked });
+  const formats = chosenFormats();
+  if (!formats.length) return status("Choose at least one file to export.", false, $("#export-status"));
+  const cfg = Object.assign(clone(S.cfg), { formats });
   await busy("Rendering the full piece and exporting…", async () => {
     const r = await api("/api/export", { path: S.path, config: cfg });
     const report = {}; ["lufs", "true_peak", "lra", "limiter_max_db", "limiter_active_s", "duration"].forEach((k) => report[k] = r[k]);

@@ -55,11 +55,16 @@ def write_mp3(wav_path, mp3_path, title="", artist="", bitrate="320k"):
     subprocess.run(cmd + [mp3_path], check=True)
 
 
-def export(master_wav, stem, title="", artist=""):
-    """From the 24-bit master write <stem>_CD_16bit_44k.wav (TPDF dither) and a tagged <stem>_320k.mp3."""
-    cd = f"{stem}_CD_16bit_44k.wav"
-    mp3 = f"{stem}_320k.mp3"
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", master_wav, "-af",
-                    "aresample=44100,aresample=osf=s16:dither_method=triangular", "-c:a", "pcm_s16le", cd], check=True)
-    write_mp3(master_wav, mp3, title, artist)
-    return [master_wav, cd, mp3]
+def export(master_wav, stem, title="", artist="", cd=True, mp3=True):
+    """From the 24-bit master write <stem>_CD_16bit_44k.wav (TPDF dither) and a tagged <stem>_320k.mp3.
+    Returns the files written from it (the CD WAV and MP3, as chosen)."""
+    out = []
+    if cd:
+        out.append(f"{stem}_CD_16bit_44k.wav")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", master_wav, "-af",
+                        "aresample=44100,aresample=osf=s16:dither_method=triangular", "-c:a", "pcm_s16le", out[-1]],
+                       check=True)
+    if mp3:
+        out.append(f"{stem}_320k.mp3")
+        write_mp3(master_wav, out[-1], title, artist)
+    return out

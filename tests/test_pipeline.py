@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """End-to-end tests on a synthetic concert recording (room, entrance applause, melody, click, thump, end applause)."""
 import json
+from pathlib import Path
 import os
 
 import pytest
@@ -43,7 +44,7 @@ def test_noise_candidates(analysis):
 
 
 def test_recommendations(analysis):
-    recs, cfg = recommend(analysis)
+    recs, cfg = recommend(analysis, {"auto_timing": True})
     ids = {r["id"] for r in recs}
     assert {"trim_head", "noise_region", "denoise", "duck", "fade_out", "loudness"} <= ids
     assert cfg["trim"][0] == pytest.approx(analysis["music_start"] - 1.0, abs=0.02)
@@ -52,8 +53,20 @@ def test_recommendations(analysis):
     json.dumps(recs)  # serializable
 
 
+def test_new_project_covers_whole_file_by_default(analysis):
+    """Detected music start/end can be wrong, so by default a new project keeps the whole file: no head cut,
+    duck or fade-out, loudness over everything. The detected times are offered, not applied."""
+    recs, cfg = recommend(analysis)
+    assert cfg["trim"] is None and cfg["duck"] is None and cfg["fade_out"] is None
+    assert cfg["music"] == [0.0, round(analysis["duration"], 2)]
+    by = {r["id"]: r for r in recs}
+    for rid in ("trim_head", "music", "duck", "fade_out"):
+        assert by[rid]["level"] == "option" and by[rid]["setting"], rid
+    assert by["music"]["value"] == [round(analysis["music_start"], 2), round(analysis["music_end"], 2)]
+
+
 def test_render_hits_target(raw, analysis):
-    _, cfg = recommend(analysis)
+    _, cfg = recommend(analysis, {"auto_timing": True})
     cfg.update(src=raw, repairs=[{"preset": "low_thud", "events": [[20.95, 21.12]]}])
     y, sr, rep = pipeline.render(cfg)
     assert rep["lufs"] == pytest.approx(-19.0, abs=0.2)
@@ -195,6 +208,8 @@ def test_server_project_flow(raw):
     fl = client.get("/api/files").json()
     assert all("hallnotes" not in f for f in fl["files"]) and fl["projects"] == [name]
     assert client.get("/api/file", params={"path": name}).status_code == 404   # only hallnotes-folder files
+    pk = client.get("/api/peaks", params={"path": name, "a": 9.0, "b": 10.0, "n": 1000}).json()
+    assert pk["t0"] == 9.0 and len(pk["min"]) == len(pk["max"]) >= 1000 and pk["dt"] <= 0.0011
     fresh = client.post("/api/project/start-fresh", json={"path": name}).json()
     assert fresh["archived"].startswith("hallnotes/synthetic/history/archived-")
     assert client.post("/api/analyze", json={"path": name}).json()["project"] is None
@@ -271,3 +286,11 @@ def test_preview_partly_in_trimmed_head_matches_original(raw):
     o = sf.info(str(root / "hallnotes" / j["original_file"]))
     v = sf.info(str(root / "hallnotes" / j["file"]))
     assert abs(o.duration - 3.0) < 0.01 and abs(v.duration - o.duration) < 0.01
+
+
+def test_export_only_chosen_formats(raw, tmp_path):
+    """Exports write only the files ticked; the CD WAV and MP3 can be made without keeping the master."""
+    cfg = {"src": raw, "out_dir": str(tmp_path), "target_lufs": -19.0}
+    rep = pipeline.master_and_export(cfg, ["cd"])
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert [Path(f).name for f in rep["files"]] == names == ["synthetic_CD_16bit_44k.wav"]

@@ -243,6 +243,23 @@ def api_clip(path: str, a: float, b: float, gain_db: float = 0.0):
     return Response(buf.getvalue(), media_type="audio/wav")
 
 
+@app.get("/api/peaks")
+def api_peaks(path: str, a: float, b: float, n: int = 2000):
+    """A detailed min/max envelope of a..b (RAW seconds) for the zoomed-in waveform, where the overview's
+    4000 points are too coarse to see where a note or the applause starts."""
+    src = _safe(path)
+    sr = sf.info(str(src)).samplerate
+    i0, i1 = max(0, int(a * sr)), max(0, int(b * sr))
+    y, _ = sf.read(str(src), start=i0, stop=i1, dtype="float32", always_2d=True)
+    mono = y.mean(1)
+    n = max(1, min(int(n), 20000, len(mono)))
+    blk = max(1, len(mono) // n)
+    nb = len(mono) // blk
+    m = mono[:nb * blk].reshape(nb, blk) if nb else np.zeros((0, 1), "float32")
+    return {"t0": i0 / sr, "dt": blk / sr, "min": np.round(m.min(1), 4).tolist() if nb else [],
+            "max": np.round(m.max(1), 4).tolist() if nb else []}
+
+
 @app.post("/api/verify")
 def api_verify(req: VerifyReq):
     """Band envelopes before/after the repairs around one event: the event's max per band should fall within
@@ -272,9 +289,14 @@ def api_verify(req: VerifyReq):
 @app.post("/api/export")
 def api_export(req: CfgReq):
     cfg = _full_cfg(req.path, req.config)
+    formats = req.config.get("formats")
+    if formats is None:   # older pages: everything, plus the website MP3 if asked
+        formats = list(pipeline.EXPORT_FORMATS) + (["web"] if req.config.get("web_version") else [])
+    if not formats:
+        raise HTTPException(400, "Choose at least one file to export.")
     with _RENDER_SLOTS:
-        rep = pipeline.master_and_export(cfg)
-        if req.config.get("web_version"):
+        rep = pipeline.master_and_export(cfg, [f for f in formats if f != "web"])
+        if "web" in formats:
             rep["files"].append(pipeline.web_version(cfg))
     src = Path(cfg["src"])
     rep["project_files"] = [project.rel(src, p) if project.folder(src).resolve() in Path(p).resolve().parents else p
