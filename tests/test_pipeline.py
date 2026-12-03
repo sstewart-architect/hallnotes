@@ -354,6 +354,45 @@ def test_cough_preset_follows_the_tail():
     assert np.allclose(y[: int(1.5 * sr)], x[: int(1.5 * sr)])
 
 
+def test_frame_times_do_not_drift():
+    """Feature frames sit on the 10 ms grid, centred: a click late in a long file is found at its time.
+    (Each 30 s chunk used to drop 4 frames, so times drifted early: 0.19 s by 2:05.)"""
+    import numpy as np
+    from hallnotes.analysis import frame_features, level_db, HOP_S
+    sr = 48000
+    x = np.zeros((int(200.37 * sr), 2))
+    for t in (0.5, 31.23, 125.93, 199.0):
+        x[int(t * sr):int(t * sr) + 48] = 0.5
+    F = frame_features(x, sr)
+    assert len(F["hi"]) == len(level_db(x, sr))
+    for t in (0.5, 31.23, 125.93, 199.0):
+        k = int(round(t / HOP_S))
+        assert abs(np.argmax(F["hi"][k - 30:k + 30]) + k - 30 - k) <= 1
+
+
+def test_click_preset_removes_short_spikes():
+    """Clicks a few ms long over a held note: the click preset brings them down to the note, and leaves the
+    note alone away from them."""
+    import numpy as np
+    from hallnotes.dsp.repair import apply_repair
+    sr = 48000
+    rng = np.random.default_rng(5)
+    t = np.arange(3 * sr) / sr
+    x = 0.1 * np.sin(2 * np.pi * 440 * t) + 0.002 * rng.standard_normal(len(t))
+    for c in (1.50, 1.53, 1.56):
+        i = int(c * sr)
+        x[i:i + 96] += 0.3 * rng.standard_normal(96)
+    x = np.stack([x, x], 1)
+    from scipy.signal import butter, sosfiltfilt
+    y = apply_repair(x, sr, {"preset": "click", "events": [[1.45, 1.62]]})
+    hi = lambda z: sosfiltfilt(butter(4, 3000, "high", fs=sr, output="sos"), z[:, 0])   # above the note
+    db = lambda z, a, b: 10 * np.log10(np.mean(hi(z)[int(a * sr):int(b * sr)] ** 2))
+    room = db(x, 1.0, 1.4)
+    assert db(x, 1.49, 1.58) > room + 25
+    assert db(y, 1.49, 1.58) < room + 4     # the 43 ms window (the old preset) left +6 dB here
+    assert np.allclose(y[: int(1.3 * sr)], x[: int(1.3 * sr)])
+
+
 def test_quiet_tonal_opening_is_music(tmp_path):
     """A soft opening that is barely above the room, then a loud tutti 20 s later: the music starts with
     the soft notes, not at the first loud passage."""

@@ -20,8 +20,15 @@ PRESETS = {
                   params=dict(mode="fill", refmode="max", lowcut=20, ramp=0.04)),
     "burst": dict(label="Broadband burst over a held note (breath, sniff, rustle)",
                   params=dict(mode="clamp", lowcut=900, refmode="max", ramp=0.03)),
+    # Clicks last a few ms: above 300 Hz the analysis window is 5 ms (n=256), not 43 ms, which left each
+    # spike of an orchestral click 12 dB above the room. Below 300 Hz a 5 ms window can't tell the notes
+    # apart, so a click's thump is repaired with the usual 43 ms window. On the five approved clicks
+    # (tools/repair_eval.py) this leaves 4.2 dB on average against 7.9 for n=2048 alone, and no click is
+    # more than 3 dB worse than its hand-made repair.
     "click": dict(label="Short click / closely spaced bursts",
-                  params=dict(mode="clamp", lowcut=20, thr_db=-60, smooth=[3, 5], refmode="max", ramp=0.03)),
+                  params=dict(mode="clamp", lowcut=20, thr_db=-60, smooth=[3, 3], refmode="max", ramp=0.03,
+                              n=256, hop=32),
+                  above_hz=300, low_params=dict(n=2048, hop=256, smooth=[3, 5])),
     "low_thud": dict(label="Low thud under music (repair below 350 Hz only)",
                      params=dict(lowcut=20, n=4096, smooth=[3, 5], refmode="max", ramp=0.04),
                      below_hz=350),
@@ -214,12 +221,20 @@ def apply_repair(x, sr, entry):
         params["windows"] = tuple(tuple(w) for w in entry["windows"])
     events = [tuple(e) for e in entry["events"]]
     if entry.get("aggressive"):
+        short = {k: params[k] for k in ("n", "hop", "smooth") if k in params} if params.get("n", 2048) < 2048 else {}
         params.update(AGGRESSIVE["params"])
+        params.update(short)   # a click preset keeps its short window: a long one lets the spikes through
         ext = AGGRESSIVE["extend_s"]
         events = [(max(0.0, a - ext), min(len(x) / sr, b + ext)) for a, b in events]
     y = decough(x, sr, events=events, **params)
     below = entry.get("below_hz", preset.get("below_hz"))
-    above = entry.get("above_hz")
+    above = entry.get("above_hz", preset.get("above_hz"))
     if below or above:
         y = band_limit(x, y, sr, below, above)
+    low = entry.get("low_params", preset.get("low_params"))
+    if above and low is not None:
+        # below `above`, repair again with the settings for that band (a click's thump needs a longer window)
+        lp = dict(params)
+        lp.update(low)
+        y = y + band_limit(x, decough(x, sr, events=events, **lp), sr, above, None) - x
     return y

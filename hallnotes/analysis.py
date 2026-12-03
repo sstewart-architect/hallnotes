@@ -51,11 +51,15 @@ def frame_features(x, sr, chunk_s=30.0):
     feats = {k: [] for k in list(bands) + ["all", "flat_hi", "flat_mid"]}
     spec_sum = np.zeros(len(f))
     spec_cnt = 0
-    C = int(chunk_s * sr)
-    for s in range(0, len(mono), C):
-        seg = mono[s:s + C]
-        if len(seg) < n:
-            seg = np.pad(seg, (0, n - len(seg)))
+    # Frame k is centred on sample k*hop, the same 10 ms grid as level_db, with no frames lost between
+    # chunks (each chunk reads n - hop samples into the next). Before, every 30 s chunk dropped 4 frames
+    # and frames were timed by their start, so times drifted early: 0.19 s at 2:05, about 0.5 s by 6 min.
+    nf = len(mono) // hop
+    padded_mono = np.pad(mono, (n // 2, n))
+    K = int(chunk_s / HOP_S)
+    for k0 in range(0, nf, K):
+        k1 = min(nf, k0 + K)
+        seg = padded_mono[k0 * hop:(k1 - 1) * hop + n]
         _, _, Z = stft(seg, sr, nperseg=n, noverlap=n - hop, boundary=None, padded=False)
         P = (np.abs(Z) ** 2).astype(np.float64)
         for k, m in masks.items():
