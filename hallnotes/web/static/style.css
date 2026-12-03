@@ -207,6 +207,11 @@ audio { width: 100%; margin-top: 12px; color-scheme: dark; }
 /* ---------- settings, tables, repairs ---------- */
 .field { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin: 6px 0; }
 .field label { color: var(--muted); font-size: 13px; }
+.field .info { margin-left: 6px; width: 17px; height: 17px; padding: 0; border-radius: 50%; font: italic 500 11px/15px var(--serif, Georgia), serif;
+  color: var(--muted); background: transparent; border: 1px solid var(--line); vertical-align: 1px; cursor: pointer; }
+.field .info:hover, .field .info[aria-expanded="true"] { color: var(--accent-hover); border-color: var(--accent); }
+.field .help { grid-column: 1 / -1; margin: 0 0 6px; padding: 8px 10px; font-size: 13px; line-height: 1.55; color: var(--muted);
+  background: var(--surface-alt); border-left: 2px solid var(--accent); border-radius: 0 6px 6px 0; }
 .field .inline { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 td, th { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; }

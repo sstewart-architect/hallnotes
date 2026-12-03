@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -231,16 +231,45 @@ def api_preview(req: PreviewReq):
                 "excerpt": [a, b]})
 
 
+def _bytes_response(request, data, media_type):
+    """In-memory audio that browsers can seek in: answers Range requests with 206 Partial Content. Without
+    this, moving the player's position in a clip makes Chrome start it again from the beginning."""
+    n = len(data)
+    head = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", (request.headers.get("range") or "").strip())
+    if not m or (not m.group(1) and not m.group(2)):
+        return Response(data, media_type=media_type, headers=head)
+    if m.group(1):
+        start, end = int(m.group(1)), int(m.group(2)) if m.group(2) else n - 1
+    else:                                   # "bytes=-500": the last 500 bytes
+        start, end = max(0, n - int(m.group(2))), n - 1
+    end = min(end, n - 1)
+    if start >= n or start > end:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{n}", **head})
+    return Response(data[start:end + 1], status_code=206, media_type=media_type,
+                    headers={"Content-Range": f"bytes {start}-{end}/{n}", **head})
+
+
+_CLIPS = {}   # the last few clips, so the range requests of one playback don't decode it again each time
+
+
 @app.get("/api/clip")
-def api_clip(path: str, a: float, b: float, gain_db: float = 0.0):
+def api_clip(request: Request, path: str, a: float, b: float, gain_db: float = 0.0):
     """A raw excerpt, e.g. a 3 s noise candidate with the event in the middle, at a stated gain."""
     src = _safe(path)
-    sr = sf.info(str(src)).samplerate
-    y, _ = sf.read(str(src), start=max(0, int(a * sr)), stop=int(b * sr), dtype="float64", always_2d=True)
-    y = np.clip(y * 10 ** (gain_db / 20), -1, 1)
-    buf = io.BytesIO()
-    sf.write(buf, y, sr, format="WAV", subtype="PCM_24")
-    return Response(buf.getvalue(), media_type="audio/wav")
+    key = (str(src), src.stat().st_mtime, a, b, gain_db)
+    data = _CLIPS.get(key)
+    if data is None:
+        sr = sf.info(str(src)).samplerate
+        y, _ = sf.read(str(src), start=max(0, int(a * sr)), stop=int(b * sr), dtype="float64", always_2d=True)
+        y = np.clip(y * 10 ** (gain_db / 20), -1, 1)
+        buf = io.BytesIO()
+        sf.write(buf, y, sr, format="WAV", subtype="PCM_24")
+        data = buf.getvalue()
+        while len(_CLIPS) >= 4:
+            _CLIPS.pop(next(iter(_CLIPS)))
+        _CLIPS[key] = data
+    return _bytes_response(request, data, "audio/wav")
 
 
 @app.get("/api/peaks")

@@ -208,6 +208,11 @@ def test_server_project_flow(raw):
     fl = client.get("/api/files").json()
     assert all("hallnotes" not in f for f in fl["files"]) and fl["projects"] == [name]
     assert client.get("/api/file", params={"path": name}).status_code == 404   # only hallnotes-folder files
+    clip = dict(path=name, a=12.0, b=14.0)
+    full = client.get("/api/clip", params=clip)
+    part = client.get("/api/clip", params=clip, headers={"Range": "bytes=100-199"})
+    assert full.headers["accept-ranges"] == "bytes" and part.status_code == 206
+    assert part.content == full.content[100:200] and part.headers["content-range"] == f"bytes 100-199/{len(full.content)}"
     pk = client.get("/api/peaks", params={"path": name, "a": 9.0, "b": 10.0, "n": 1000}).json()
     assert pk["t0"] == 9.0 and len(pk["min"]) == len(pk["max"]) >= 1000 and pk["dt"] <= 0.0011
     fresh = client.post("/api/project/start-fresh", json={"path": name}).json()

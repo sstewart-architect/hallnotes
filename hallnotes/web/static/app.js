@@ -623,7 +623,55 @@ function tnum(obj, key, idx, opts = {}) {
 function toggle(label, on, onChange) {
   return h("label", { class: "chk" }, h("input", { type: "checkbox", checked: on, onchange: (e) => { onChange(e.target.checked); renderSettings(); drawWave(); } }), label);
 }
-function field(label, ...kids) { return h("div", { class: "field" }, h("label", {}, label), h("div", { class: "inline" }, ...kids)); }
+// What each setting does and how, shown by its "i" button.
+const HELP = {
+  "Cut head / tail": "Cuts the recording before the first time (the head: tuning, talk, entrance applause) and after the second (the tail). " +
+    "What's cut isn't in the master or the previews; it's shaded dark on the waveform. Empty keeps everything.",
+  "Fade in (s)": "Fades in from silence over this many seconds at the start of the master (after any cut), on a smooth curve, " +
+    "so the master doesn't start abruptly on room sound. It's a length of time, not a point in the recording.",
+  "Music span": "Where the music starts and ends (the green lines). Loudness is measured only over this span, so applause, talk and " +
+    "room sound before and after don't count, and the reverb level is set from it. It doesn't cut anything. " +
+    "Set it with Music start and Music end under the waveform.",
+  "Applause duck": "Turns the applause down after the last note. At the first time (the dotted line) the level starts to fall, reaching " +
+    "the dB given (e.g. -6) at the second time, and it stays down for the rest of the recording. This keeps applause from " +
+    "sounding louder than the music and stops the limiter reacting to it. Usually paired with a fade-out. None removes it.",
+  "Fade out": "Fades to silence between the two times (the solid orange line marks the start) on a smooth curve. Leave the end " +
+    "empty to fade until the end of the file. After it, the reverb rings out and the silence at the end is cut.",
+  "Reduction": "Lowers steady room noise (hiss, air conditioning) in the gaps without touching the music. Each 1/3-octave band is " +
+    "turned down slowly while it's near the room's noise level and left alone when the music is above it, so it doesn't " +
+    "flicker or sound underwater. Light: above about 900 Hz, up to 6 dB. Stronger: down to about 60 Hz rumble, up to 9 dB.",
+  "Noise sample": "A stretch of room sound only (no music, applause or coughs), usually just before the first note. Room " +
+    "reduction learns what the noise sounds like from it. Empty: it's estimated from the quietest moments.",
+  "Opening": "Extra room reduction for a quiet opening, where noise is easiest to hear: 3 dB deeper and slower, learned from the " +
+    "opening's own room sound. 'Over' raises the noise estimate by that many dB (more reduction; lower it to 1.5 if soft " +
+    "notes suffer). It blends back to normal reduction over the 2 s after 'ends at' (the blue dashed line).",
+  "Reverb": "Adds a synthetic concert hall to a dry room. Slight is -17 dB and more is -12 dB of hall relative to the direct sound, " +
+    "measured over the music span. Nothing below 180 Hz feeds it, so the bass stays clear. RT60 is how long the hall takes to " +
+    "die away (60 dB quieter), 2.1 s by default.",
+  "Air shelf 10 kHz": "Raises everything above about 10 kHz by this many dB, for the openness distant microphones lose. 0 is off.",
+  "Width (side)": "Widens a narrow, near-mono recording: the difference between left and right (the side) is raised by this many dB " +
+    "above 150 Hz, so the bass stays centred. 0 is off. Use it only when the recording sounds mono.",
+  "Compression": "Evens out loud and soft passages by turning down whatever is above the threshold, by the ratio. Off by default: " +
+    "in quiet passages it brings the room noise up with the music.",
+  "Downward ride": "A slow level ride that only turns down: passages above the threshold are lowered (by the ratio) and quiet " +
+    "passages and the room noise stay where they are. Use it to tame the climaxes so the rest can be louder.",
+  "Target": "How loud the master is, in LUFS, measured over the music span, and the ceiling no peak may go over (true peak, dBTP). " +
+    "A look-ahead limiter catches the peaks above the ceiling. -19 LUFS and -1.3 dBTP suit acoustic music.",
+};
+function field(label, ...kids) {
+  const help = HELP[label], open = !!(help && S.helpOpen && S.helpOpen.has(label));
+  const row = h("div", { class: "field" },
+    h("label", {}, label, help ? h("button", { type: "button", class: "info", "aria-expanded": String(open),
+      "aria-label": `What ${label} does`, title: "What does this do?", onclick: (e) => {
+        S.helpOpen = S.helpOpen || new Set();
+        const p = row.querySelector(".help"), now = p.hidden;
+        p.hidden = !now; e.currentTarget.setAttribute("aria-expanded", String(now));
+        now ? S.helpOpen.add(label) : S.helpOpen.delete(label);   // stays open when the tab redraws
+      } }, "i") : null),
+    h("div", { class: "inline" }, ...kids));
+  if (help) row.append(h("p", { class: "help", hidden: !open }, help));
+  return row;
+}
 function renderSettings() {
   const el = $("#tab-settings"); el.innerHTML = "";
   if (!S.a) return;
