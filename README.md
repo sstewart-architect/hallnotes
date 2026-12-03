@@ -3,8 +3,8 @@
 **Clean up and master live acoustic recordings in a local web app, with recommendations based on measurements.**
 
 Hallnotes is for concert recordings of acoustic music: orchestras, chamber groups, solo instruments.
-That means a room you can hear, a cough in the quiet opening, applause that's louder than the music,
-and a hall that may be drier than you'd like. It runs on your own computer and reads your files where
+That means a room you can hear, a cough in the quiet opening, and a hall that may be drier than you'd
+like. It runs on your own computer and reads your files where
 they are (concert files can be over a gigabyte). Nothing is uploaded.
 
 - **Analyze first.** Loudness (EBU R128), true peak, loudness range, stereo correlation, clipping, room
