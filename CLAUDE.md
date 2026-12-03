@@ -14,6 +14,9 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
 - `hallnotes/server.py` API; `hallnotes/web/static/` UI (index.html, app.js, style.css).
 - `hallnotes/project.py` per-recording `hallnotes/` folder: `<stem>.hallnotes-project.json` + `<stem>/variants|exports/`.
   Exports default there (pipeline.output_paths), so nothing next to the RAW, including approved masters, is written.
+- `hallnotes/desktop.py` + `packaging/` the Mac app: server on a thread + pywebview window; `packaging/build_mac.sh`
+  bundles a self-contained ffmpeg with PyInstaller (build output in ~/Library/Caches/hallnotes-build, outside
+  iCloud). Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy.
 - `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
 - `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo.
 - `tools/noise_eval.py` scores the noise detector against known noises (the repairs in private configs plus

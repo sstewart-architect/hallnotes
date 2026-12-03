@@ -419,3 +419,21 @@ def test_quiet_tonal_opening_is_music(tmp_path):
     a = analyze(str(p))
     assert 1.5 < a["music_start"] < 2.6, a["music_start"]
     assert a["applause"] == []
+
+
+def test_ffmpeg_lookup(monkeypatch, tmp_path):
+    """ffmpeg comes from $HALLNOTES_FFMPEG, then the copy inside the Mac app, then PATH."""
+    import sys
+    from hallnotes import measure
+    measure.ffmpeg.cache_clear()
+    monkeypatch.delenv("HALLNOTES_FFMPEG", raising=False)
+    assert measure.ffmpeg() == "ffmpeg"
+    (tmp_path / "ffmpeg").write_text("")
+    measure.ffmpeg.cache_clear()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert measure.ffmpeg() == str(tmp_path / "ffmpeg")
+    measure.ffmpeg.cache_clear()
+    monkeypatch.setenv("HALLNOTES_FFMPEG", "/opt/x/ffmpeg")
+    assert measure.ffmpeg() == "/opt/x/ffmpeg"
+    measure.ffmpeg.cache_clear()

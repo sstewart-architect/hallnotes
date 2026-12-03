@@ -1,6 +1,13 @@
 # Roadmap
 
-## 0.2 (this version)
+## 0.3 (this version)
+- [x] Mac app: `Hallnotes.app` with Python, the libraries and ffmpeg inside, in its own window
+      (`packaging/build_mac.sh`, `python -m hallnotes.desktop`)
+- [x] Recommendation cards follow Settings (applied / your value / not applied)
+- [x] Showcase clips: 5 s before/after pairs from real concerts (docs/samples, tools/make_showcase.py)
+- [x] Opening a project goes straight in (no "already has a project" notice)
+
+## 0.2
 - [x] Null test: the approved masters are reproduced from their settings files to 1 LSB (tools/null_test.py)
 - [x] Detectors calibrated on five real recordings: music found by tonality (a quiet opening counts),
       applause by clapping texture, noise candidates scored and ranked (top 15), exact frame timing
@@ -15,7 +22,7 @@
 - [x] Settings in minutes:seconds with info buttons; the music span sets the head cut; one-time applause duck
 - [x] Recommendations grouped (check first, suggested, detected times, notes); new projects cover the whole file
 - [x] Export: choose which files to write
-- [x] Showcase clips: 5 s before/after pairs from real concerts (docs/samples, tools/make_showcase.py)
+- [x] Start fresh deletes preview variants
 
 ## 0.1
 - [x] Engine: cached pipeline (repairs, room reduction + quiet-opening pass, reverb, air, width, ride, loudness, limiter)
@@ -36,5 +43,7 @@
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not)
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Batch: apply one settings file to several recordings from the same concert
-- [ ] Packaging: `pipx install hallnotes`, a Homebrew formula, maybe a Mac app wrapper
+- [ ] **Soon:** an installable DMG for the Mac app (drag to Applications), with an app icon
+- [ ] Mac app, later: a Developer ID signature and notarization for sharing, a trimmed ffmpeg, an Apple Silicon build
+- [ ] Packaging: `pipx install hallnotes`, a Homebrew formula
 - [ ] Optional: an "ask Claude" button that sends a short excerpt + measurements for a second opinion on odd cases

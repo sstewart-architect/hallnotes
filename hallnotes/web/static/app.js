@@ -151,7 +151,6 @@ async function analyze() {
     S.dirty = !!(p && p.imported_from);   // opening is not a change; imported legacy settings save shortly
     S.savedPlace = p && !p.imported_from ? placeKey() : null; S.autosavePaused = false;
     markProject(path, !!(p && !p.imported_from));   // keep the list and button in step with the disk
-    if (p) projectNotice(p, path, r.project_file);
     updateSel(); renderVariants(); renderProjectInfo(); renderExports(); showTab("recs");
   });
 }
@@ -222,34 +221,6 @@ async function saveNow(quiet, force) {
     } else status("Couldn't save the project: " + e.message);
   }
   renderProjectInfo();
-}
-// Tell the user an existing project was opened, where it is, and how to start fresh instead.
-function projectNotice(p, path, projectFile) {
-  if (localStorage.getItem("hallnotes.skipProjectNotice") === "1") return;
-  const dlg = $("#project-dialog"), rec = path.split("/").pop(), dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
-  let file, fresh;
-  if (p.imported_from) {
-    $("#pd-title").textContent = "Found settings saved earlier";
-    $("#pd-text").textContent = `Settings for ${rec} were saved by an earlier version of Hallnotes. They'll be loaded and saved into a new project the next time it saves.`;
-    file = `${S.root}/${dir}${p.imported_from}`;
-    fresh = "To start fresh instead, click Start fresh, or move or rename that file and open the recording again.";
-  } else {
-    $("#pd-title").textContent = "This recording already has a project";
-    $("#pd-text").textContent = `Found a project already started for ${rec}, last saved ${when(p.modified)}. It will be opened, with your settings, previews and exports.`;
-    file = `${S.root}/${projectFile}`;
-    fresh = "To start fresh instead, click Start fresh: the project moves to its history folder, its preview variants are deleted, and a new one starts from the recommendations. Exports are kept.";
-  }
-  $("#pd-path").textContent = file; $("#pd-fresh").textContent = fresh; $("#pd-skip").checked = false;
-  $("#pd-copy").textContent = "Copy path";
-  $("#pd-copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(file); $("#pd-copy").textContent = "Copied"; }
-    catch (e) { getSelection().selectAllChildren($("#pd-path")); $("#pd-copy").textContent = "Press ⌘C to copy"; }
-  };
-  $("#pd-ok").onclick = () => dlg.close();
-  $("#pd-fresh-btn").onclick = async () => { if (await startFresh()) dlg.close(); };
-  $("#pd-skip").onchange = (e) => e.target.checked ? localStorage.setItem("hallnotes.skipProjectNotice", "1")
-    : localStorage.removeItem("hallnotes.skipProjectNotice");   // saved at once, not on close
-  dlg.showModal();
 }
 const defaultTitle = (path) => path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, "");
 // Move the project (or imported 0.1 settings) aside and start a new project from the recommendations.

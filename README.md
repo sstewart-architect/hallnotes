@@ -89,9 +89,9 @@ replaces in `hallnotes/<recording>/history/` (the last 30), so a save you regret
 one back. Variants are never overwritten either: each new one gets the next free letter. The Analyze button
 reads **Open project** for recordings that already have one, and the list marks them.
 
-To begin again from the recommendations, click **Start fresh** (in the notice shown when a project opens, or
-in the Finish panel). The project moves to `history/` as `archived-…`, where it is kept for good, and its
-preview variants are deleted. Exports stay where they are.
+To begin again from the recommendations, click **Start fresh** in the Finish panel. The project moves to
+`history/` as `archived-…`, where it is kept for good, and its preview variants are deleted. Exports stay
+where they are.
 
 ### Optional: faster limiter
 
@@ -102,6 +102,27 @@ pip install ".[fast]"
 This adds [numba](https://numba.pydata.org), which speeds up the limiter. Results are the same without it.
 numba often lags behind the newest Python release: if the install fails while building `llvmlite`, skip it
 or use an older Python for the virtual environment.
+
+## Mac app
+
+Hallnotes can be built into a `Hallnotes.app` that has Python, its libraries and ffmpeg inside, so the Mac
+it runs on needs nothing installed first. It opens in its own window, asks for your recordings folder the first
+time, and remembers it (change it with **Hallnotes > Choose Recordings Folder…**). To use a preferences file,
+put it at `~/Library/Application Support/Hallnotes/preferences.json`.
+
+To build it you need a self-contained ffmpeg, such as a static build from [evermeet.cx](https://evermeet.cx/ffmpeg/).
+Homebrew's ffmpeg depends on other Homebrew libraries, so it won't work inside the app.
+
+```bash
+python3 -m venv ~/.venvs/hallnotes-build
+source ~/.venvs/hallnotes-build/bin/activate
+pip install ".[app]"
+packaging/build_mac.sh /path/to/ffmpeg     # or leave the path out to use the ffmpeg on your PATH
+```
+
+The app (about 200 MB) is built for your Mac's processor in `~/Library/Caches/hallnotes-build/dist/`, outside
+iCloud. Drag it into Applications. It isn't signed with an Apple Developer ID, so the first time you open it,
+right-click it and choose **Open**. To try the window without building, run `python -m hallnotes.desktop`.
 
 ## What it does
 
@@ -202,7 +223,7 @@ is in an iCloud-synced folder. If you keep the venv outside the repo, activate i
 
 ## Status
 
-Early (0.2). The DSP has been used on real concert masters; the app around it is new. See
+Early (0.3). The DSP has been used on real concert masters; the app around it is new. See
 [ROADMAP.md](ROADMAP.md). Issues and pull requests are welcome.
 
 ## License

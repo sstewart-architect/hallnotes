@@ -5,11 +5,26 @@
 import os
 import re
 import subprocess
+import sys
 import tempfile
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 from scipy.signal import butter, sosfiltfilt
+
+
+@lru_cache(maxsize=1)
+def ffmpeg():
+    """The ffmpeg to run: $HALLNOTES_FFMPEG if set, the copy bundled inside the Mac app, else ffmpeg on PATH."""
+    if os.environ.get("HALLNOTES_FFMPEG"):
+        return os.environ["HALLNOTES_FFMPEG"]
+    if getattr(sys, "frozen", False):
+        bundled = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "ffmpeg"
+        if bundled.exists():
+            return str(bundled)
+    return "ffmpeg"
 
 
 def lufs(x, sr):
@@ -18,7 +33,7 @@ def lufs(x, sr):
     os.close(fd)
     try:
         sf.write(tmp, np.asarray(x, dtype=np.float32), sr, subtype="FLOAT")
-        o = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", tmp, "-af",
+        o = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-i", tmp, "-af",
                             "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
                            capture_output=True, text=True).stderr
     finally:
@@ -46,7 +61,7 @@ def band_envelopes(x, sr, t0, t1, bands=((40, 150), (150, 400), (400, 1000), (10
 
 
 def write_mp3(wav_path, mp3_path, title="", artist="", bitrate="320k"):
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", wav_path, "-c:a", "libmp3lame", "-b:a", bitrate,
+    cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", wav_path, "-c:a", "libmp3lame", "-b:a", bitrate,
            "-ar", "44100"]
     if title:
         cmd += ["-metadata", f"title={title}"]
@@ -61,7 +76,7 @@ def export(master_wav, stem, title="", artist="", cd=True, mp3=True):
     out = []
     if cd:
         out.append(f"{stem}_CD_16bit_44k.wav")
-        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", master_wav, "-af",
+        subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", master_wav, "-af",
                         "aresample=44100,aresample=osf=s16:dither_method=triangular", "-c:a", "pcm_s16le", out[-1]],
                        check=True)
     if mp3:
