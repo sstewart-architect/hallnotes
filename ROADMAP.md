@@ -1,6 +1,22 @@
 # Roadmap
 
-## 0.1 (this version)
+## 0.2 (this version)
+- [x] Null test: the approved masters are reproduced from their settings files to 1 LSB (tools/null_test.py)
+- [x] Detectors calibrated on five real recordings: music found by tonality (a quiet opening counts),
+      applause by clapping texture, noise candidates scored and ranked (top 15), exact frame timing
+- [x] Evaluation tools: tools/noise_eval.py (detector vs known noises), tools/repair_eval.py (presets vs
+      approved hand-made repairs)
+- [x] Projects: a `hallnotes` folder next to each recording, autosave, overwrite protection, history,
+      Start fresh, separate projects for recordings that differ only in extension
+- [x] Waveform: zoomed detail for the visible range, the time under the mouse, music start/end and applause
+      duck set at the playhead, seek follows the player, false-positive marks, repaired noises shown
+- [x] Repairs: Before / After playback without rendering, an aggressive option, cough preset that follows
+      the tail, two-resolution click preset
+- [x] Settings in minutes:seconds with info buttons; the music span sets the head cut; one-time applause duck
+- [x] Recommendations grouped (check first, suggested, detected times, notes); new projects cover the whole file
+- [x] Export: choose which files to write
+
+## 0.1
 - [x] Engine: cached pipeline (repairs, room reduction + quiet-opening pass, reverb, air, width, ride, loudness, limiter)
 - [x] Analysis: loudness, peaks, correlation, clipping, room level, noise floor, render / decoded-MP3 checks,
       structure (music, entrance/end applause), noise candidates
@@ -10,10 +26,9 @@
 - [x] CLI: serve / analyze / render
 
 ## Next
-- [ ] Null test: reproduce the approved masters from their JSON configs
-- [ ] Calibrate the detectors on more real recordings; regression tests with expected numbers
+- [ ] Calibrate the detectors on more recordings (other ensembles and halls)
 - [ ] Showcase clips: 5 s before/after pairs with the settings used (tools/make_showcase.py)
-- [ ] Zoomed waveform detail (fetch peaks for the visible range) and a spectrogram lane
+- [ ] A spectrogram lane under the waveform
 - [ ] Drag handles to edit regions (trim, noise sample, repairs) directly on the waveform
 - [ ] Undo/redo for settings; "difference" listening (variant minus original)
 - [ ] Progress reporting for long renders (server-sent events)
