@@ -26,7 +26,7 @@ from .analysis import analyze
 from .recommend import recommend, load_prefs
 from .dsp.repair import PRESETS as REPAIR_PRESETS
 
-AUDIO_EXT = {".wav", ".flac", ".aif", ".aiff", ".mp3", ".ogg"}
+AUDIO_EXT = project.AUDIO_EXT
 STATIC = Path(__file__).parent / "web" / "static"
 
 app = FastAPI(title="Hallnotes", version=__version__)
@@ -81,11 +81,47 @@ def _file_url(p):
     return "/api/file?path=" + quote(_rel_root(p))
 
 
+def _write_original(src, a, b, of, target_lufs):
+    """The RAW excerpt a..b, level-matched to target_lufs (the processed excerpt's loudness), as 24-bit WAV."""
+    x, sr = pipeline.load(str(src))
+    orig = x[int(a * sr):int(b * sr)].copy()
+    try:
+        Io, _, _ = measure.lufs(orig, sr)
+        g = 10 ** ((target_lufs - Io) / 20) if Io > -70 and target_lufs is not None else 1.0
+    except Exception:
+        g = 1.0
+    sf.write(of, np.clip(orig * g, -1, 1), sr, subtype="PCM_24")
+
+
+def _repair_excerpt(src, ex):
+    """Projects saved before selections were kept inside the recording can hold an excerpt that starts just
+    before 0, whose original was written empty. Clamp the excerpt and write the original again, matched to
+    the excerpt's first variant."""
+    base = project.folder(src)
+    dur = sf.info(str(src)).duration
+    a, b = (min(max(float(t), 0.0), dur) for t in ex["excerpt"])
+    ex["excerpt"] = [a, b]
+    items = ex.get("items", [])
+    orig = next((v for v in items if v.get("original")), None)
+    var = next((v for v in items if not v.get("original") and (base / v.get("file", "")).is_file()), None)
+    if not orig or not var or b - a < 0.05:
+        return
+    of = base / orig.get("file", "")
+    if of.is_file() and sf.info(str(of)).frames > 0:
+        return
+    y, vsr = sf.read(str(base / var["file"]), dtype="float64", always_2d=True)
+    _write_original(src, a, b, of, measure.lufs(y, vsr)[0])
+
+
 def _with_urls(src, proj):
     """Add playable URLs to the project's variants (paths in the file are relative to the hallnotes folder);
     a variant whose file has gone is marked missing rather than dropped."""
     base = project.folder(src)
     for ex in proj.get("excerpts", []):
+        try:
+            _repair_excerpt(src, ex)
+        except Exception:
+            pass   # a damaged excerpt shouldn't stop the project opening
         for v in ex.get("items", []):
             f = base / v.get("file", "")
             v["missing"] = not f.is_file()
@@ -164,12 +200,18 @@ def api_analyze(req: PathReq):
 @app.post("/api/preview")
 def api_preview(req: PreviewReq):
     cfg = _full_cfg(req.path, req.config)
-    a, b = req.excerpt
+    dur = sf.info(str(cfg["src"])).duration
+    a, b = (min(max(float(t), 0.0), dur) for t in req.excerpt)   # a selection can't start before the recording
+    if b - a < 0.2:
+        raise HTTPException(400, f"The selection is too short to preview ({b - a:.2f} s): select at least 0.2 s.")
     with _RENDER_SLOTS:
         res = pipeline.render_excerpt(cfg, a, b)
     if res is None:
-        raise HTTPException(400, "The selection is outside the rendered piece (it may be in the cut head).")
+        head = float((cfg.get("trim") or [0])[0] or 0)
+        raise HTTPException(400, f"Less than 0.2 s of the selection is in the master: it starts at {head:.2f} s "
+                                 "(Trim start), so select from there on.")
     exc, sr, rep = res
+    a, b = rep["span"]   # only the part in the master: the original must cover exactly what the variant does
     src = Path(cfg["src"])
     d = project.excerpt_dir(src, a, b)
     d.mkdir(parents=True, exist_ok=True)
@@ -181,19 +223,12 @@ def api_preview(req: PreviewReq):
         vf = d / f"{label}.wav"
     sf.write(vf, exc, sr, subtype="PCM_24")
     # the original, same span, level-matched to the processed excerpt
-    x, _ = pipeline.load(cfg["src"])
-    orig = x[int(a * sr):int(b * sr)].copy()
-    try:
-        Ip = rep["lufs"]
-        Io, _, _ = measure.lufs(orig, sr)
-        g = 10 ** ((Ip - Io) / 20) if Io > -70 else 1.0
-    except Exception:
-        g = 1.0
     of = d / "O.wav"
-    if not of.exists():   # the original is matched to the first variant of this excerpt, and kept
-        sf.write(of, np.clip(orig * g, -1, 1), sr, subtype="PCM_24")
+    if not of.exists() or sf.info(str(of)).frames == 0:   # the original is matched to the first variant of this excerpt, and kept
+        _write_original(src, a, b, of, rep.get("lufs"))
     return _np({"url": _file_url(vf), "original_url": _file_url(of), "file": project.rel(src, vf),
-                "original_file": project.rel(src, of), "report": rep, "label": label})
+                "original_file": project.rel(src, of), "report": rep, "label": label,
+                "excerpt": [a, b]})
 
 
 @app.get("/api/clip")
@@ -262,6 +297,15 @@ def api_save_project(req: ProjectReq):
         raise HTTPException(409, {"message": str(c), "current_modified": c.current_modified})
     saved = json.loads(pf.read_text())
     return {"saved": _rel_root(pf), "modified": saved["modified"], "revision": saved["revision"]}
+
+
+@app.post("/api/project/start-fresh")
+def api_start_fresh(req: PathReq):
+    """Move the recording's project into its history folder (kept, never pruned), so the next save starts a
+    new project. Variants and exports stay on disk."""
+    src = _safe(req.path)
+    dest = project.archive(src)
+    return {"archived": _rel_root(dest) if dest else None}
 
 
 @app.get("/api/spectrogram")

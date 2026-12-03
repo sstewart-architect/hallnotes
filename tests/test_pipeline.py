@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """End-to-end tests on a synthetic concert recording (room, entrance applause, melody, click, thump, end applause)."""
 import json
+import os
 
 import pytest
 
@@ -125,6 +126,25 @@ def test_project_never_silently_overwritten(tmp_path):
     assert sorted(json.loads(h.read_text())["settings"]["air_db"] for h in hist) == [1.5, 2]
 
 
+def test_start_fresh_archives_and_keeps(tmp_path, monkeypatch):
+    from hallnotes import project
+    monkeypatch.setattr(project, "HISTORY_KEEP", 2)
+    src = tmp_path / "piece-RAW.wav"
+    src.write_bytes(b"")
+    assert project.archive(src) is None                    # nothing to set aside
+    project.save(src, project.new(src, {"air_db": 1.5}))
+    dest = project.archive(src)
+    assert dest.name.startswith("archived-") and not project.project_file(src).exists()
+    assert json.loads(dest.read_text())["settings"]["air_db"] == 1.5
+    project.save(src, project.new(src, {"air_db": 0}))     # the fresh project
+    for i in range(5):                                     # many saves: ordinary history is pruned to 2 ...
+        rev = json.loads(project.project_file(src).read_text())["revision"]
+        project.save(src, {"settings": {"air_db": i}}, base=rev)
+    names = [f.name for f in project.history_dir(src).glob("*.json")]
+    assert dest.name in names                              # ... but the archived project is kept
+    assert len([n for n in names if not n.startswith("archived-")]) == 2
+
+
 def test_exports_default_to_project_folder(raw):
     from pathlib import Path
     out_dir, stem = pipeline.output_paths({"src": raw})
@@ -135,6 +155,7 @@ def test_server_project_flow(raw):
     """Previews are written to the recording's hallnotes folder and served from there (this also covers the
     old macOS temp-folder 404); the project saves and reopens; outputs stay out of the recordings list."""
     from pathlib import Path
+    import soundfile as sf
     from fastapi.testclient import TestClient
     from hallnotes import server
     root = Path(raw).parent.resolve()
@@ -151,6 +172,14 @@ def test_server_project_flow(raw):
         assert m.status_code == 200 and m.headers["content-type"] == "audio/wav" and len(m.content) > 1000
     again = client.post("/api/preview", json={"path": name, "config": {}, "excerpt": [14.0, 17.0], "label": "Ax"}).json()
     assert again["label"] == "A" and again["file"].endswith("/A.wav")   # Ax.wav exists: never replaced
+    # a selection dragged from just left of the waveform starts at 0, and its original isn't empty
+    neg = client.post("/api/preview", json={"path": name, "config": {}, "excerpt": [-0.03, 3.0], "label": "A"})
+    if neg.status_code == 200:   # 400 only if 0-3 s falls in the cut head of this synthetic piece
+        assert neg.json()["excerpt"] == [0.0, 3.0]
+        o = sf.info(str(root / "hallnotes" / neg.json()["original_file"]))
+        assert abs(o.duration - 3.0) < 0.01
+    else:
+        assert neg.status_code == 400
     proj = {"settings": {"reverb_wet_db": -12}, "applied": ["reverb"],
             "excerpts": [{"excerpt": [14.0, 17.0], "items": [{"label": "Ax", "file": j["file"], "url": "x"}]}]}
     s = client.post("/api/project", json={"path": name, "project": proj})
@@ -166,3 +195,79 @@ def test_server_project_flow(raw):
     fl = client.get("/api/files").json()
     assert all("hallnotes" not in f for f in fl["files"]) and fl["projects"] == [name]
     assert client.get("/api/file", params={"path": name}).status_code == 404   # only hallnotes-folder files
+    fresh = client.post("/api/project/start-fresh", json={"path": name}).json()
+    assert fresh["archived"].startswith("hallnotes/synthetic/history/archived-")
+    assert client.post("/api/analyze", json={"path": name}).json()["project"] is None
+
+
+def test_open_repairs_excerpt_before_zero(raw):
+    """Projects saved before selections were clamped can hold an excerpt starting just before 0 with an empty
+    original: opening the project clamps it and writes the original again."""
+    from pathlib import Path
+    import numpy as np
+    import soundfile as sf
+    from fastapi.testclient import TestClient
+    from hallnotes import project, server
+    root = Path(raw).parent.resolve()
+    server.STATE["root"] = root
+    client = TestClient(server.app)
+    name = Path(raw).name
+    r = client.post("/api/preview", json={"path": name, "config": {}, "excerpt": [0.0, 3.0], "label": "A"})
+    if r.status_code != 200:
+        pytest.skip("0-3 s is in the cut head of this synthetic piece")
+    j = r.json()
+    of = root / "hallnotes" / j["original_file"]
+    sf.write(of, np.zeros((0, 2)), sf.info(str(of)).samplerate, subtype="PCM_24")   # the old empty original
+    proj = {"settings": {}, "selection": [-0.03, 3.0], "excerpts": [{"excerpt": [-0.03, 3.0], "items": [
+        {"label": "O", "file": j["original_file"], "original": True}, {"label": "A", "file": j["file"]}]}]}
+    base = (project.load(raw) or {}).get("revision")
+    assert client.post("/api/project", json={"path": name, "project": proj, "base": base, "force": True}).status_code == 200
+    ex = client.post("/api/analyze", json={"path": name}).json()["project"]["excerpts"][0]
+    assert ex["excerpt"] == [0.0, 3.0]
+    assert abs(sf.info(str(of)).duration - 3.0) < 0.01
+
+
+def test_same_name_different_extension_get_separate_projects(tmp_path):
+    from hallnotes import project
+    """piece-RAW.wav and piece-RAW.mp3 in one folder each get their own project; a project already saved under
+    the plain name stays with the recording it names."""
+    d = tmp_path / "Concert"
+    d.mkdir()
+    wav, mp3 = d / "piece-RAW.wav", d / "piece-RAW.mp3"
+    wav.write_bytes(b""); mp3.write_bytes(b"")
+    assert project.project_file(wav).name == "piece.wav.hallnotes-project.json"
+    assert project.work_dir(mp3).name == "piece.mp3"
+    project.save(wav, project.new(wav, {"x": 1}))
+    assert project.load(mp3) is None and project.load(wav)["settings"] == {"x": 1}
+    # an older project under the plain name belongs to the mp3: the wav keeps its own, the mp3 keeps the old one
+    project.save(mp3, project.new(mp3, {"y": 2}))
+    plain = project.folder(mp3) / "piece.hallnotes-project.json"
+    os.replace(project.project_file(mp3), plain)
+    assert project.project_file(mp3) == plain and project.load(mp3)["settings"] == {"y": 2}
+    assert project.load(wav)["settings"] == {"x": 1}
+    # alone in its folder, a recording uses the plain name; once saved with the extension, it keeps it
+    mp3.unlink(); plain.unlink()
+    assert project.project_file(wav).name == "piece.wav.hallnotes-project.json"
+    solo = tmp_path / "Solo" / "other-RAW.wav"
+    solo.parent.mkdir(); solo.write_bytes(b"")
+    assert project.project_file(solo).name == "other.hallnotes-project.json"
+
+
+def test_preview_partly_in_trimmed_head_matches_original(raw):
+    """A selection that starts in the trimmed head renders only the part in the master, and the original
+    covers the same span, so they line up when switching."""
+    from pathlib import Path
+    import soundfile as sf
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    root = Path(raw).parent.resolve()
+    server.STATE["root"] = root
+    client = TestClient(server.app)
+    r = client.post("/api/preview", json={"path": Path(raw).name, "config": {"trim": [5.0, None]},
+                                          "excerpt": [3.0, 8.0], "label": "A"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["excerpt"] == [5.0, 8.0]
+    o = sf.info(str(root / "hallnotes" / j["original_file"]))
+    v = sf.info(str(root / "hallnotes" / j["file"]))
+    assert abs(o.duration - 3.0) < 0.01 and abs(v.duration - o.duration) < 0.01

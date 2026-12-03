@@ -41,8 +41,8 @@ In the app:
    from **repair as…** for the ones you want removed.
 4. Select a passage on the waveform and click **Render preview of selection**. Change a setting and render
    again to compare versions A, B, C… against the level-matched original.
-5. Click **Render full piece and export**. Your work is saved in a project as you go (see below), and
-   **Save project** saves it whenever you like.
+5. Click **Render full piece and export**. Your work is saved in a project automatically as you go (see
+   below).
 
 ## Projects
 
@@ -60,9 +60,11 @@ Concert/
 ```
 
 Analyze a recording that has a project and you're back where you left off: the same settings, zoom and
-selection, every excerpt you previewed with its variants, and the last export. The project is saved after
-each preview and export, and the page warns you before closing with unsaved changes. A folder with several
-recordings gets one project per recording. Settings saved by Hallnotes 0.1 (`<recording>.hallnotes.json`)
+selection, every excerpt you previewed with its variants, and the last export. The project saves itself a moment after
+each change, preview and export, and the zoom and selection are saved when you leave the page. A folder with several
+recordings gets one project per recording, including recordings that differ only in their extension
+(`piece-RAW.wav` and `piece-RAW.mp3` get `piece.wav.hallnotes-project.json` and
+`piece.mp3.hallnotes-project.json`). Settings saved by Hallnotes 0.1 (`<recording>.hallnotes.json`)
 are imported the first time you open the recording.
 
 Exports are named like the approved masters you may already keep next to the RAW, but they stay in
@@ -73,6 +75,10 @@ second save stops and asks before replacing the other window's version. Each sav
 replaces in `hallnotes/<recording>/history/` (the last 30), so a save you regret can be undone by copying
 one back. Variants are never overwritten either: each new one gets the next free letter. The Analyze button
 reads **Open project** for recordings that already have one, and the list marks them.
+
+To begin again from the recommendations, click **Start fresh** (in the notice shown when a project opens, or
+in the Finish panel). The project moves to `history/` as `archived-…`, where it is kept for good. Variants
+and exports stay where they are.
 
 ### Optional: faster limiter
 

@@ -18,8 +18,8 @@ const S = {
 // ---------- helpers ----------
 const fmt = (t) => {
   if (t == null || isNaN(t)) return "–";
-  const m = Math.floor(t / 60), s = t - m * 60;
-  return `${m}:${s.toFixed(2).padStart(5, "0")}`;
+  const sign = t < 0 ? "-" : "", u = Math.abs(t), m = Math.floor(u / 60), s = u - m * 60;
+  return `${sign}${m}:${s.toFixed(2).padStart(5, "0")}`;
 };
 const r2 = (x) => Math.round(x * 100) / 100;
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -83,11 +83,11 @@ async function init() {
   $("#btn-repair").onclick = () => { addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
   $("#btn-music").onclick = () => { S.cfg.music = S.sel.map(r2); refresh(); };
   $("#btn-selall").onclick = selectAll;
-  $("#btn-save").onclick = () => saveProject();
+  $("#btn-fresh").onclick = () => startFresh();
   // Any edit in the side panel (Settings fields, repairs, raw JSON) is an unsaved change.
   $(".right").addEventListener("change", markDirty);
   $(".right").addEventListener("input", markDirty);
-  window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("pagehide", saveOnLeave);   // a change still waiting to save, or a new zoom/selection
   $("#btn-export").onclick = exportFull;
 }
 // "Open project" when the chosen recording has one, so you know what clicking will do.
@@ -114,13 +114,15 @@ async function analyze() {
     S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
     S.excerpts = []; S.exports = []; S.project = r.project; S.projectFile = r.project_file; S.savedAt = null;
-    const p = r.project, title = path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, "");
-    S.cfg = Object.assign({ title, artist: "" }, clone(p ? p.settings : r.suggested));
+    const p = r.project;
+    S.suggested = r.suggested;
+    S.cfg = Object.assign({ title: defaultTitle(path), artist: "" }, clone(p ? p.settings : r.suggested));
     if (p) {
       (p.applied || []).forEach((id) => S.applied.add(id));
-      if (p.view) S.view = p.view;
-      S.sel = p.selection || null;
-      S.excerpts = (p.excerpts || []).map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(fromStored) }));
+      const D = S.a.duration, inRec = (r) => r && [Math.max(0, r[0]), Math.min(D, r[1])];   // older projects could start before 0
+      if (p.view) S.view = inRec(p.view);
+      S.sel = inRec(p.selection) || null;
+      S.excerpts = (p.excerpts || []).map((ex) => ({ excerpt: inRec(ex.excerpt), items: ex.items.map(fromStored) }));
       S.exports = p.exports || [];
       if (S.excerpts.length) showExcerpt(S.excerpts.length - 1);
       S.savedAt = p.imported_from ? null : p.modified;
@@ -128,7 +130,8 @@ async function analyze() {
         : `Opened the project (last saved ${when(p.modified)}).`);
     } else S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
     refresh();
-    S.dirty = !!(p && p.imported_from);   // opening is not a change; imported legacy settings are not saved yet
+    S.dirty = !!(p && p.imported_from);   // opening is not a change; imported legacy settings save shortly
+    S.savedPlace = p && !p.imported_from ? placeKey() : null; S.autosavePaused = false;
     markProject(path, !!(p && !p.imported_from));   // keep the list and button in step with the disk
     if (p) projectNotice(p, path, r.project_file);
     updateSel(); renderVariants(); renderProjectInfo(); renderExports(); showTab("recs");
@@ -138,7 +141,22 @@ async function analyze() {
 function refresh() { renderRecs(); renderSettings(); renderRepairs(); renderNoises(); renderAnalysis(); drawWave(); markDirty(); }
 
 // ---------- project ----------
-function markDirty() { if (S.a && !S.dirty) { S.dirty = true; renderProjectInfo(); } }
+// The project saves itself: a change marks it dirty and it is saved a moment later (one save for a burst of
+// edits, e.g. dragging a slider). Opening a project is not a change, so nothing is written just for opening it.
+const AUTOSAVE_MS = 1200;
+function markDirty() {
+  if (!S.a) return;
+  if (!S.dirty) { S.dirty = true; renderProjectInfo(); }
+  clearTimeout(S.saveTimer);
+  S.saveTimer = setTimeout(() => { if (S.dirty && !S.autosavePaused) saveProject(true); }, AUTOSAVE_MS);
+}
+const placeKey = () => JSON.stringify([S.view, S.sel]);
+// Leaving the page: save what's pending, and the zoom and selection if they moved (not worth a save each time).
+function saveOnLeave() {
+  if (!S.path || !S.a || S.autosavePaused || !(S.dirty || placeKey() !== S.savedPlace)) return;
+  const base = S.project && !S.project.imported_from ? S.project.revision || null : null;
+  navigator.sendBeacon("/api/project", new Blob([JSON.stringify({ path: S.path, project: projectData(), base })], { type: "application/json" }));
+}
 const when = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
 // variants as stored in the project file <-> as shown
 function fromStored(v) {
@@ -156,18 +174,22 @@ function saveProject(quiet = false, force = false) {
   S.saveChain = (S.saveChain || Promise.resolve()).then(() => saveNow(quiet, force));
   return S.saveChain;
 }
-async function saveNow(quiet, force) {
-  if (!S.path) return;
-  const proj = { created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], view: S.view,
+function projectData() {
+  return { created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], view: S.view,
     selection: S.sel, excerpts: S.excerpts.map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(toStored) })),
     exports: S.exports };
+}
+async function saveNow(quiet, force) {
+  if (!S.path) return;
+  clearTimeout(S.saveTimer);
+  const proj = projectData(), place = placeKey();
   try {
     // base: the version this window opened, so a save never silently replaces one made in another window
     const base = S.project && !S.project.imported_from ? S.project.revision || null : null;
     const r = await api("/api/project", { path: S.path, project: proj, base, force });
     S.project = Object.assign(S.project || {}, { created: proj.created || r.modified, modified: r.modified, revision: r.revision });
     delete S.project.imported_from;
-    S.projectFile = r.saved; S.savedAt = r.modified; S.dirty = false;
+    S.projectFile = r.saved; S.savedAt = r.modified; S.dirty = false; S.savedPlace = place; S.autosavePaused = false;
     markProject(S.path, true);
     if (!quiet) status(`Saved the project to ${r.saved}.`);
   } catch (e) {
@@ -176,8 +198,8 @@ async function saveNow(quiet, force) {
       if (confirm(`This project was saved from another window or tab (${at}) after you opened it here.\n\n` +
           "OK: save this window's version. The other version is kept in the project's history folder.\n" +
           "Cancel: don't save. Reload the page to open the other version.")) return saveNow(quiet, true);
-      S.dirty = true;
-      status(`Not saved: the project was saved elsewhere at ${at}. Reload to open that version, or click Save project to replace it.`);
+      S.dirty = true; S.autosavePaused = true;   // don't ask again on every change
+      status(`Autosave is paused: the project was saved elsewhere at ${at}. Reload the page to open that version.`);
     } else status("Couldn't save the project: " + e.message);
   }
   renderProjectInfo();
@@ -191,12 +213,12 @@ function projectNotice(p, path, projectFile) {
     $("#pd-title").textContent = "Found settings saved earlier";
     $("#pd-text").textContent = `Settings for ${rec} were saved by an earlier version of Hallnotes. They'll be loaded and saved into a new project the next time it saves.`;
     file = `${S.root}/${dir}${p.imported_from}`;
-    fresh = "To start fresh instead, move or rename that file, then open the recording again.";
+    fresh = "To start fresh instead, click Start fresh, or move or rename that file and open the recording again.";
   } else {
     $("#pd-title").textContent = "This recording already has a project";
     $("#pd-text").textContent = `Found a project already started for ${rec}, last saved ${when(p.modified)}. It will be opened, with your settings, previews and exports.`;
     file = `${S.root}/${projectFile}`;
-    fresh = "To start fresh instead, move or rename the project file out of the hallnotes folder, then open the recording again. Nothing is deleted.";
+    fresh = "To start fresh instead, click Start fresh: the project moves to its history folder and a new one starts from the recommendations. Nothing is deleted.";
   }
   $("#pd-path").textContent = file; $("#pd-fresh").textContent = fresh; $("#pd-skip").checked = false;
   $("#pd-copy").textContent = "Copy path";
@@ -205,17 +227,45 @@ function projectNotice(p, path, projectFile) {
     catch (e) { getSelection().selectAllChildren($("#pd-path")); $("#pd-copy").textContent = "Press ⌘C to copy"; }
   };
   $("#pd-ok").onclick = () => dlg.close();
+  $("#pd-fresh-btn").onclick = async () => { if (await startFresh()) dlg.close(); };
   $("#pd-skip").onchange = (e) => e.target.checked ? localStorage.setItem("hallnotes.skipProjectNotice", "1")
     : localStorage.removeItem("hallnotes.skipProjectNotice");   // saved at once, not on close
   dlg.showModal();
 }
+const defaultTitle = (path) => path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, "");
+// Move the project (or imported 0.1 settings) aside and start a new project from the recommendations.
+async function startFresh() {
+  if (!S.path || !S.a) return false;
+  const hasProject = S.project && !S.project.imported_from;
+  const msg = (hasProject ? "Move this project to its history folder and start a new one from the recommendations?"
+    : S.project && S.project.imported_from ? "Start a new project from the recommendations instead of the settings saved earlier?"
+    : "Start over from the recommendations?") +
+    "\n\nYour settings, applied recommendations and list of previews here are replaced. Variant and export files stay on disk" +
+    (hasProject ? ", and the old project file is kept in history." : ".");
+  if (!confirm(msg)) return false;
+  let archived = null;
+  try { archived = (await api("/api/project/start-fresh", { path: S.path })).archived; }
+  catch (e) { status("Couldn't start fresh: " + e.message); return false; }
+  const pl = $("#player"); pl.pause(); pl.removeAttribute("src");
+  S.project = null; S.savedAt = null; S.applied = new Set(); S.prev = {};
+  S.excerpts = []; S.exports = []; S.variants = []; S.excerpt = null; S.active = -1;
+  S.view = [0, S.a.duration]; S.sel = null;
+  S.cfg = Object.assign({ title: defaultTitle(S.path), artist: "" }, clone(S.suggested));
+  S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
+  refresh(); updateSel(); renderVariants(); renderExports();
+  await saveProject(true);          // the new project replaces any 0.1 settings for good
+  status(archived ? `Started fresh. The old project is in ${archived}.` : "Started fresh from the recommendations.");
+  return true;
+}
 function renderProjectInfo() {
   const el = $("#project-info"); if (!el) return;
+  $("#btn-fresh").hidden = !(S.path && S.a);
   if (!S.path) { el.textContent = ""; return; }
   const f = S.projectFile || "the hallnotes folder next to the recording";
-  el.textContent = S.savedAt ? `Project ${f}, saved ${when(S.savedAt)}${S.dirty ? ". Unsaved changes." : "."}`
-    : `Not saved yet. Saving creates ${f}.`;
-  el.classList.toggle("unsaved", S.dirty);
+  el.textContent = S.autosavePaused ? `Project ${f}. Autosave is paused: it was saved from another window. Reload to open that version.`
+    : S.savedAt ? `Project ${f}, saved automatically${S.dirty ? "; saving changes…" : ` ${when(S.savedAt)}.`}`
+    : S.dirty ? `Saving to ${f}…` : `Changes save automatically to ${f}.`;
+  el.classList.toggle("unsaved", !!S.autosavePaused);
 }
 function renderExports() {
   const el = $("#export-out"); el.innerHTML = "";
@@ -292,11 +342,12 @@ function selectAll() {
 }
 function setupWave() {
   W.cv = $("#wave"); W.ctx = W.cv.getContext("2d"); loadColors(); setupScroll();
-  const x2t = (x) => S.view[0] + (x / W.cv.clientWidth) * (S.view[1] - S.view[0]);
-  W.cv.addEventListener("mousedown", (e) => { if (!S.a) return; W.drag = x2t(e.offsetX); S.sel = [W.drag, W.drag]; });
-  W.cv.addEventListener("mousemove", (e) => {
+  const x2t = (x) => Math.min(S.a.duration, Math.max(0, S.view[0] + (x / W.cv.clientWidth) * (S.view[1] - S.view[0])));   // never outside the recording
+  const xOf = (e) => e.clientX - W.cv.getBoundingClientRect().left;   // works outside the canvas too
+  W.cv.addEventListener("mousedown", (e) => { if (!S.a) return; W.drag = x2t(xOf(e)); S.sel = [W.drag, W.drag]; });
+  window.addEventListener("mousemove", (e) => {   // on the window, so dragging past either end stops at 0 or the end
     if (W.drag == null) return;
-    const t = x2t(e.offsetX); S.sel = [Math.min(W.drag, t), Math.max(W.drag, t)]; drawWave();
+    const t = x2t(xOf(e)); S.sel = [Math.min(W.drag, t), Math.max(W.drag, t)]; drawWave();
   });
   window.addEventListener("mouseup", (e) => {
     if (W.drag == null) return;
@@ -529,7 +580,7 @@ function renderRepairs() {
         h("button", { class: "small", onclick: () => playClip(ev[0] - 1.5, ev[1] + 1.5, gainToMaster()) }, "Play raw"),
         h("button", { class: "small", onclick: () => verify(r, out) }, "Verify"),
         h("button", { class: "small", onclick: () => spectro(r, out) }, "Spectrogram before / after"),
-        h("button", { class: "small", onclick: () => { S.view = [Math.max(0, ev[0] - 2), Math.min(S.a.duration, ev[1] + 2)]; S.sel = [ev[0] - 1.5, ev[1] + 1.5]; updateSel(); drawWave(); } }, "Zoom"),
+        h("button", { class: "small", onclick: () => { S.view = [Math.max(0, ev[0] - 2), Math.min(S.a.duration, ev[1] + 2)]; S.sel = [Math.max(0, ev[0] - 1.5), Math.min(S.a.duration, ev[1] + 1.5)]; updateSel(); drawWave(); } }, "Zoom"),
         h("button", { class: "small", onclick: () => { S.cfg.repairs.splice(i, 1); refresh(); } }, "Remove")),
       out));
   });
@@ -598,7 +649,14 @@ function summary(c) {
     `${c.target_lufs} LUFS`, `${(c.repairs || []).filter((r) => r.enabled !== false).length} repairs`].filter(Boolean).join(" · ");
 }
 async function renderPreview() {
-  const ex = S.sel.map(r2);
+  // only the part in the master: a trimmed head or tail isn't rendered, and the original must match the variant
+  const tr = S.cfg.trim || [], t0 = tr[0] || 0, t1 = tr[1] || S.a.duration;
+  const ex = [Math.max(S.sel[0], t0), Math.min(S.sel[1], t1)].map(r2);
+  if (ex[1] - ex[0] < 0.2) {
+    status(`The selection is outside the master, which runs from ${fmt(t0)} to ${fmt(t1)} (Trim in Settings). Select a passage inside it.`, false, $("#sel-status"));
+    return;
+  }
+  if (ex[0] !== r2(S.sel[0]) || ex[1] !== r2(S.sel[1])) { S.sel = ex.slice(); updateSel(); drawWave(); }
   let i = S.excerpts.findIndex((e) => e.excerpt[0] === ex[0] && e.excerpt[1] === ex[1]);
   if (i < 0) { S.excerpts.push({ excerpt: ex, items: [] }); i = S.excerpts.length - 1; }
   showExcerpt(i);
@@ -624,7 +682,7 @@ function renderVariants() {
   const label = (e) => `${fmt(e.excerpt[0])} – ${fmt(e.excerpt[1])} (${e.items.filter((v) => !v.original).length})`;
   el.append(h("div", { class: "excerpt-row" },
     S.excerpts.length > 1
-      ? h("label", { class: "muted" }, "Excerpt ", h("select", { onchange: (e) => { showExcerpt(+e.target.value); renderVariants(); } },
+      ? h("label", { class: "muted" }, "Excerpt ", h("select", { onchange: (e) => { showExcerpt(+e.target.value); selectExcerpt(); renderVariants(); } },
           ...S.excerpts.map((e, i) => h("option", { value: i, selected: i === cur }, label(e)))))
       : h("span", { class: "muted" }, `Excerpt ${fmt(S.excerpt[0])} – ${fmt(S.excerpt[1])}.`),
     h("span", { class: "muted" }, "Play any row; switching keeps your place (keys 1–9, space to pause).")));
@@ -644,6 +702,17 @@ function showExcerpt(i) {
   const pl = $("#player");
   if (S.active >= 0) pl.pause();
   S.excerpt = S.excerpts[i].excerpt; S.variants = S.excerpts[i].items; S.active = -1;
+}
+// Highlight the shown excerpt on the waveform as the selection, scrolling (or zooming out) so it's in view.
+function selectExcerpt() {
+  if (!S.excerpt || !S.a) return;
+  const [a, b] = S.excerpt, [v0, v1] = S.view, span = v1 - v0;
+  S.sel = [a, b];
+  if (a < v0 || b > v1) {
+    if (b - a > span * 0.9) setView(a - (b - a) * 0.1, b + (b - a) * 0.1);   // too long for this zoom: fit it
+    else { const mid = (a + b) / 2; setView(mid - span / 2, mid + span / 2); }   // keep the zoom, centre it
+  }
+  updateSel(); drawWave();
 }
 function playVariant(i) {
   const pl = $("#player");

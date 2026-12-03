@@ -12,7 +12,8 @@
           exports/piece_master_24bit_48k.wav, piece_CD_16bit_44k.wav, piece_320k.mp3 …
 
 One folder can hold several recordings: each has its own project file and working folder, named after the
-recording without its -RAW suffix. Paths inside the project file are relative to the `hallnotes` folder, so
+recording without its -RAW suffix. Recordings that differ only in their extension (piece-RAW.wav and
+piece-RAW.mp3) are told apart by adding it: piece.wav.hallnotes-project.json, piece.mp3/ (see name_of). Paths inside the project file are relative to the `hallnotes` folder, so
 the whole recording folder can be moved or copied.
 """
 import json
@@ -29,6 +30,7 @@ FORMAT = "hallnotes-project"
 VERSION = 1
 SUFFIX = ".hallnotes-project.json"
 HISTORY_KEEP = 30   # earlier versions kept in <stem>/history/, newest first
+AUDIO_EXT = {".wav", ".flac", ".aif", ".aiff", ".mp3", ".ogg"}
 
 
 class Conflict(Exception):
@@ -52,12 +54,41 @@ def folder(src):
     return Path(src).parent / FOLDER
 
 
+def _owner(pf):
+    """The recording file name a project file belongs to ("../piece-RAW.wav" -> "piece-RAW.wav"), or None."""
+    try:
+        return Path(json.loads(Path(pf).read_text()).get("recording", "")).name or None
+    except (OSError, ValueError):
+        return None
+
+
+def name_of(src):
+    """What the recording's project file and working folder are called: its stem, or stem.ext when another
+    recording in the same folder has the same stem (piece-RAW.wav and piece-RAW.mp3 each get a project).
+    A project already saved under the plain stem keeps that name for the recording it names."""
+    src = Path(src)
+    s = stem_of(src)
+    with_ext = f"{s}.{src.suffix.lstrip('.').lower()}" if src.suffix else s
+    plain = folder(src) / f"{s}{SUFFIX}"
+    if plain.exists():
+        owner = _owner(plain)
+        return s if owner in (None, src.name) else with_ext
+    if with_ext != s and (folder(src) / f"{with_ext}{SUFFIX}").exists():
+        return with_ext   # keep the name it was saved under, even if the other recording has gone
+    try:
+        twins = [f for f in src.parent.iterdir() if f.name != src.name and f.is_file()
+                 and f.suffix.lower() in AUDIO_EXT and stem_of(f) == s]
+    except OSError:
+        twins = []
+    return with_ext if twins else s
+
+
 def project_file(src, stem=None):
-    return folder(src) / f"{stem or stem_of(src)}{SUFFIX}"
+    return folder(src) / f"{stem or name_of(src)}{SUFFIX}"
 
 
 def work_dir(src, stem=None):
-    return folder(src) / (stem or stem_of(src))
+    return folder(src) / (stem or name_of(src))
 
 
 def exports_dir(src, stem=None):
@@ -96,7 +127,10 @@ def load(src):
         return p
     lf = legacy_settings_file(src)
     if lf.exists():
-        p = new(src, json.loads(lf.read_text()))
+        legacy = json.loads(lf.read_text())
+        if legacy.get("src") and Path(legacy["src"]).name != Path(src).name:
+            return None   # settings for the same-named recording with another extension
+        p = new(src, legacy)
         p["imported_from"] = lf.name
         return p
     return None
@@ -106,22 +140,42 @@ def history_dir(src, stem=None):
     return work_dir(src, stem) / "history"
 
 
-def _keep_history(src, pf):
-    """Copy the current project file into history/ before it is replaced, and prune old copies."""
+ARCHIVED = "archived-"   # projects set aside by Start fresh: never pruned
+
+
+def _history_dest(src, pf, prefix=""):
     try:
         old = json.loads(pf.read_text()).get("modified", "")
     except (OSError, ValueError):
         old = ""
     h = history_dir(src)
     h.mkdir(parents=True, exist_ok=True)
-    tag = re.sub(r"[^0-9A-Za-z]+", "-", old).strip("-") or "unknown"
+    tag = prefix + (re.sub(r"[^0-9A-Za-z]+", "-", old).strip("-") or "unknown")
     dest = h / f"{tag}{SUFFIX}"
     n = 2
     while dest.exists():
         dest = h / f"{tag}-{n}{SUFFIX}"; n += 1
-    shutil.copy2(pf, dest)
-    for f in sorted(h.glob(f"*{SUFFIX}"), key=lambda p: p.stat().st_mtime, reverse=True)[HISTORY_KEEP:]:
+    return dest
+
+
+def _keep_history(src, pf):
+    """Copy the current project file into history/ before it is replaced, and prune old copies
+    (archived projects are kept)."""
+    shutil.copy2(pf, _history_dest(src, pf))
+    saves = [f for f in history_dir(src).glob(f"*{SUFFIX}") if not f.name.startswith(ARCHIVED)]
+    for f in sorted(saves, key=lambda p: p.stat().st_mtime, reverse=True)[HISTORY_KEEP:]:
         f.unlink()
+
+
+def archive(src):
+    """Start fresh: move the project file into history/ as archived-<last saved>, kept for good.
+    Variants and exports stay where they are. Returns the archived path, or None if there was no project."""
+    pf = project_file(src)
+    if not pf.exists():
+        return None
+    dest = _history_dest(src, pf, ARCHIVED)
+    os.replace(pf, dest)
+    return dest
 
 
 def save(src, proj, base=None, force=False):

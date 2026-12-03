@@ -69,7 +69,8 @@ header {
 #status { color: var(--muted); font-size: 13px; }
 .local-status { margin-top: 10px; color: var(--muted); font-size: 13px; }
 .local-status:empty { display: none; }
-.project-info { margin: 10px 0 0; }
+.project-row { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; margin-top: 10px; }
+.project-info { margin: 0; }
 .project-info.unsaved { color: var(--accent-hover); }
 .excerpt-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
 .excerpt-row select { padding: 2px 8px; font-size: 12.5px; }

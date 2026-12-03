@@ -248,7 +248,8 @@ def render_excerpt(cfg, a, b):
     report = dict(excerpt=True, lufs=round(I, 1), true_peak=round(TP, 1),
                   limiter_max_db=round(float(-20 * np.log10(ge.min())) if len(ge) else 0.0, 1),
                   gain_db=round(ctx["gain_db"], 2), compression_db=round(ctx["gr"], 1),
-                  ride_db=round(ctx["ride_gr"], 1), offset=head, sr=sr)
+                  ride_db=round(ctx["ride_gr"], 1), offset=head, sr=sr,
+                  span=[head + i0 / sr, head + i1 / sr])   # the RAW seconds actually rendered (after trimming)
     return exc, sr, report
 
 
