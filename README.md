@@ -36,7 +36,10 @@ and writes inside the `--root` folder. To update later, run `git pull`, then `pi
 In the app:
 
 1. Choose a recording from the list and click **Analyze**.
-2. Read the **Recommendations**: apply them one at a time or with **Apply all suggestions**.
+2. Read the **Recommendations**. **Check first** lists problems in the file; **Suggested settings** are
+   already applied (turn off any you don't want); **Detected times to check** are where the analysis thinks
+   the music starts and ends and the applause starts, applied only when you choose; **Notes** explain what
+   was measured.
 3. Check the **Noises** tab: **Play** a candidate to hear 3 seconds at master level, and choose a preset
    from **repair as…** for the ones you want removed.
 4. Check where the music starts and ends and where the applause starts. Zoom in until you can see the
@@ -104,12 +107,16 @@ or use an older Python for the virtual environment.
   *"L/R correlation 0.97 (near mono): add 3.0 dB side above 150 Hz."* or *"Room at about -68.4 dBFS at
   master level: stronger band reduction (down to ~60 Hz rumble)."* Targets and thresholds live in a
   preferences file you can edit.
-- **Noise candidates you can hear.** A transient detector finds clicks, breaths, rustles and thumps. Click
-  a marker to hear 3 seconds at master level, then repair it with a preset that has worked on real
-  recordings: cough fill, knock, broadband burst, click, low thud (below 350 Hz only), pitched noise, or
-  clamp to room.
-- **Repairs checked by measurement.** For each repair, band envelopes before and after: bands the noise hit
-  should fall back within their surroundings, and the other bands should be unchanged.
+- **Noise candidates you can hear.** A transient detector finds coughs, clicks, breaths, rustles and thumps
+  anywhere outside the applause, and lists the 15 most likely, most likely first. Note entrances, where the
+  level rises and stays up, are pushed down the list. Click a marker to hear 3 seconds at master level, then
+  repair it with a preset that has worked on real recordings: cough fill, knock, broadband burst, click, low
+  thud (below 350 Hz only), pitched noise, or clamp to room. Tick **aggressive** for a noise the preset leaves
+  audible: the repair reaches 0.2 s further each side and pulls the whole region down to the level around it.
+- **Repairs you can hear and measure.** **Before** and **After** play 3 seconds around the noise at master
+  level, with and without the repair, and keep your place when you switch. Only the repair runs, on those
+  seconds, so it plays at once. **Verify** shows band envelopes before and after: bands the noise hit should
+  fall back within their surroundings, and the other bands should be unchanged.
 - **A/B variants.** Render the same excerpt with different settings and switch between them during playback
   (keys 1, 2, 3…; space to play or pause). A level-matched original is included. The loudness gain is
   measured on the whole piece and only the excerpt is limited, so a preview sounds exactly like the same

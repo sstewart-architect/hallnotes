@@ -59,7 +59,6 @@ def recommend(a, prefs=None):
     onset, end, dur = a["music_start"], a["music_end"], a["duration"]
     auto = bool(P["auto_timing"])
     timing = "suggest" if auto else "option"   # rules that depend on where the music was detected
-    check = "" if auto else " Not applied until you choose it: check the markers on the waveform first."
 
     # --- is this really the live recording? ---
     render_signs = sum([a["digital_silence_s"] > 0.5, a["highs_in_gaps_db"] < -125, a["noise_floor_lsb16"] < 1.0,
@@ -99,7 +98,7 @@ def recommend(a, prefs=None):
     R.append(rec("music", "music", [round(onset, 2), round(end, 2)],
                  f"Music detected from {ts(onset)}{why} to {ts(end)}. Loudness is measured on that span, so the "
                  f"applause and room before and after don't count, and the master starts {P['head_room_s']:.0f} s "
-                 "before the music: " + (f"everything before {ts(head)} is cut." if head else "nothing is cut.") + check,
+                 "before the music: " + (f"everything before {ts(head)} is cut." if head else "nothing is cut."),
                  dict(music_start=onset, music_end=end, entrance_applause=a["entrance_applause"]), timing))
 
     # --- noise region (room-only stretch before the music) ---
@@ -169,15 +168,15 @@ def recommend(a, prefs=None):
         R.append(rec("duck", "duck", duck,
                      f"Applause from {ts(s)}. " + ("It is louder than the music (or clipped), so turn it down "
                      f"{-dd} dB as it starts or the limiter will grab it." if loud else
-                     f"Turn it down {-dd} dB as it starts.") + check,
+                     f"Turn it down {-dd} dB as it starts."),
                      dict(applause=[s, e], applause_peak=a.get("end_applause_peak_db"),
                           music_p99=a.get("music_level_p99")), timing))
         R.append(rec("fade_out", "fade_out", fade_out, f"Fade the applause over {P['applause_fade_s']:.0f} s and let "
-                     "the reverb ring out. Or fade before it if you'd rather not keep it." + check, level=timing))
+                     "the reverb ring out. Or fade before it if you'd rather not keep it.", level=timing))
     elif dur - end > 0.5:
         fade_out = [round(end, 2), round(min(dur, end + 2.0), 2)]
         R.append(rec("fade_out", "fade_out", fade_out,
-                     f"Music rings out by {ts(end)}; fade before any clicks after it." + check, level=timing))
+                     f"Music rings out by {ts(end)}; fade before any clicks after it.", level=timing))
 
     # --- noises ---
     nc = a["noise_candidates"]

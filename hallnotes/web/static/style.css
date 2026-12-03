@@ -64,7 +64,7 @@ header {
   background: rgba(28, 26, 24, 0.96); border-bottom: 1px solid var(--line);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
-.brand { font: 300 24px/1 var(--serif); letter-spacing: 0.08em; margin-right: 18px; white-space: nowrap; }
+.brand { font: 300 25px/1 var(--serif); letter-spacing: 0.03em; margin-right: 18px; white-space: nowrap; }
 #file { min-width: 380px; max-width: 50vw; }
 #status { color: var(--muted); font-size: 13px; }
 .local-status { margin-top: 10px; color: var(--muted); font-size: 13px; }
@@ -128,7 +128,9 @@ textarea { width: 100%; background: var(--well); color: var(--muted); font: 12px
 .wave-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--muted); font-size: 12.5px; flex-wrap: wrap; }
 .legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 12px; vertical-align: -1px; }
 .lg.music { background: var(--music); } .lg.app { background: var(--applause); } .lg.noise { background: var(--noise); }
-.lg.rep { background: var(--repair); } .lg.cand { background: var(--accent-hover); } .lg.trim { background: #4a443d; }
+.lg.rep { background: var(--repair); } .lg.cand { background: var(--accent-hover); } .lg.fixed { background: var(--ok); }
+.lg.cand, .lg.fixed { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* triangles, like the markers */
+#tab-noises tr.fixed td:first-child { box-shadow: inset 2px 0 0 var(--ok); } .fixed-tag { color: var(--ok); font-size: 12px; } .lg.trim { background: #4a443d; }
 .lg.line { width: 0; height: 12px; border-radius: 0; border-left: 2px dashed var(--noise); vertical-align: -2px; }
 .lg.line.duck { border-left: 2px dotted var(--applause); } .lg.line.fade { border-left: 2px solid var(--applause); }
 #wave {
@@ -203,6 +205,13 @@ audio { width: 100%; margin-top: 12px; color-scheme: dark; }
 .rec .val { font-size: 12px; color: var(--accent-hover); }
 .rec p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .rec.applied { border-left-color: var(--ok); }
+.repair button.small.on { border-color: var(--accent); color: var(--accent-hover); }
+.rec-group h3 { margin-top: 16px; }
+.rec-group:first-of-type h3 { margin-top: 4px; }
+.rec-about, .rec-group-row { margin: 0 0 8px; font-size: 13px; }
+.rec-group-row { justify-content: space-between; }
+.rec .small-note { font-size: 12px; }
+.rec.option:not(.applied) { border-left-style: dashed; }
 
 /* ---------- settings, tables, repairs ---------- */
 .field { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin: 6px 0; }

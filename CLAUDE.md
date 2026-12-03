@@ -16,6 +16,8 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   Exports default there (pipeline.output_paths), so nothing next to the RAW, including approved masters, is written.
 - `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
 - `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo.
+- `tools/noise_eval.py` scores the noise detector against known noises (the repairs in private configs plus
+  `private/noise_truth.json`). Run it after touching `analysis.noise_candidates` / `NOISE_SCORE`.
 - `tools/make_showcase.py` builds 5 s before/after MP3 pairs + docs/samples/SAMPLES.md from a project JSON.
 - `private/` is gitignored: Scott's real piece configs (`private/configs/*.hallnotes.json`), his mastering playbook
   (`private/MASTERING_PLAYBOOK.md`, the source of the rules and presets), and the original scripts. Read them for

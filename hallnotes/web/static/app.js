@@ -255,22 +255,19 @@ async function startFresh() {
   const msg = (hasProject ? "Move this project to its history folder and start a new one from the recommendations?"
     : S.project && S.project.imported_from ? "Start a new project from the recommendations instead of the settings saved earlier?"
     : "Start over from the recommendations?") +
-    "\n\nYour settings, applied recommendations and list of previews here are replaced. Variant and export files stay on disk" +
+    "\n\nThe recording is analyzed again, and your settings, applied recommendations and list of previews here are replaced. Variant and export files stay on disk" +
     (hasProject ? ", and the old project file is kept in history." : ".");
   if (!confirm(msg)) return false;
   let archived = null;
   try { archived = (await api("/api/project/start-fresh", { path: S.path })).archived; }
   catch (e) { status("Couldn't start fresh: " + e.message); return false; }
   const pl = $("#player"); pl.pause(); pl.removeAttribute("src");
-  S.project = null; S.savedAt = null; S.applied = new Set(); S.prev = {};
-  S.excerpts = []; S.exports = []; S.variants = []; S.excerpt = null; S.active = -1;
-  showFormats();
-  S.view = [0, S.a.duration]; S.sel = null;
-  S.cfg = Object.assign({ title: defaultTitle(S.path), artist: "" }, clone(S.suggested));
-  S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
-  refresh(); updateSel(); renderVariants(); renderExports();
+  S.project = null;
+  $("#file").value = S.path;
+  await analyze();                  // a new analysis: measurements, noise candidates and recommendations
+  if (S.project) return false;      // shouldn't happen: the project was just moved aside
   await saveProject(true);          // the new project replaces any 0.1 settings for good
-  status(archived ? `Started fresh. The old project is in ${archived}.` : "Started fresh from the recommendations.");
+  status(archived ? `Analyzed again and started fresh. The old project is in ${archived}.` : "Analyzed again and started fresh from the recommendations.");
   return true;
 }
 function renderProjectInfo() {
@@ -298,7 +295,7 @@ const W = { cv: null, ctx: null, drag: null };
 const C = {};
 function loadColors() {
   const cs = getComputedStyle(document.documentElement);
-  for (const k of ["wave", "music", "applause", "noise", "repair", "accent", "accent-hover", "accent-dim", "text", "muted", "sans"])
+  for (const k of ["wave", "music", "applause", "noise", "repair", "accent", "accent-hover", "accent-dim", "text", "muted", "sans", "ok"])
     C[k] = cs.getPropertyValue(`--${k}`).trim();
 }
 function rgba(hex, a) {
@@ -454,7 +451,7 @@ function drawWave() {
   if (c.fade_out) { vline(c.fade_out[0], C.applause); }
   (A.noise_candidates || []).forEach((n) => {
     const x = t2x((n.t0 + n.t1) / 2); if (x < 0 || x > w) return;
-    ctx.fillStyle = n === S.hlCand ? C.text : (n.at_loud_peak ? C["accent-dim"] : C["accent-hover"]);
+    ctx.fillStyle = n === S.hlCand ? C.text : hasRepair(n) ? C.ok : (n.at_loud_peak ? C["accent-dim"] : C["accent-hover"]);
     ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x - 5, 12); ctx.lineTo(x + 5, 12); ctx.fill();
   });
   if (S.sel) band(S.sel[0], S.sel[1], rgba(C.text, .1));
@@ -507,7 +504,7 @@ function rawPlayTime() {
 // RAW time of the original's playhead, or null when the original isn't loaded.
 function playheadTime() {
   const pl = $("#player");
-  if (!S.clip || S.active >= 0 || !(pl.getAttribute("src") || "").startsWith("/api/clip") || !(pl.currentTime > 0)) return null;
+  if (!S.clip || S.active >= 0 || !/^\/api\/(repair-)?clip/.test(pl.getAttribute("src") || "") || !(pl.currentTime > 0)) return null;
   return Math.min(S.clip.b, S.clip.a + pl.currentTime);
 }
 // The head cut, as the pipeline works it out: pre_roll seconds before the music start (or an older project's trim).
@@ -569,32 +566,62 @@ function valStr(v, setting) {
   if (typeof v === "object") return Object.entries(v).map(([k, x]) => `${k} ${Array.isArray(x) ? x.join("–") : x}`).join(", ");
   return String(v);
 }
+// The Recommendations tab, in four groups: checks to read, settings suggested from the measurements, times the
+// analysis detected (guesses to check against the waveform), and notes (no buttons).
+const REC_GROUPS = [
+  ["warn", "Check first", "Problems found in the file. Look into these before mastering."],
+  ["suggest", "Suggested settings", "From the measurements, and applied to a new project. Turn off any you don't want."],
+  ["option", "Detected times to check", "Where the analysis thinks the music starts and ends and the applause starts. " +
+    "Not applied until you choose: zoom in, listen, then apply, or set them yourself under the waveform."],
+  ["info", "Notes", "What was measured, and why something isn't suggested."],
+];
+function zoomAround(a, b = a) {
+  const pad = Math.max(3, (b - a) * 0.25);
+  setView(Math.max(0, a - pad), Math.min(S.a.duration, b + pad));
+}
+// Buttons that show a detected time on the waveform.
+function zoomButtons(r) {
+  const v = r.value, zb = (label, a, b) => h("button", { class: "small quiet", title: "Show it on the waveform", onclick: () => zoomAround(a, b) }, label);
+  if (!Array.isArray(v)) return [];
+  if (r.setting === "music") return [zb("Zoom start", v[0]), zb("Zoom end", v[1])];
+  if (r.setting === "duck") return [zb("Zoom", v[1])];
+  if (r.setting === "fade_out") return [zb("Zoom", v[0], v[1] ?? S.a.duration)];
+  return [];
+}
+function recCard(r) {
+  const applied = S.applied.has(r.id), acts = [];
+  if (r.setting && r.level !== "info") {
+    acts.push(h("span", { class: "val" }, valStr(r.value, r.setting)));
+    if (applied) acts.push(h("span", { class: "state" }, "Applied"));
+    if (r.level === "option") acts.push(...zoomButtons(r));
+    if (r.setting === "target_lufs") acts.push(h("span", { class: "muted small-note" }, "always on; change the target in Settings"));
+    else if (!applied) acts.push(h("button", { class: "small", onclick: () => { apply(r); refresh(); } }, "Apply"));
+    else {
+      const back = offValue(r);
+      if (back !== undefined) acts.push(h("button", { class: "small", title: `Set ${NAMES[r.setting] || r.setting} to ${valStr(back, r.setting)}`,
+        onclick: () => { unapply(r); refresh(); } }, "Turn off"));
+    }
+  }
+  const title = r.setting ? NAMES[r.setting] || r.setting : r.level === "warn" ? "Check" : "Note";
+  return h("div", { class: `rec ${r.level} ${applied ? "applied" : ""}` },
+    h("div", { class: "head" }, h("span", { class: "what" }, title), acts.length ? h("span", { class: "acts" }, ...acts) : null),
+    h("p", {}, r.reason));
+}
 function renderRecs() {
   const el = $("#tab-recs"); el.innerHTML = "";
   if (!S.a) return;
-  const sugg = S.recs.filter((r) => r.setting && r.level === "suggest");
-  el.append(h("div", { class: "row", style: "margin-bottom:10px" },
-    h("button", { class: "primary", onclick: () => { sugg.forEach(apply); refresh(); } }, "Apply all suggestions"),
-    h("span", { class: "muted" }, "Rules from measurements; nothing is applied without you.")));
-  for (const r of S.recs) {
-    const applied = S.applied.has(r.id);
-    let btn = null;
-    if (r.setting && !applied) {
-      btn = h("button", { class: "small", onclick: () => { apply(r); refresh(); } }, "Apply");
-    } else if (r.setting) {
-      const back = offValue(r);
-      btn = back === undefined
-        ? h("button", { class: "small", disabled: true, title: r.setting === "target_lufs"
-            ? "Loudness is always applied. Change the target in Settings." : "There is no other value to go back to." }, "Turn off")
-        : h("button", { class: "small", title: `Set ${NAMES[r.setting] || r.setting} to ${valStr(back, r.setting)}`,
-            onclick: () => { unapply(r); refresh(); } }, "Turn off");
-    }
-    el.append(h("div", { class: `rec ${r.level} ${applied ? "applied" : ""}` },
-      h("div", { class: "head" },
-        h("span", { class: "what" }, r.setting ? NAMES[r.setting] || r.setting : ({ warn: "Check", info: "Note" }[r.level] || "")),
-        r.setting ? h("span", { class: "acts" }, h("span", { class: "val" }, valStr(r.value, r.setting)),
-          applied ? h("span", { class: "state" }, "Applied") : null, btn) : null),
-      h("p", {}, r.reason)));
+  el.append(h("p", { class: "muted" }, "Rules from measurements, not AI. Green: applied. Bronze: not applied (dashed: a detected time). Red: a check. Grey: a note."));
+  for (const [level, title, about] of REC_GROUPS) {
+    const rs = S.recs.filter((r) => (r.level === level) || (level === "info" && !REC_GROUPS.some((g) => g[0] === r.level)));
+    if (!rs.length) continue;
+    const head = [h("h3", {}, title)];
+    if (level === "suggest") {
+      const off = rs.filter((r) => r.setting && !S.applied.has(r.id));
+      head.push(h("div", { class: "row rec-group-row" }, h("span", { class: "muted" }, about),
+        off.length ? h("button", { class: "small", title: "Applies the suggested settings you turned off. Detected times aren't touched.",
+          onclick: () => { off.forEach(apply); refresh(); } }, `Reapply suggested settings (${off.length})`) : null));
+    } else head.push(h("p", { class: "muted rec-about" }, about));
+    el.append(h("section", { class: "rec-group" }, ...head, ...rs.map(recCard)));
   }
 }
 // What each setting is when its effect is switched off. Loudness has no off state.
@@ -770,10 +797,16 @@ function renderRepairs() {
         h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); } }),
         tnum(ev, 0, null), "–", tnum(ev, 1, null),
         h("select", { onchange: (e) => r.preset = e.target.value },
-          ...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === r.preset, title: lab }, k)))),
-      h("div", { class: "muted", style: "margin:4px 0" }, S.presets[r.preset] || "custom parameters"),
+          ...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === r.preset, title: lab }, k))),
+        h("label", { class: "chk", title: "For a noise the preset leaves audible: reaches 0.2 s further each side and pulls the whole region down to the level around it, at every frequency. Notes present just before or after are kept." },
+          h("input", { type: "checkbox", checked: !!r.aggressive, onchange: (e) => { r.aggressive = e.target.checked || undefined; markDirty(); } }), "aggressive")),
+      h("div", { class: "muted", style: "margin:4px 0" }, (S.presets[r.preset] || "custom parameters") +
+        (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the level around it at every frequency." : "")),
       h("div", { class: "row" },
-        h("button", { class: "small", onclick: () => playClip(ev[0] - 1.5, ev[1] + 1.5, gainToMaster()) }, "Play raw"),
+        h("button", { class: `small ${isAB(i, "before") ? "on" : ""}`, title: "The recording as it is: 3 s around the noise, at master gain",
+          onclick: () => playAB(i, "before") }, "Before"),
+        h("button", { class: `small ${isAB(i, "after") ? "on" : ""}`, title: "The same 3 s with this repair (and any others in those seconds). Switch while playing to compare; your place is kept.",
+          onclick: () => playAB(i, "after") }, "After"),
         h("button", { class: "small", onclick: () => verify(r, out) }, "Verify"),
         h("button", { class: "small", onclick: () => spectro(r, out) }, "Spectrogram before / after"),
         h("button", { class: "small", onclick: () => { S.view = [Math.max(0, ev[0] - 2), Math.min(S.a.duration, ev[1] + 2)]; S.sel = [Math.max(0, ev[0] - 1.5), Math.min(S.a.duration, ev[1] + 1.5)]; updateSel(); drawWave(); } }, "Zoom"),
@@ -781,6 +814,24 @@ function renderRepairs() {
       out));
   });
   if (!(S.cfg.repairs || []).length) el.append(h("p", { class: "muted" }, "No repairs. Add one from a selection, or from the Noises tab."));
+}
+// Before / after of a repair: the RAW around the event, and the same seconds with the repairs applied (only
+// the repairs run, on a few seconds). Switching keeps the place, like the variants.
+const isAB = (i, which) => !!(S.ab && S.ab.i === i && S.ab.which === which);
+function playAB(i, which) {
+  const r = S.cfg.repairs[i], ev = r.events[0], a = Math.max(0, ev[0] - 1.5), b = Math.min(S.a.duration, ev[1] + 1.5);
+  const pl = $("#player"), same = S.ab && S.ab.i === i && S.clip && S.clip.a === a;
+  if (isAB(i, which) && pl.getAttribute("src")) { pl.paused ? play(pl) : pl.pause(); return; }
+  const t = same && !pl.ended ? pl.currentTime : 0, resume = !same || !pl.paused;
+  const g = gainToMaster().toFixed(1), path = encodeURIComponent(S.path);
+  const reps = (S.cfg.repairs || []).map((x, j) => (j === i ? Object.assign({}, x, { enabled: true }) : x));
+  S.active = -1; renderVariants();
+  S.clip = { a, b }; S.ab = { i, which };
+  pl.src = which === "before" ? `/api/clip?path=${path}&a=${a}&b=${b}&gain_db=${g}`
+    : `/api/repair-clip?path=${path}&a=${a}&b=${b}&gain_db=${g}&repairs=${encodeURIComponent(JSON.stringify(reps))}`;
+  pl.addEventListener("loadedmetadata", () => { S.codeSeek = Date.now(); pl.currentTime = t < pl.duration - 0.05 ? t : 0; if (resume) play(pl); }, { once: true });
+  status(which === "before" ? "Before: the recording as it is." : "After: with the repair. Switch to Before while it plays to compare.", false, $("#sel-status"));
+  renderRepairs();
 }
 async function verify(r, out) {
   await busy("Repairing and measuring…", async () => {
@@ -806,16 +857,23 @@ function auditionCandidate(c) {
   const m = (c.t0 + c.t1) / 2;
   playClip(m - 1.5, m + 1.5, gainToMaster());
 }
+// A noise candidate has a repair if any repair (switched on) overlaps it.
+const hasRepair = (c) => (S.cfg.repairs || []).some((r) => r.enabled !== false &&
+  (r.events || []).some(([a, b]) => a <= c.t1 + 0.05 && b >= c.t0 - 0.05));
 function renderNoises() {
   const el = $("#tab-noises"); el.innerHTML = "";
   if (!S.a) return;
   const nc = S.a.noise_candidates || [];
-  el.append(h("p", { class: "muted" }, `${nc.length} candidates. Each plays 3 s at master gain with the event in the middle. Dim markers coincide with loud peaks (often bow accents). Detectors also catch pizzicato and extended techniques, so listen first.`));
+  el.append(h("p", { class: "muted" }, `The ${nc.length} events most likely to be noises, most likely first, from the whole recording except the applause. ` +
+    "Each plays 3 s at master gain with the event in the middle. Dim markers coincide with loud peaks (often bow accents). " +
+    "Detectors also catch pizzicato, bright attacks and extended techniques, so listen first."));
+  const byRank = nc.slice().sort((a, b) => (a.rank ?? a.n) - (b.rank ?? b.n));
   el.append(h("table", {}, h("tr", {}, ...["#", "time", "kind", "rise", "guess", ""].map((x) => h("th", {}, x))),
-    ...nc.map((c) => h("tr", { class: c === S.hlCand ? "hl" : "" },
-      h("td", {}, c.n), h("td", { class: "num" }, fmt(c.t0)), h("td", {}, c.kind), h("td", { class: "num" }, `+${c.rise_db}`), h("td", {}, c.guess),
+    ...byRank.map((c) => h("tr", { class: `${c === S.hlCand ? "hl" : ""} ${hasRepair(c) ? "fixed" : ""}` },
+      h("td", { title: "1 = most likely a noise" }, c.rank ?? c.n), h("td", { class: "num" }, fmt(c.t0)), h("td", {}, c.kind), h("td", { class: "num" }, `+${c.rise_db}`), h("td", {}, c.guess),
       h("td", {}, h("div", { class: "row" },
         h("button", { class: "small", onclick: () => auditionCandidate(c) }, "Play"),
+        hasRepair(c) ? h("span", { class: "fixed-tag" }, "repair added") : null,
         h("select", { class: "small", onchange: (e) => { if (e.target.value) { addRepair(c.t0 - 0.05, c.t1 + 0.05, e.target.value); showTab("repairs"); } } },
           h("option", { value: "" }, "repair as…"), ...Object.keys(S.presets).map((k) => h("option", { value: k }, k)))))))));
 }
@@ -926,7 +984,7 @@ function selectVariant(i, fromStart = false, forcePlay = false) {
   // (otherwise it would play its last instant and stop).
   const finished = pl.ended || (pl.duration > 0 && pl.currentTime >= pl.duration - 0.15);
   const t = fromStart || finished ? 0 : pl.currentTime;
-  S.active = i; pl.src = S.variants[i].url;
+  S.active = i; S.ab = null; pl.src = S.variants[i].url;
   pl.addEventListener("loadedmetadata", () => {
     S.codeSeek = Date.now();   // keeping the place: not a seek by the user
     pl.currentTime = t < pl.duration - 0.15 ? t : 0;
@@ -947,6 +1005,7 @@ window.addEventListener("keydown", (e) => {
 });
 function playClip(a, b, gain) {
   const pl = $("#player");
+  S.ab = null;
   S.active = -1; renderVariants();
   S.clip = { a: Math.max(0, a), b };   // so the playhead can be drawn, and markers set at it
   pl.src = `/api/clip?path=${encodeURIComponent(S.path)}&a=${Math.max(0, a)}&b=${b}&gain_db=${gain.toFixed(1)}`;

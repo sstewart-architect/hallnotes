@@ -99,7 +99,7 @@ def peaks(x, sr, n=4000):
     return {"min": np.round(m.min(1), 4).tolist(), "max": np.round(m.max(1), 4).tolist(), "dt": blk / sr}
 
 
-def analyze(path, max_candidates=40):
+def analyze(path, max_candidates=15):
     info = sf.info(path)
     x, sr = load(path)
     dur = len(x) / sr
@@ -158,36 +158,58 @@ def analyze(path, max_candidates=40):
         if cutoff < 19000 and len(hi_band) and ref - hi_band.mean() > 45:
             res["lowpass_hz"] = round(cutoff, -2)
 
-    # structure: applause (broadband, flat, loud) vs music (tonal)
-    flat = uniform_filter1d(F["flat_mid"], int(0.3 / hop))
+    # structure: music is tonal (low spectral flatness at 300 Hz-8 kHz); applause is loud, irregular clapping
+    # (the high band jumps from frame to frame) and not clearly tonal. Measured against the quietest moments
+    # (1st percentile), because a quiet opening can be the quietest part of a recording: a level rule placed
+    # an orchestral recording's start at 21 s when its strings start at about 3 s. Tuned on five real recordings.
+    fm = uniform_filter1d(F["flat_mid"], int(0.3 / hop))
     lvs = uniform_filter1d(lv, int(0.2 / hop))
-    clap = (flat > 0.22) & (lvs > room + 15)
+    floor = float(np.percentile(uniform_filter1d(lv, int(0.5 / hop)), 1))
+    hi_db = _db(F["hi"])
+    flutter = uniform_filter1d(np.r_[0.0, np.abs(np.diff(hi_db))], int(0.5 / hop))
+    clap = (fm > 0.04) & (lvs > floor + 15) & (flutter > 0.7)
     clap = uniform_filter1d(clap.astype(float), int(0.5 / hop)) > 0.5
-    applause = _segments(clap, hop, min_len=1.5, gap=0.5)
+    applause = []
+    for a0, b0 in _segments(clap, hop, min_len=1.5, gap=0.5):
+        k = int(b0 / hop)     # applause dies away: follow it while it stays loud and isn't clearly tonal
+        while k < nf - 1 and lvs[k] > floor + 10 and fm[k] > 0.02:
+            k += 1
+        b0 = round(k * hop, 2)
+        if applause and a0 <= applause[-1][1]:
+            applause[-1][1] = max(applause[-1][1], b0)
+        else:
+            applause.append([float(a0), float(b0)])
     in_app = np.zeros(nf, bool)
-    for a, b in applause:
-        in_app[int(a / hop):int(b / hop)] = True
-    act = (lvs > room + 12) & ~in_app & (flat < 0.3)
-    sus = uniform_filter1d(act.astype(float), int(0.5 / hop), origin=-(int(0.5 / hop) // 2)) > 0.7
-    on_idx = np.where(sus)[0]
+    for a0, b0 in applause:
+        in_app[int(a0 / hop):int(b0 / hop)] = True
+    tonal = (fm < 0.06) & (lvs > floor + 4) & ~in_app
+    w = int(1.0 / hop)
+    ahead = uniform_filter1d(tonal.astype(float), w, origin=-(w // 2))
+    on_idx = np.where(ahead > 0.7)[0]
     if len(on_idx):
         i = on_idx[0]
-        j = i
-        while j > 0 and lvs[j - 1] > room + 6 and not in_app[j - 1] and (i - j) * hop < 1.5:
+        j = i       # a soft entrance can be noisy before it turns tonal: go back while it's above the floor
+        while j > 0 and lvs[j - 1] > floor + 4 and not in_app[j - 1] and (i - j) * hop < 4.0:
             j -= 1
         onset = j * hop
-        last = np.where(act & (t > onset))[0]
+        behind = uniform_filter1d(tonal.astype(float), w, origin=w // 2 - 1)
+        last = np.where((behind > 0.5) & (t > onset))[0]
         e = last[-1] if len(last) else i
-        k = e
-        while k < nf - 1 and lvs[k + 1] > room + 6 and not in_app[k + 1] and (k - e) * hop < 4:
+        k = e       # let the last note ring out
+        while k < nf - 1 and lvs[k + 1] > floor + 6 and not in_app[k + 1] and (k - e) * hop < 4:
             k += 1
         end = (k + 1) * hop
     else:
         onset, end = 0.0, dur
+    # applause is before or after the music; a loud, rough passage inside it is music
+    applause = [s_ for s_ in applause if s_[1] <= onset + 0.5 or s_[0] >= end - 1.0]
+    in_app = np.zeros(nf, bool)
+    for a0, b0 in applause:
+        in_app[int(a0 / hop):int(b0 / hop)] = True
     res["music_start"] = round(onset, 2)
     res["music_end"] = round(min(end, dur), 2)
-    res["entrance_applause"] = [s for s in applause if s[1] <= onset + 0.2]
-    res["end_applause"] = [s for s in applause if s[0] >= onset + 1]
+    res["entrance_applause"] = [s for s in applause if s[1] <= onset + 0.5]
+    res["end_applause"] = [s for s in applause if s[0] >= end - 1.0]
     res["applause"] = applause
     mus = slice(int(onset / hop), int(end / hop))
     res["music_level_p99"] = round(float(np.percentile(lv[mus], 99)), 1) if end > onset else None
@@ -210,45 +232,70 @@ def analyze(path, max_candidates=40):
     return res
 
 
-def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=40):
-    """Transient detector from the playbook. High band (1.5-12 kHz) rising > 9 dB over a 1 s running median
-    with spectral flatness > 0.15 measured on the high band only (full-band flatness misses noises under
-    a solo instrument); > 4 kHz rising > 10 dB; low band (30-150 Hz) rising > 12 dB for thumps.
-    Low-band hits that coincide with the loudest moments are flagged as likely bow accents."""
+# How a candidate is scored (tuned on the known noises of five real recordings: coughs, breaths, clicks,
+# bursts, thumps, against music that set off the old detector). Higher = more likely a noise.
+NOISE_SCORE = dict(flat=20.0, low_over=8.0, sustain=1.0)
+
+
+def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
+    """Find events that may be noises, anywhere outside the applause (a cough before the detected music
+    start is still in the master), and return the max_n most likely, in time order.
+
+    Events are found where the 1.5-12 kHz band rises > 6 dB over its 1 s running median with some
+    noise-like flatness (> 0.12, measured on that band only, so a solo instrument doesn't hide it), the
+    band above 4 kHz rises > 8 dB, or the 30-150 Hz band rises > 10 dB (thumps). Each is scored by
+      high-band rise + 20 x flatness + (low-band rise - 8 dB, if positive) - (level gain after it, if positive)
+    A note entering raises the level and keeps it up; a cough, click or thump comes and goes, so the last
+    term pushes entrances down the list. Low-band hits at the loudest moments with harmonic energy are
+    flagged as likely accents."""
     hop = HOP_S
     nf = len(lv)
     med = lambda v: median_filter(v, size=int(1.0 / hop) + 1, mode="nearest")
-    hi, h4, lo, mid = _db(F["hi"]), _db(F["hi4k"]), _db(F["low"]), _db(F["mid"])
-    r_hi, r_4k, r_lo, r_mid = hi - med(hi), h4 - med(h4), lo - med(lo), mid - med(mid)
+    D = {k: _db(F[k]) for k in ("hi", "hi4k", "low", "mid")}
+    R = {k: v - med(v) for k, v in D.items()}
+    inside = ~in_app[:nf]
     t = np.arange(nf) * hop
-    inside = (t >= onset) & (t <= end) & ~in_app
-    loud_thr = np.percentile(lv[inside], 99.5) if inside.any() else np.inf
+    music = (t >= onset) & (t <= end) & inside
+    loud_thr = np.percentile(lv[music if music.any() else inside], 99.5) if inside.any() else np.inf
+    found = ((R["hi"] > 6) & (F["flat_hi"] > 0.12)) | (R["hi4k"] > 8) | (R["low"] > 10)
+    W = NOISE_SCORE
     hits = []
-    for kind, mask, rise in (("high", (r_hi > 9) & (F["flat_hi"] > 0.15), r_hi),
-                             ("high4k", r_4k > 10, r_4k),
-                             ("low", r_lo > 12, r_lo)):
-        for a, b in _segments(mask & inside, hop, gap=0.05):
-            ia, ib = int(a / hop), max(int(b / hop), int(a / hop) + 1)
-            # an accent is loud AND has harmonic (mid-band) energy; a thump is low-band only
-            peak_loud = bool(lv[max(0, ia - 5):ib + 5].max() >= loud_thr and r_mid[ia:ib].max() > 6)
-            guess = {"high": "click / burst / breath", "high4k": "click or sharp attack",
-                     "low": "thump / knock"}[kind]
-            if kind == "low" and peak_loud:
-                guess = "likely a strong accent (coincides with a loud peak)"
-            hits.append(dict(t0=a, t1=b, kind=kind, rise_db=round(float(rise[ia:ib].max()), 1), guess=guess,
-                             at_loud_peak=peak_loud))
+    for a, b in _segments(found & inside, hop, gap=0.05):
+        ia, ib = int(a / hop), max(int(b / hop), int(a / hop) + 1)
+        pre, post = slice(max(0, ia - 50), max(1, ia - 5)), slice(min(nf - 1, ib + 15), min(nf, ib + 50))
+        hi = float(max(R["hi"][ia:ib].max(), R["hi4k"][ia:ib].max()))
+        low = float(R["low"][ia:ib].max())
+        flat = float(F["flat_hi"][ia:ib].mean())
+        sustain = float(np.median(D["mid"][post]) - np.median(D["mid"][pre])) if post.stop > post.start else 0.0
+        score = hi + W["flat"] * flat + max(low - W["low_over"], 0.0) - W["sustain"] * max(sustain, 0.0)
+        # an accent is loud AND has harmonic (mid-band) energy; a thump is low-band only
+        peak_loud = bool(lv[max(0, ia - 5):ib + 5].max() >= loud_thr and R["mid"][ia:ib].max() > 6)
+        if low - W["low_over"] > hi:
+            kind, guess = "low", ("likely a strong accent (coincides with a loud peak)" if peak_loud else "thump / knock")
+        elif b - a >= 0.12 and flat > 0.15:
+            kind, guess = "high", "cough, breath or rustle"
+        elif b - a <= 0.05:
+            kind, guess = "high4k" if R["hi4k"][ia:ib].max() >= R["hi"][ia:ib].max() else "high", "click or sharp attack"
+        else:
+            kind, guess = "high", "burst, breath or click"
+        if sustain > 4:
+            guess += "; the level stays up after it, so it may be a note entering"
+        hits.append(dict(t0=round(float(a), 2), t1=round(float(b), 2), kind=kind, rise_db=round(max(hi, low), 1), guess=guess,
+                         at_loud_peak=peak_loud, score=round(score, 1)))
     hits.sort(key=lambda h: h["t0"])
     merged = []
-    for h in hits:  # merge overlapping hits of different kinds
-        if merged and h["t0"] <= merged[-1]["t1"] + 0.05:
+    for h in hits:  # one event, even if its parts were found separately (a cough's lead-in and burst)
+        if merged and h["t0"] <= merged[-1]["t1"] + 0.15:
             m = merged[-1]
             m["t1"] = max(m["t1"], h["t1"])
-            if h["rise_db"] > m["rise_db"]:
-                m.update(kind=h["kind"], rise_db=h["rise_db"], guess=h["guess"])
+            if h["score"] > m["score"]:
+                m.update(kind=h["kind"], rise_db=h["rise_db"], guess=h["guess"], score=h["score"])
             m["at_loud_peak"] = m["at_loud_peak"] or h["at_loud_peak"]
         else:
             merged.append(dict(h))
-    merged = sorted(merged, key=lambda h: -h["rise_db"])[:max_n]
+    merged = sorted(merged, key=lambda h: -h["score"])[:max_n]
+    for r, h in enumerate(merged, 1):
+        h["rank"] = r          # 1 = most likely a noise
     merged.sort(key=lambda h: h["t0"])
     for i, h in enumerate(merged, 1):
         h["n"] = i

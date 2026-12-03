@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from . import pipeline, measure, project, __version__
 from .analysis import analyze
 from .recommend import recommend, load_prefs
-from .dsp.repair import PRESETS as REPAIR_PRESETS
+from .dsp.repair import PRESETS as REPAIR_PRESETS, apply_repair
 
 AUDIO_EXT = project.AUDIO_EXT
 STATIC = Path(__file__).parent / "web" / "static"
@@ -272,6 +272,46 @@ def api_clip(request: Request, path: str, a: float, b: float, gain_db: float = 0
     return _bytes_response(request, data, "audio/wav")
 
 
+REPAIR_PAD_S = 3.0   # audio either side that a repair reads for its reference and texture
+
+
+@app.get("/api/repair-clip")
+def api_repair_clip(request: Request, path: str, repairs: str, a: float, b: float, gain_db: float = 0.0):
+    """a..b of the RAW with the given repairs applied (a JSON list, in order; those that don't reach this
+    span are skipped), at a stated gain: the "after" of a repair, without rendering a variant. Only the
+    repairs run, on a few seconds, so it plays back at once."""
+    src = _safe(path)
+    key = ("repair", str(src), src.stat().st_mtime, repairs, a, b, gain_db)
+    data = _CLIPS.get(key)
+    if data is None:
+        try:
+            entries = json.loads(repairs)
+        except ValueError:
+            raise HTTPException(400, "repairs must be a JSON list")
+        sr = sf.info(str(src)).samplerate
+        s0 = max(0, int((a - REPAIR_PAD_S) * sr))
+        y, _ = sf.read(str(src), start=s0, stop=int((b + REPAIR_PAD_S) * sr), dtype="float64", always_2d=True)
+        off, lo, hi = s0 / sr, a - REPAIR_PAD_S, b + REPAIR_PAD_S
+        sh = lambda pair: [pair[0] - off, pair[1] - off]
+        for e in entries:
+            evs = [ev for ev in e.get("events", []) if ev[1] > lo and ev[0] < hi]
+            if not evs or e.get("enabled") is False:
+                continue
+            e2 = dict(e, events=[sh(ev) for ev in evs])
+            if e.get("windows"):
+                e2["windows"] = [sh(w) for w in e["windows"]]
+            y = apply_repair(y, sr, e2)
+        y = y[int(a * sr) - s0:int(b * sr) - s0]
+        y = np.clip(y * 10 ** (gain_db / 20), -1, 1)
+        buf = io.BytesIO()
+        sf.write(buf, y, sr, format="WAV", subtype="PCM_24")
+        data = buf.getvalue()
+        while len(_CLIPS) >= 4:
+            _CLIPS.pop(next(iter(_CLIPS)))
+        _CLIPS[key] = data
+    return _bytes_response(request, data, "audio/wav")
+
+
 @app.get("/api/peaks")
 def api_peaks(path: str, a: float, b: float, n: int = 2000):
     """A detailed min/max envelope of a..b (RAW seconds) for the zoomed-in waveform, where the overview's
@@ -353,9 +393,12 @@ def api_save_project(req: ProjectReq):
 @app.post("/api/project/start-fresh")
 def api_start_fresh(req: PathReq):
     """Move the recording's project into its history folder (kept, never pruned), so the next save starts a
-    new project. Variants and exports stay on disk."""
+    new project. Variants and exports stay on disk. The cached analysis is dropped, so the page analyzes the
+    recording again (with the current detectors and preferences)."""
     src = _safe(req.path)
     dest = project.archive(src)
+    for k in [k for k in _ANALYSIS if k[0] == str(src)]:
+        del _ANALYSIS[k]
     return {"archived": _rel_root(dest) if dest else None}
 
 

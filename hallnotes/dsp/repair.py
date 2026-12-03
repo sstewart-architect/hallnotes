@@ -32,6 +32,15 @@ PRESETS = {
 }
 
 
+# "Aggressive", for noises a preset leaves audible: reach 0.2 s further each side (coughs and bursts have
+# lead-ins and tails) and clamp the whole region to the surrounding level at every frequency, which is what
+# finally removed a sneeze with a voiced part (room_clamp): finer frequency detail (n=4096), a less blurred
+# decision (smooth 3x5) and slower seams. refmode "max" still keeps a note that is there just before or just
+# after. A preset's band limit (low_thud: below 350 Hz) is kept.
+AGGRESSIVE = dict(extend_s=0.2, params=dict(mode="clamp", thr_db=-60, lowcut=20, smooth=[3, 5], n=4096, ramp=0.05,
+                                            refmode="max"))
+
+
 def decough(x, sr, events=(), n=2048, hop=256, thr_db=0.0, ramp=0.02, gap=0.015, refmode="min", lowcut=120,
             smooth=(9, 9), texture="pre", mode="fill", windows=None):
     """Repair short noises in the STFT, one event at a time.
@@ -154,7 +163,7 @@ def apply_repair(x, sr, entry):
     """Apply one JSON repair entry.
 
     {"kind": "decough", "preset": "burst", "events": [[48.46, 48.70]], "params": {...}, "windows": [[a,b],[c,d]],
-     "below_hz": 350}
+     "below_hz": 350, "aggressive": false}
     {"kind": "harmonic_clamp", "params": {"region": [..], "note_on": .., "pre": [..], "post": [..], ...}}
     """
     if not entry.get("enabled", True):
@@ -168,6 +177,10 @@ def apply_repair(x, sr, entry):
     if entry.get("windows"):
         params["windows"] = tuple(tuple(w) for w in entry["windows"])
     events = [tuple(e) for e in entry["events"]]
+    if entry.get("aggressive"):
+        params.update(AGGRESSIVE["params"])
+        ext = AGGRESSIVE["extend_s"]
+        events = [(max(0.0, a - ext), min(len(x) / sr, b + ext)) for a, b in events]
     y = decough(x, sr, events=events, **params)
     below = entry.get("below_hz", preset.get("below_hz"))
     above = entry.get("above_hz")

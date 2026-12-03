@@ -214,6 +214,12 @@ def test_server_project_flow(raw):
     part = client.get("/api/clip", params=clip, headers={"Range": "bytes=100-199"})
     assert full.headers["accept-ranges"] == "bytes" and part.status_code == 206
     assert part.content == full.content[100:200] and part.headers["content-range"] == f"bytes 100-199/{len(full.content)}"
+    reps = json.dumps([{"preset": "burst", "events": [[14.95, 15.1]]}])
+    before = client.get("/api/clip", params=dict(path=name, a=13.5, b=16.5))
+    after = client.get("/api/repair-clip", params=dict(path=name, a=13.5, b=16.5, repairs=reps))
+    assert after.status_code == 200 and len(after.content) == len(before.content) and after.content != before.content
+    far = client.get("/api/repair-clip", params=dict(path=name, a=30.0, b=33.0, repairs=reps))
+    assert far.content == client.get("/api/clip", params=dict(path=name, a=30.0, b=33.0)).content   # nothing to repair there
     pk = client.get("/api/peaks", params={"path": name, "a": 9.0, "b": 10.0, "n": 1000}).json()
     assert pk["t0"] == 9.0 and len(pk["min"]) == len(pk["max"]) >= 1000 and pk["dt"] <= 0.0011
     fresh = client.post("/api/project/start-fresh", json={"path": name}).json()
@@ -310,3 +316,39 @@ def test_pre_roll_sets_the_head_cut_from_the_music_start():
     assert n({"music": [0.6, 30], "pre_roll": 1.0})["trim"] is None          # nothing before the music to cut
     assert n({"music": [9.5, 30], "pre_roll": 1.0, "trim": [2, 20]})["trim"] == [8.5, None]
     assert n({"music": [9.5, 30], "trim": [2, 20]})["trim"] == [2, 20]
+
+
+def test_aggressive_repair_goes_further(raw):
+    """The aggressive option removes more of a noise than its preset alone, over a wider region."""
+    import numpy as np
+    from hallnotes.dsp.repair import apply_repair
+    x, sr = pipeline.load(raw)
+    e = {"preset": "burst", "events": [[14.95, 15.1]]}
+    gentle, strong = apply_repair(x, sr, e), apply_repair(x, sr, dict(e, aggressive=True))
+    seg = slice(int(14.9 * sr), int(15.2 * sr))
+    rms = lambda y: float(np.sqrt(np.mean(y[seg] ** 2)))
+    assert rms(strong) < rms(gentle) <= rms(x)
+    far = slice(0, int(14.0 * sr))
+    assert np.allclose(strong[far], x[far])   # nothing changes away from the event
+
+
+def test_quiet_tonal_opening_is_music(tmp_path):
+    """A soft opening that is barely above the room, then a loud tutti 20 s later: the music starts with
+    the soft notes, not at the first loud passage."""
+    import numpy as np
+    import soundfile as sf
+    from hallnotes.analysis import analyze
+    sr = 48000
+    rng = np.random.default_rng(1)
+    t = np.arange(int(40 * sr)) / sr
+    room = rng.normal(0, 10 ** (-62 / 20), (len(t), 2))
+    soft = sum(np.sin(2 * np.pi * f * t) / k for k, f in enumerate((220, 440, 660), 1)) * 10 ** (-40 / 20)
+    loud = sum(np.sin(2 * np.pi * f * t) / k for k, f in enumerate((196, 392, 588, 784), 1)) * 10 ** (-12 / 20)
+    y = room.copy()
+    y[:, 0] += np.where(t >= 2.0, soft, 0) + np.where(t >= 20.0, loud, 0)
+    y[:, 1] += np.where(t >= 2.0, soft * 0.9, 0) + np.where(t >= 20.0, loud * 0.9, 0)
+    p = tmp_path / "soft-RAW.wav"
+    sf.write(p, y, sr, subtype="PCM_24")
+    a = analyze(str(p))
+    assert 1.5 < a["music_start"] < 2.6, a["music_start"]
+    assert a["applause"] == []
