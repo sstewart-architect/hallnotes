@@ -136,7 +136,8 @@ pytest -q            # runs on a synthetic recording; no real audio is needed
 ```
 
 The editable install (`-e`) picks up code changes without reinstalling; see Troubleshooting if your clone
-is in an iCloud-synced folder.
+is in an iCloud-synced folder. If you keep the venv outside the repo, activate it with
+`source ~/.venvs/hallnotes/bin/activate` (adjust the path to wherever you created it).
 
 ## Status
 
