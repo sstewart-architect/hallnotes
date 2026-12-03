@@ -19,8 +19,9 @@ def main(argv=None):
     a.add_argument("file")
     a.add_argument("--prefs")
     a.add_argument("--json", action="store_true", help="full JSON output")
-    r = sub.add_parser("render", help="render + export from a project JSON (all times in RAW seconds)")
-    r.add_argument("config")
+    r = sub.add_parser("render", help="render + export from a project file or settings JSON (times in RAW seconds); "
+                                      "deliverables go to hallnotes/<recording>/exports/ unless out_dir is set")
+    r.add_argument("config", help="<recording>.hallnotes-project.json, or a settings JSON with a \"src\" key")
     r.add_argument("--web", action="store_true", help="also write the -19 LUFS website MP3")
     args = ap.parse_args(argv)
 
@@ -50,8 +51,11 @@ def main(argv=None):
             print(f" {tag} {x['reason']}")
         print("\nSuggested config:\n" + json.dumps(cfg, default=float))
     elif args.cmd == "render":
-        from . import pipeline
+        from . import pipeline, project
         cfg = json.load(open(args.config))
+        if cfg.get("format") == project.FORMAT:          # a project file: settings + the recording it belongs to
+            src, p = project.recording_from(args.config)
+            cfg = dict(p.get("settings", {}), src=str(src))
         rep = pipeline.master_and_export(cfg)
         if args.web:
             rep["files"].append(pipeline.web_version(cfg))

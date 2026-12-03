@@ -53,8 +53,9 @@ def quantize24(y):
 def find_approved(cfg):
     if cfg.get("approved"):
         return Path(cfg["approved"])
-    out_dir, stem = pipeline.output_paths(cfg)
-    hits = sorted(glob.glob(str(out_dir / f"{glob.escape(stem)}_master_24bit_*.wav")))
+    _, stem = pipeline.output_paths(cfg)            # approved masters live next to the RAW, not in exports/
+    raw_dir = Path(cfg["src"]).parent
+    hits = sorted(glob.glob(str(raw_dir / f"{glob.escape(stem)}_master_24bit_*.wav")))
     return Path(hits[0]) if hits else None
 
 

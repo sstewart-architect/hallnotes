@@ -27,14 +27,14 @@ import soundfile as sf
 from .dsp import master as M
 from .dsp.denoise import dehiss_mb, PRESETS as DENOISE_PRESETS
 from .dsp.repair import apply_repair
-from . import measure
+from . import measure, project
 
 DEFAULTS = {
     "src": None,              # RAW file path
     "stem": None,             # output name stem (default: RAW stem without -RAW)
     "title": "",
     "artist": "",
-    "out_dir": None,          # default: the RAW file's folder
+    "out_dir": None,          # default: hallnotes/<recording>/exports/ next to the RAW (see project.py)
     "trim": None,             # [head_s, tail_s or null]
     "repairs": [],            # see dsp/repair.apply_repair
     "noise_region": None,     # [a, b] room-only stretch; null = estimate from quietest moments
@@ -158,10 +158,10 @@ def stage_clean(c, sr):
     return _cached(k, run), k
 
 
-def render(cfg, verbose=False):
-    """Run the whole chain. Returns (master, sr, report). report times are in the OUTPUT timeline;
-    report['offset'] is the RAW time of output 0 (= trim head)."""
-    c = normalize(cfg)
+def _prelimit(c):
+    """Everything up to and including the loudness gain, on the whole piece: the gain depends on the
+    integrated loudness of the processed music span, so it cannot be measured on an excerpt.
+    `c` must be normalized. Returns (y, sr, ctx) with y in the output timeline."""
     sr = sf.info(c["src"]).samplerate
     y, _ = stage_clean(c, sr)
     y = y.copy()
@@ -194,20 +194,62 @@ def render(cfg, verbose=False):
         y, ride_gr = M.ride(y, sr, **c["ride"])
     a, b = int(music[0] * sr), int(music[1] * sr)
     I, _, _ = measure.lufs(y[a:b], sr)
-    y *= 10 ** ((c["target_lufs"] - I) / 20)
+    gain_db = c["target_lufs"] - I
+    y *= 10 ** (gain_db / 20)
+    return y, sr, dict(head=head, music=music, a=a, b=b, gr=gr, ride_gr=ride_gr, gain_db=gain_db)
+
+
+def render(cfg, verbose=False):
+    """Run the whole chain. Returns (master, sr, report). report times are in the OUTPUT timeline;
+    report['offset'] is the RAW time of output 0 (= trim head)."""
+    c = normalize(cfg)
+    y, sr, ctx = _prelimit(c)
+    head, music, a, b = ctx["head"], ctx["music"], ctx["a"], ctx["b"]
     y, lim, g = M.limit(y, sr, c["ceiling_db"])
     y = M.trim_tail(y, sr)
     I2, TP, LRA = measure.lufs(y[a:min(b, len(y))], sr)
     gm = g[a:b]
     active = np.where(gm < 10 ** (-0.1 / 20))[0]
     report = dict(lufs=round(I2, 1), true_peak=round(TP, 1), lra=round(LRA, 1), duration=round(len(y) / sr, 2),
-                  compression_db=round(gr, 1), ride_db=round(ride_gr, 1),
+                  compression_db=round(ctx["gr"], 1), ride_db=round(ctx["ride_gr"], 1),
                   limiter_max_db=round(float(-20 * np.log10(gm.min())) if len(gm) else 0.0, 1),
                   limiter_active_s=round(len(active) / sr, 2),
                   limiter_moments=_moments(active, sr, music[0]), offset=head, sr=sr)
     if verbose:
         print(json.dumps(report))
     return y, sr, report
+
+
+EXCERPT_PAD_S = 1.0  # limiter context either side; its look-ahead is 4 ms and its release settles in < 1 s
+
+
+def render_excerpt(cfg, a, b):
+    """The excerpt [a, b] (RAW seconds) exactly as it sounds in a full render, faster: the loudness gain is
+    still measured on the whole piece, but the limiter (the slow part) runs only on the excerpt plus
+    EXCERPT_PAD_S either side. Returns (excerpt, sr, report) with excerpt-level measurements, or None if
+    the excerpt is outside the rendered piece."""
+    c = normalize(cfg)
+    y, sr, ctx = _prelimit(c)
+    head = ctx["head"]
+    i0 = max(0, int((a - head) * sr))
+    i1 = min(len(y), max(0, int((b - head) * sr)))
+    if i1 - i0 < sr * 0.2:
+        return None
+    pad = int(EXCERPT_PAD_S * sr)
+    w0 = max(0, i0 - pad)
+    to_end = i1 + pad >= len(y)          # near the end: limit to the end and trim the tail like render()
+    w1 = len(y) if to_end else i1 + pad
+    seg, _, g = M.limit(y[w0:w1], sr, c["ceiling_db"])
+    if to_end:
+        seg = M.trim_tail(seg, sr)
+    exc = seg[i0 - w0:i1 - w0]
+    ge = g[i0 - w0:i1 - w0]
+    I, TP, _ = measure.lufs(exc, sr)
+    report = dict(excerpt=True, lufs=round(I, 1), true_peak=round(TP, 1),
+                  limiter_max_db=round(float(-20 * np.log10(ge.min())) if len(ge) else 0.0, 1),
+                  gain_db=round(ctx["gain_db"], 2), compression_db=round(ctx["gr"], 1),
+                  ride_db=round(ctx["ride_gr"], 1), offset=head, sr=sr)
+    return exc, sr, report
 
 
 def _moments(idx, sr, t0, gap=0.3):
@@ -229,12 +271,13 @@ def output_paths(cfg):
     c = normalize(cfg)
     src = Path(c["src"])
     stem = c["stem"] or src.stem.replace("-RAW", "").replace("_RAW", "")
-    out_dir = Path(c["out_dir"] or src.parent)
+    out_dir = Path(c["out_dir"] or project.exports_dir(src))
     return out_dir, stem
 
 
 def master_and_export(cfg):
-    """Full render + deliverables next to the RAW file: 24-bit master, 16-bit CD WAV, tagged 320k MP3."""
+    """Full render + deliverables in the output folder (default hallnotes/<recording>/exports/, so nothing next
+    to the RAW is overwritten): 24-bit master, 16-bit CD WAV, tagged 320k MP3."""
     c = normalize(cfg)
     y, sr, rep = render(c)
     out_dir, stem = output_paths(c)
@@ -252,6 +295,7 @@ def web_version(cfg, target_lufs=-19.0, pre_ceiling=-1.6):
     c = normalize(cfg)
     y, sr, _ = render(dict(c, target_lufs=target_lufs, ceiling_db=pre_ceiling))
     out_dir, stem = output_paths(c)
+    out_dir.mkdir(parents=True, exist_ok=True)
     wav = str(out_dir / f"{stem}_web_tmp.wav")
     sf.write(wav, y, sr, subtype="PCM_24")
     mp3 = str(out_dir / f"{stem}_web_320k.mp3")

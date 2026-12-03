@@ -41,11 +41,32 @@ In the app:
    from **repair as…** for the ones you want removed.
 4. Select a passage on the waveform and click **Render preview of selection**. Change a setting and render
    again to compare versions A, B, C… against the level-matched original.
-5. Click **Save settings**, then **Render full piece and export**.
+5. Click **Render full piece and export**. Your work is saved in a project as you go (see below), and
+   **Save project** saves it whenever you like.
 
-> **Export overwrites.** Exported files are written next to the recording, and an existing file with the
-> same name (for example an earlier `_master_24bit_` file) is replaced without asking. Rename or move
-> masters you want to keep.
+## Projects
+
+Everything Hallnotes writes for a recording goes in a `hallnotes` folder next to it, so nothing next to the
+RAW file is ever changed or overwritten:
+
+```
+Concert/
+  piece-RAW.wav
+  hallnotes/
+    piece.hallnotes-project.json      settings, applied recommendations, previews, export history
+    piece/
+      variants/excerpt-0012.57-0018.88/O.wav, A.wav, B.wav
+      exports/piece_master_24bit_48k.wav, piece_CD_16bit_44k.wav, piece_320k.mp3
+```
+
+Analyze a recording that has a project and you're back where you left off: the same settings, zoom and
+selection, every excerpt you previewed with its variants, and the last export. The project is saved after
+each preview and export, and the page warns you before closing with unsaved changes. A folder with several
+recordings gets one project per recording. Settings saved by Hallnotes 0.1 (`<recording>.hallnotes.json`)
+are imported the first time you open the recording.
+
+Exports are named like the approved masters you may already keep next to the RAW, but they stay in
+`exports/` until you copy one out.
 
 ### Optional: faster limiter
 
@@ -73,10 +94,11 @@ or use an older Python for the virtual environment.
 - **Repairs checked by measurement.** For each repair, band envelopes before and after: bands the noise hit
   should fall back within their surroundings, and the other bands should be unchanged.
 - **A/B variants.** Render the same excerpt with different settings and switch between them during playback
-  (keys 1, 2, 3…; space to play or pause). A level-matched original is included. Excerpts are cut from
-  full-piece renders, so loudness and limiting are real.
+  (keys 1, 2, 3…; space to play or pause). A level-matched original is included. The loudness gain is
+  measured on the whole piece and only the excerpt is limited, so a preview sounds exactly like the same
+  moment of the full master.
 - **Deliverables.** A 24-bit master at the recording's sample rate, a 16-bit 44.1 kHz CD WAV (TPDF dither),
-  a tagged 320 kbps MP3 and, optionally, a website MP3 at -19 LUFS. All are saved next to the recording.
+  a tagged 320 kbps MP3 and, optionally, a website MP3 at -19 LUFS, in the recording's `hallnotes` folder.
 
 ## The processing chain
 
@@ -101,14 +123,13 @@ See [docs/TECHNIQUES.md](docs/TECHNIQUES.md) for what worked, what didn't, and w
 ```bash
 hallnotes serve --root DIR [--port 8765] [--prefs FILE] [--no-browser]
 hallnotes analyze concert-RAW.wav [--prefs FILE] [--json]   # measurements, noise candidates, recommendations
-hallnotes render my-piece.hallnotes.json [--web]            # full render + deliverables from saved settings
+hallnotes render hallnotes/piece.hallnotes-project.json [--web]   # full render + deliverables
 ```
 
-`render` writes the same files as **Render full piece and export** and overwrites them the same way;
-`--web` adds the website MP3.
-
-Settings are saved as `<recording>.hallnotes.json` next to the recording. All times in a settings file are
-seconds in the RAW file, which is the time shown on the waveform. See [examples/](examples/).
+`render` takes a project file, or a settings file with a `"src"` key (see [examples/](examples/)), and
+writes the same files as **Render full piece and export**, to `hallnotes/<recording>/exports/` unless the
+settings give an `out_dir`. `--web` adds the website MP3. All times in settings are seconds in the RAW file,
+which is the time shown on the waveform.
 
 ## Preferences
 

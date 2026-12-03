@@ -67,7 +67,14 @@ header {
 .brand { font: 300 24px/1 var(--serif); letter-spacing: 0.08em; margin-right: 18px; white-space: nowrap; }
 #file { min-width: 380px; max-width: 50vw; }
 #status { color: var(--muted); font-size: 13px; }
-#status.busy::before {
+.local-status { margin-top: 10px; color: var(--muted); font-size: 13px; }
+.local-status:empty { display: none; }
+.project-info { margin: 10px 0 0; }
+.project-info.unsaved { color: var(--accent-hover); }
+.excerpt-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
+.excerpt-row select { padding: 2px 8px; font-size: 12.5px; }
+.variant.missing { opacity: .5; cursor: default; }
+#status.busy::before, .local-status.busy::before {
   content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%;
   border: 1.5px solid var(--accent); border-top-color: transparent; animation: spin .8s linear infinite; vertical-align: -1px;
 }
@@ -142,11 +149,13 @@ audio { width: 100%; margin-top: 12px; color-scheme: dark; }
 /* ---------- variants ---------- */
 .variants { display: flex; flex-direction: column; gap: 6px; }
 .variant {
-  display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 8px 12px;
+  display: grid; grid-template-columns: auto 34px 1fr auto; gap: 12px; align-items: center; padding: 8px 12px;
   border: 1px solid var(--line); border-radius: 6px; cursor: pointer; transition: border-color var(--fast);
 }
 .variant:hover { border-color: var(--accent-dim); }
 .variant.on { border-color: var(--accent); background: var(--accent-wash); }
+.variant .play { min-width: 62px; padding: 3px 10px; font-size: 12.5px; }
+.variant.playing .play { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .variant .tag { font: 400 26px/1 var(--serif); color: var(--accent-hover); text-align: center; }
 .variant .sum { font-size: 12px; color: var(--muted); }
 .variant .met { font-size: 12px; color: var(--text); text-align: right; white-space: nowrap; }
@@ -201,7 +210,7 @@ tr.hl td { background: var(--accent-wash); }
 .kv div:nth-child(even) { text-align: right; }
 
 /* Aligned figures only where numbers line up; Inter's tabular setting also widens hyphens in prose. */
-#selinfo.nums, .rec .val, .variant .met, td.num, .kv div:nth-child(even), input[type=number] { font-variant-numeric: tabular-nums; }
+#selinfo.nums, .rec .val, td.num, .kv div:nth-child(even), input[type=number] { font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1100px) {
   main { grid-template-columns: 1fr; }

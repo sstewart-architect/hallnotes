@@ -69,3 +69,73 @@ def test_thud_repair_low_band_only(raw):
     i0, i1 = 20, 29
     assert max(f["40-150"][i0:i1]) < max(o["40-150"][i0:i1]) - 30          # thud removed
     assert abs(max(f["1000-2500"][i0:i1]) - max(o["1000-2500"][i0:i1])) < 0.5  # music above untouched
+
+
+@pytest.mark.parametrize("span", [(14.0, 19.0), (38.0, 42.0)])   # mid-piece, and running into the tail
+def test_excerpt_render_matches_full_render(raw, analysis, span):
+    """Previews limit only the excerpt (+ padding); the samples must match the full render's same span."""
+    import numpy as np
+    _, cfg = recommend(analysis)
+    cfg.update(src=raw)
+    y, sr, rep = pipeline.render(cfg)
+    a, b = span
+    exc, sr2, erep = pipeline.render_excerpt(cfg, a, b)
+    assert sr2 == sr and erep["offset"] == rep["offset"]
+    i0 = int((a - rep["offset"]) * sr)
+    ref = y[i0:i0 + len(exc)]
+    assert len(ref) == len(exc)
+    assert np.abs(ref - exc).max() < 10 ** (-100 / 20)
+
+
+def test_project_save_load_and_legacy_import(tmp_path):
+    from hallnotes import project
+    src = tmp_path / "Concert" / "piece-RAW.wav"
+    src.parent.mkdir()
+    src.write_bytes(b"")
+    assert project.load(src) is None
+    (tmp_path / "Concert" / "piece-RAW.hallnotes.json").write_text(json.dumps({"reverb_wet_db": -17}))
+    p = project.load(src)                          # 0.1 settings come back as an unsaved project
+    assert p["imported_from"] == "piece-RAW.hallnotes.json" and p["settings"]["reverb_wet_db"] == -17
+    pf = project.save(src, p)
+    assert pf == tmp_path / "Concert" / "hallnotes" / "piece.hallnotes-project.json"
+    q = project.load(src)
+    assert q["format"] == "hallnotes-project" and q["recording"] == "../piece-RAW.wav" and "imported_from" not in q
+    assert project.recording_from(pf)[0] == src.resolve()
+    assert project.exports_dir(src) == tmp_path / "Concert" / "hallnotes" / "piece" / "exports"
+    assert project.excerpt_dir(src, 12.5, 18.25).name == "excerpt-0012.50-0018.25"
+
+
+def test_exports_default_to_project_folder(raw):
+    from pathlib import Path
+    out_dir, stem = pipeline.output_paths({"src": raw})
+    assert out_dir == Path(raw).parent / "hallnotes" / "synthetic" / "exports" and stem == "synthetic"
+
+
+def test_server_project_flow(raw):
+    """Previews are written to the recording's hallnotes folder and served from there (this also covers the
+    old macOS temp-folder 404); the project saves and reopens; outputs stay out of the recordings list."""
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    root = Path(raw).parent.resolve()
+    server.STATE["root"] = root
+    client = TestClient(server.app)
+    name = Path(raw).name
+    r = client.post("/api/preview", json={"path": name, "config": {}, "excerpt": [14.0, 17.0], "label": "A/../../x"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["label"] == "Ax" and j["file"] == "synthetic/variants/excerpt-0014.00-0017.00/Ax.wav"
+    assert (root / "hallnotes" / j["original_file"]).is_file()
+    for key in ("url", "original_url"):
+        m = client.get(j[key])
+        assert m.status_code == 200 and m.headers["content-type"] == "audio/wav" and len(m.content) > 1000
+    proj = {"settings": {"reverb_wet_db": -12}, "applied": ["reverb"],
+            "excerpts": [{"excerpt": [14.0, 17.0], "items": [{"label": "Ax", "file": j["file"], "url": "x"}]}]}
+    s = client.post("/api/project", json={"path": name, "project": proj})
+    assert s.status_code == 200 and s.json()["saved"] == "hallnotes/synthetic.hallnotes-project.json"
+    a = client.post("/api/analyze", json={"path": name}).json()
+    assert a["project"]["settings"]["reverb_wet_db"] == -12 and a["project"]["applied"] == ["reverb"]
+    item = a["project"]["excerpts"][0]["items"][0]
+    assert item["missing"] is False and item["url"].startswith("/api/file?path=")
+    assert all("hallnotes" not in f for f in client.get("/api/files").json()["files"])
+    assert client.get("/api/file", params={"path": name}).status_code == 404   # only hallnotes-folder files

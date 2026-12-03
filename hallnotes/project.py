@@ -1,0 +1,123 @@
+# Hallnotes - mastering live acoustic recordings
+# Copyright (C) 2026 Scott Allen Stewart
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Hallnotes projects: everything about one recording, kept in a `hallnotes` folder next to it.
+
+    Concert/
+      piece-RAW.wav
+      hallnotes/
+        piece.hallnotes-project.json      settings, applied recommendations, view, variants, exports
+        piece/
+          variants/excerpt-0012.57-0018.88/O.wav, A.wav, B.wav …
+          exports/piece_master_24bit_48k.wav, piece_CD_16bit_44k.wav, piece_320k.mp3 …
+
+One folder can hold several recordings: each has its own project file and working folder, named after the
+recording without its -RAW suffix. Paths inside the project file are relative to the `hallnotes` folder, so
+the whole recording folder can be moved or copied.
+"""
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+FOLDER = "hallnotes"
+FORMAT = "hallnotes-project"
+VERSION = 1
+SUFFIX = ".hallnotes-project.json"
+
+
+def stem_of(src):
+    s = Path(src).stem
+    for suf in ("-RAW", "_RAW", "-raw", "_raw"):
+        if s.endswith(suf):
+            return s[:-len(suf)]
+    return s
+
+
+def folder(src):
+    """The `hallnotes` folder next to the recording."""
+    return Path(src).parent / FOLDER
+
+
+def project_file(src, stem=None):
+    return folder(src) / f"{stem or stem_of(src)}{SUFFIX}"
+
+
+def work_dir(src, stem=None):
+    return folder(src) / (stem or stem_of(src))
+
+
+def exports_dir(src, stem=None):
+    return work_dir(src, stem) / "exports"
+
+
+def excerpt_dir(src, a, b, stem=None):
+    return work_dir(src, stem) / "variants" / f"excerpt-{a:07.2f}-{b:07.2f}"
+
+
+def legacy_settings_file(src):
+    """Settings saved by Hallnotes 0.1 before projects existed: <recording>.hallnotes.json next to it."""
+    src = Path(src)
+    return src.with_name(src.stem + ".hallnotes.json")
+
+
+def now():
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def new(src, settings=None):
+    t = now()
+    return {"format": FORMAT, "version": VERSION, "recording": f"../{Path(src).name}", "created": t, "modified": t,
+            "settings": dict(settings or {}), "applied": [], "view": None, "selection": None,
+            "excerpts": [], "exports": []}
+
+
+def load(src):
+    """The recording's project, or None. Falls back to legacy settings (returned as a new, unsaved project
+    with "imported_from" set) so nothing saved by 0.1 is lost."""
+    pf = project_file(src)
+    if pf.exists():
+        p = json.loads(pf.read_text())
+        if p.get("format") != FORMAT:
+            raise ValueError(f"{pf} is not a Hallnotes project")
+        return p
+    lf = legacy_settings_file(src)
+    if lf.exists():
+        p = new(src, json.loads(lf.read_text()))
+        p["imported_from"] = lf.name
+        return p
+    return None
+
+
+def save(src, proj):
+    """Write the project atomically (a crash mid-write never leaves a half file). Returns its path."""
+    pf = project_file(src)
+    pf.parent.mkdir(parents=True, exist_ok=True)
+    p = dict(proj)
+    p.update(format=FORMAT, version=VERSION, recording=f"../{Path(src).name}", modified=now())
+    p.setdefault("created", p["modified"])
+    p.pop("imported_from", None)
+    fd, tmp = tempfile.mkstemp(dir=pf.parent, prefix=".tmp-", suffix=SUFFIX)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(p, f, indent=1)
+            f.write("\n")
+        os.replace(tmp, pf)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    return pf
+
+
+def recording_from(project_path):
+    """The RAW file a project file belongs to."""
+    pp = Path(project_path)
+    p = json.loads(pp.read_text())
+    return (pp.parent / p["recording"]).resolve(), p
+
+
+def rel(src, path):
+    """A path inside the hallnotes folder, relative to it (how the project file stores paths)."""
+    return str(Path(path).resolve().relative_to(folder(src).resolve()))

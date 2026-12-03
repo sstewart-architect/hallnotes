@@ -4,14 +4,14 @@
 """Local web server: `hallnotes serve --root ~/recordings` then open http://127.0.0.1:8765
 
 Files are read from disk where they are (no uploads), so large concert files work. The server only
-binds to 127.0.0.1 and only reads/writes inside --root.
+binds to 127.0.0.1 and only reads/writes inside --root. Everything it writes for a recording (project file,
+variants, exports) goes in the `hallnotes` folder next to that recording; see project.py.
 """
 import io
 import json
 import os
-import tempfile
+import re
 import threading
-import uuid
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import pipeline, measure, __version__
+from . import pipeline, measure, project, __version__
 from .analysis import analyze
 from .recommend import recommend, load_prefs
 from .dsp.repair import PRESETS as REPAIR_PRESETS
@@ -31,8 +31,7 @@ STATIC = Path(__file__).parent / "web" / "static"
 
 app = FastAPI(title="Hallnotes", version=__version__)
 STATE = {"root": Path(os.environ.get("HALLNOTES_ROOT", Path.cwd())).resolve(),
-         "prefs": os.environ.get("HALLNOTES_PREFS"),
-         "media": Path(tempfile.mkdtemp(prefix="hallnotes_media_"))}
+         "prefs": os.environ.get("HALLNOTES_PREFS")}
 _ANALYSIS = {}
 _RENDER_SLOTS = threading.Semaphore(2)  # full renders are memory-hungry; at most 2 at once
 
@@ -60,10 +59,6 @@ def _safe(rel):
     return p
 
 
-def _config_path(src):
-    return src.with_name(src.stem + ".hallnotes.json")
-
-
 def _full_cfg(rel, cfg):
     c = dict(cfg or {})
     c["src"] = str(_safe(rel))
@@ -76,10 +71,27 @@ def _full_cfg(rel, cfg):
     return c
 
 
-def _media(y, sr, name):
-    fn = f"{name}_{uuid.uuid4().hex[:8]}.wav"
-    sf.write(STATE["media"] / fn, y, sr, subtype="PCM_24")
-    return f"/media/{fn}"
+def _rel_root(p):
+    return str(Path(p).resolve().relative_to(STATE["root"]))
+
+
+def _file_url(p):
+    """URL for a file in a recording's hallnotes folder (served by /api/file)."""
+    from urllib.parse import quote
+    return "/api/file?path=" + quote(_rel_root(p))
+
+
+def _with_urls(src, proj):
+    """Add playable URLs to the project's variants (paths in the file are relative to the hallnotes folder);
+    a variant whose file has gone is marked missing rather than dropped."""
+    base = project.folder(src)
+    for ex in proj.get("excerpts", []):
+        for v in ex.get("items", []):
+            f = base / v.get("file", "")
+            v["missing"] = not f.is_file()
+            if not v["missing"]:
+                v["url"] = _file_url(f)
+    return proj
 
 
 class PathReq(BaseModel):
@@ -89,6 +101,11 @@ class PathReq(BaseModel):
 class CfgReq(BaseModel):
     path: str
     config: dict = {}
+
+
+class ProjectReq(BaseModel):
+    path: str
+    project: dict
 
 
 class PreviewReq(BaseModel):
@@ -117,8 +134,9 @@ def files():
     for p in sorted(STATE["root"].rglob("*")):
         if p.suffix.lower() in AUDIO_EXT and not any(part.startswith(".") for part in p.parts):
             rel = str(p.relative_to(STATE["root"]))
-            if "samples" in p.parts or rel.endswith(("_320k.mp3", "_CD_16bit_44k.wav")) or "_master_24bit_" in rel:
-                continue  # hide our own outputs
+            if (project.FOLDER in p.relative_to(STATE["root"]).parts or "samples" in p.parts
+                    or rel.endswith(("_320k.mp3", "_CD_16bit_44k.wav")) or "_master_24bit_" in rel):
+                continue  # hide our own outputs (project folders, exports, approved masters)
             out.append(rel)
         if len(out) >= 2000:
             break
@@ -133,34 +151,41 @@ def api_analyze(req: PathReq):
         _ANALYSIS[key] = analyze(str(src))
     a = dict(_ANALYSIS[key])
     recs, suggested = recommend(a, load_prefs(STATE["prefs"]))
-    cp = _config_path(src)
-    saved = json.loads(cp.read_text()) if cp.exists() else None
-    return _np({"analysis": a, "recommendations": recs, "suggested": suggested, "saved": saved})
+    proj = project.load(src)
+    return _np({"analysis": a, "recommendations": recs, "suggested": suggested,
+                "project": _with_urls(src, proj) if proj else None,
+                "project_file": _rel_root(project.project_file(src)) if (STATE["root"] in src.parents) else None})
 
 
 @app.post("/api/preview")
 def api_preview(req: PreviewReq):
     cfg = _full_cfg(req.path, req.config)
-    with _RENDER_SLOTS:
-        y, sr, rep = pipeline.render(cfg)
     a, b = req.excerpt
-    off = rep["offset"]
-    i0, i1 = max(0, int((a - off) * sr)), max(0, int((b - off) * sr))
-    exc = y[i0:i1]
-    if len(exc) < sr * 0.2:
-        raise HTTPException(400, "excerpt is outside the rendered (trimmed) piece")
-    url = _media(exc, sr, "preview")
+    with _RENDER_SLOTS:
+        res = pipeline.render_excerpt(cfg, a, b)
+    if res is None:
+        raise HTTPException(400, "The selection is outside the rendered piece (it may be in the cut head).")
+    exc, sr, rep = res
+    src = Path(cfg["src"])
+    d = project.excerpt_dir(src, a, b)
+    d.mkdir(parents=True, exist_ok=True)
+    label = re.sub(r"[^A-Za-z0-9]", "", req.label)[:8] or "X"
+    vf = d / f"{label}.wav"
+    sf.write(vf, exc, sr, subtype="PCM_24")
     # the original, same span, level-matched to the processed excerpt
     x, _ = pipeline.load(cfg["src"])
     orig = x[int(a * sr):int(b * sr)].copy()
     try:
-        Ip, _, _ = measure.lufs(exc, sr)
+        Ip = rep["lufs"]
         Io, _, _ = measure.lufs(orig, sr)
         g = 10 ** ((Ip - Io) / 20) if Io > -70 else 1.0
     except Exception:
         g = 1.0
-    orig_url = _media(np.clip(orig * g, -1, 1), sr, "original")
-    return _np({"url": url, "original_url": orig_url, "report": rep, "label": req.label})
+    of = d / "O.wav"
+    if not of.exists():   # the original is matched to the first variant of this excerpt, and kept
+        sf.write(of, np.clip(orig * g, -1, 1), sr, subtype="PCM_24")
+    return _np({"url": _file_url(vf), "original_url": _file_url(of), "file": project.rel(src, vf),
+                "original_file": project.rel(src, of), "report": rep, "label": label})
 
 
 @app.get("/api/clip")
@@ -208,17 +233,23 @@ def api_export(req: CfgReq):
         rep = pipeline.master_and_export(cfg)
         if req.config.get("web_version"):
             rep["files"].append(pipeline.web_version(cfg))
-    _config_path(Path(cfg["src"])).write_text(json.dumps(req.config, indent=2))
-    rep["files"] = [str(Path(p).relative_to(STATE["root"])) if str(p).startswith(str(STATE["root"])) else p
-                    for p in rep["files"]]
+    src = Path(cfg["src"])
+    rep["project_files"] = [project.rel(src, p) if project.folder(src).resolve() in Path(p).resolve().parents else p
+                            for p in rep["files"]]
+    rep["files"] = [_rel_root(p) if STATE["root"] in Path(p).resolve().parents else p for p in rep["files"]]
     return _np(rep)
 
 
-@app.post("/api/config")
-def api_save_config(req: CfgReq):
+@app.post("/api/project")
+def api_save_project(req: ProjectReq):
+    """Save the recording's project file (hallnotes/<recording>.hallnotes-project.json)."""
     src = _safe(req.path)
-    _config_path(src).write_text(json.dumps(req.config, indent=2))
-    return {"saved": str(_config_path(src).relative_to(STATE["root"]))}
+    proj = dict(req.project)
+    for ex in proj.get("excerpts", []):          # URLs and flags are for the browser, not the file
+        for v in ex.get("items", []):
+            v.pop("url", None); v.pop("missing", None)
+    pf = project.save(src, proj)
+    return {"saved": _rel_root(pf), "modified": json.loads(pf.read_text())["modified"]}
 
 
 @app.get("/api/spectrogram")
@@ -251,12 +282,16 @@ def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: s
     return Response(buf.getvalue(), media_type="image/png")
 
 
-@app.get("/media/{name}")
-def media(name: str):
-    p = (STATE["media"] / name).resolve()
-    if p.parent != STATE["media"] or not p.exists():
-        raise HTTPException(404)
-    return FileResponse(p, media_type="audio/wav")
+@app.get("/api/file")
+def api_file(path: str):
+    """Audio from a recording's hallnotes folder (variants, the matched original, exports)."""
+    p = _safe(path)
+    if project.FOLDER not in p.relative_to(STATE["root"]).parts or not p.is_file():
+        raise HTTPException(404, "only files in a hallnotes folder are served")
+    types = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac"}
+    if p.suffix.lower() not in types:
+        raise HTTPException(404, "not an audio file")
+    return FileResponse(p, media_type=types[p.suffix.lower()])
 
 
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

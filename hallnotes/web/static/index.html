@@ -40,6 +40,7 @@
         <span class="sep" aria-hidden="true"></span>
         <button id="btn-selall" class="quiet" disabled title="Select the whole recording (⌘A / Ctrl+A)">Select all</button>
       </div>
+      <div id="sel-status" class="local-status" role="status" aria-live="polite"></div>
     </div>
 
     <div class="panel">
@@ -51,10 +52,12 @@
     <div class="panel">
       <h2>Finish</h2>
       <div class="row">
-        <button id="btn-save">Save settings</button>
+        <button id="btn-save">Save project</button>
         <label class="chk"><input type="checkbox" id="webver"> also website MP3 (-19 LUFS, limited to -1.6)</label>
         <button id="btn-export" class="primary">Render full piece and export</button>
       </div>
+      <div id="export-status" class="local-status" role="status" aria-live="polite"></div>
+      <p id="project-info" class="muted project-info"></p>
       <div id="export-out" class="muted"></div>
     </div>
   </section>

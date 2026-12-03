@@ -12,7 +12,9 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   ALL times are RAW-file seconds (the old master_piece.py used the trimmed timeline for fades/duck/music).
 - `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions.
 - `hallnotes/server.py` API; `hallnotes/web/static/` UI (index.html, app.js, style.css).
-- `hallnotes/cli.py` `hallnotes serve | analyze | render`.
+- `hallnotes/project.py` per-recording `hallnotes/` folder: `<stem>.hallnotes-project.json` + `<stem>/variants|exports/`.
+  Exports default there (pipeline.output_paths), so nothing next to the RAW, including approved masters, is written.
+- `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
 - `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo.
 - `tools/make_showcase.py` builds 5 s before/after MP3 pairs + docs/samples/SAMPLES.md from a project JSON.
 - `private/` is gitignored: Scott's real piece configs (`private/configs/*.hallnotes.json`), his mastering playbook

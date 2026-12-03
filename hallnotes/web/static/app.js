@@ -8,6 +8,10 @@ const S = {
   path: null, a: null, recs: [], cfg: {}, presets: {}, sel: null, view: null,
   variants: [], active: -1, excerpt: null, applied: new Set(), hlCand: null,
   prev: {},        // rec id -> the setting's value before you applied it, restored by "Turn off"
+  excerpts: [],    // [{excerpt: [a, b], items: [variant…]}]: every excerpt previewed; S.variants is the shown one's items
+  exports: [],     // export history, kept in the project file
+  project: null,   // what the project file had when opened (created time etc.)
+  projectFile: null, savedAt: null, dirty: false,
   defaults: {},    // pipeline defaults, from /api/info
 };
 
@@ -19,17 +23,28 @@ const fmt = (t) => {
 };
 const r2 = (x) => Math.round(x * 100) / 100;
 const clone = (o) => JSON.parse(JSON.stringify(o));
-function status(msg, busy = false) { const el = $("#status"); el.textContent = msg; el.className = busy ? "busy" : ""; }
+function status(msg, busy = false, el = $("#status")) { el.textContent = msg; el.classList.toggle("busy", busy); }
 async function api(url, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(url, opt);
   if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
   return r.json();
 }
-async function busy(msg, fn) {
-  status(msg, true);
-  try { const v = await fn(); status(""); return v; }
-  catch (e) { status("Error: " + e.message); console.error(e); }
+// Run fn with a progress message. opts.where: show it there (next to the control) instead of the header,
+// with elapsed seconds; opts.button: disable that button meanwhile.
+async function busy(msg, fn, opts = {}) {
+  const el = opts.where ? $(opts.where) : $("#status"), btn = opts.button ? $(opts.button) : null;
+  const wasDisabled = btn ? btn.disabled : false, t0 = Date.now();
+  if (btn) btn.disabled = true;
+  status(msg, true, el);
+  const tick = opts.where ? setInterval(() => status(`${msg} ${Math.round((Date.now() - t0) / 1000)} s`, true, el), 1000) : null;
+  try {
+    const v = await fn();
+    if (el.classList.contains("busy")) status("", false, el);   // keep a message the work set itself
+    return v;
+  }
+  catch (e) { status("Error: " + e.message, false, el); console.error(e); }
+  finally { clearInterval(tick); if (btn) btn.disabled = wasDisabled; }
 }
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -61,9 +76,8 @@ async function init() {
   $("#btn-repair").onclick = () => { addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
   $("#btn-music").onclick = () => { S.cfg.music = S.sel.map(r2); refresh(); };
   $("#btn-selall").onclick = selectAll;
-  $("#btn-save").onclick = () => busy("Saving…", async () => {
-    const r = await api("/api/config", { path: S.path, config: S.cfg }); status("Saved " + r.saved);
-  });
+  $("#btn-save").onclick = () => saveProject();
+  window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
   $("#btn-export").onclick = exportFull;
 }
 function showTab(t) {
@@ -77,16 +91,72 @@ async function analyze() {
   await busy("Analyzing (loudness, structure, noises)…", async () => {
     const r = await api("/api/analyze", { path });
     S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
-    S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.active = -1;
-    const base = r.saved || r.suggested;
-    S.cfg = Object.assign({ title: path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, ""), artist: "" }, clone(base));
-    if (r.saved) status("Loaded your saved settings for this file.");
-    else S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
-    refresh(); updateSel(); renderVariants(); showTab("recs");
+    S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
+    S.excerpts = []; S.exports = []; S.project = r.project; S.projectFile = r.project_file; S.savedAt = null;
+    const p = r.project, title = path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, "");
+    S.cfg = Object.assign({ title, artist: "" }, clone(p ? p.settings : r.suggested));
+    if (p) {
+      (p.applied || []).forEach((id) => S.applied.add(id));
+      if (p.view) S.view = p.view;
+      S.sel = p.selection || null;
+      S.excerpts = (p.excerpts || []).map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(fromStored) }));
+      S.exports = p.exports || [];
+      if (S.excerpts.length) showExcerpt(S.excerpts.length - 1);
+      S.savedAt = p.imported_from ? null : p.modified;
+      status(p.imported_from ? `Imported your settings from ${p.imported_from}; they'll be saved in the project.`
+        : `Opened the project (last saved ${when(p.modified)}).`);
+    } else S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
+    refresh();
+    S.dirty = !!(p && p.imported_from);   // opening is not a change; imported legacy settings are not saved yet
+    updateSel(); renderVariants(); renderProjectInfo(); renderExports(); showTab("recs");
   });
 }
 
-function refresh() { renderRecs(); renderSettings(); renderRepairs(); renderNoises(); renderAnalysis(); drawWave(); }
+function refresh() { renderRecs(); renderSettings(); renderRepairs(); renderNoises(); renderAnalysis(); drawWave(); markDirty(); }
+
+// ---------- project ----------
+function markDirty() { if (S.a && !S.dirty) { S.dirty = true; renderProjectInfo(); } }
+const when = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
+// variants as stored in the project file <-> as shown
+function fromStored(v) {
+  return { label: v.label, original: !!v.original, url: v.url, file: v.file, missing: !!v.missing, cfg: v.settings,
+    sum: v.summary, met: v.metrics, report: v.report, rendered: v.rendered,
+    title: v.original ? "" : "Measured on this excerpt; the loudness gain comes from the whole piece." };
+}
+function toStored(v) {
+  const o = { label: v.label, file: v.file, summary: v.sum, rendered: v.rendered };
+  if (v.original) o.original = true; else Object.assign(o, { settings: v.cfg, metrics: v.met, report: v.report });
+  return o;
+}
+async function saveProject(quiet = false) {
+  if (!S.path) return;
+  const proj = { created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], view: S.view,
+    selection: S.sel, excerpts: S.excerpts.map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(toStored) })),
+    exports: S.exports };
+  try {
+    const r = await api("/api/project", { path: S.path, project: proj });
+    S.project = Object.assign(S.project || {}, { created: proj.created || r.modified, modified: r.modified });
+    S.projectFile = r.saved; S.savedAt = r.modified; S.dirty = false;
+    if (!quiet) status(`Saved the project to ${r.saved}.`);
+  } catch (e) { status("Couldn't save the project: " + e.message); }
+  renderProjectInfo();
+}
+function renderProjectInfo() {
+  const el = $("#project-info"); if (!el) return;
+  if (!S.path) { el.textContent = ""; return; }
+  const f = S.projectFile || "the hallnotes folder next to the recording";
+  el.textContent = S.savedAt ? `Project ${f}, saved ${when(S.savedAt)}${S.dirty ? ". Unsaved changes." : "."}`
+    : `Not saved yet. Saving creates ${f}.`;
+  el.classList.toggle("unsaved", S.dirty);
+}
+function renderExports() {
+  const el = $("#export-out"); el.innerHTML = "";
+  const last = S.exports[S.exports.length - 1];
+  if (!last) return;
+  const r = last.report || {};
+  el.append(h("p", {}, `Last export ${when(last.time)}: ${r.lufs} LUFS, ${r.true_peak} dBTP, LRA ${r.lra}, limiter max ${r.limiter_max_db} dB (${r.limiter_active_s} s), ${fmt(r.duration || 0)}.`),
+    h("ul", {}, ...(last.files || []).map((f) => h("li", {}, `hallnotes/${f}`))));
+}
 
 // ---------- waveform ----------
 const W = { cv: null, ctx: null, drag: null };
@@ -184,7 +254,14 @@ function setupWave() {
   }, { passive: false });
   W.cv.addEventListener("dblclick", () => { if (S.a) { S.view = [0, S.a.duration]; drawWave(); } });
   window.addEventListener("resize", drawWave);
-  $("#player").addEventListener("timeupdate", drawWave);
+  const pl = $("#player");
+  pl.addEventListener("timeupdate", drawWave);
+  pl.addEventListener("play", renderVariants); pl.addEventListener("pause", renderVariants);
+  pl.addEventListener("error", () => {   // say so instead of failing silently
+    if (!pl.getAttribute("src")) return;
+    const what = S.active >= 0 && S.variants[S.active] ? (S.variants[S.active].original ? "the original" : `variant ${S.variants[S.active].label}`) : "this clip";
+    status(`Couldn't load ${what} (the server returned an error). If you just updated Hallnotes, restart hallnotes serve and reload the page.`);
+  });
 }
 function updateSel() {
   const on = !!S.sel;
@@ -233,7 +310,7 @@ function drawWave() {
   if (S.sel) band(S.sel[0], S.sel[1], rgba(C.text, .1));
   // playhead of the current variant (preview time -> RAW time)
   const pl = $("#player");
-  if (S.excerpt && !pl.paused) vline(S.excerpt[0] + pl.currentTime, C.text);
+  if (S.excerpt && S.active >= 0 && !pl.paused) vline(S.excerpt[0] + pl.currentTime, C.text);
   // time ruler
   ctx.fillStyle = C.muted; ctx.font = `10px ${C.sans}`;
   const span = v1 - v0, ticks = [1, 2, 5, 10, 15, 30, 60, 120].find((s) => span / s < 12) || 300;
@@ -454,43 +531,87 @@ function summary(c) {
 }
 async function renderPreview() {
   const ex = S.sel.map(r2);
-  if (!S.excerpt || S.excerpt[0] !== ex[0] || S.excerpt[1] !== ex[1]) { S.variants = []; S.excerpt = ex; }
+  let i = S.excerpts.findIndex((e) => e.excerpt[0] === ex[0] && e.excerpt[1] === ex[1]);
+  if (i < 0) { S.excerpts.push({ excerpt: ex, items: [] }); i = S.excerpts.length - 1; }
+  showExcerpt(i);
   const label = String.fromCharCode(65 + S.variants.filter((v) => !v.original).length);
-  await busy(`Rendering variant ${label} (full piece, then the excerpt)…`, async () => {
+  await busy(`Rendering variant ${label}…`, async () => {
     const r = await api("/api/preview", { path: S.path, config: S.cfg, excerpt: ex, label });
-    if (!S.variants.some((v) => v.original)) S.variants.push({ original: true, label: "O", url: r.original_url, sum: "Original, level-matched to A" });
+    const t = new Date().toISOString();
+    if (!S.variants.some((v) => v.original)) S.variants.unshift({ original: true, label: "O", url: r.original_url, file: r.original_file,
+      sum: "Original recording, level-matched to A", rendered: t });
     const rp = r.report;
-    S.variants.push({ label, url: r.url, cfg: clone(S.cfg), sum: summary(S.cfg),
-      met: `${rp.lufs} LUFS · TP ${rp.true_peak} · lim ${rp.limiter_max_db} dB` });
+    S.variants.push({ label: r.label, url: r.url, file: r.file, cfg: clone(S.cfg), sum: summary(S.cfg), report: rp, rendered: t,
+      met: `${rp.lufs} LUFS, peak ${rp.true_peak} dBTP, limiter ${rp.limiter_max_db} dB`,
+      title: "Measured on this excerpt; the loudness gain comes from the whole piece." });
     selectVariant(S.variants.length - 1, true);
-  });
+    await saveProject(true);
+  }, { where: "#sel-status", button: "#btn-preview" });
 }
 function renderVariants() {
   const el = $("#variants"); el.innerHTML = "";
-  if (!S.variants.length) { el.append(h("p", { class: "muted" }, "Render a preview to compare settings. The level-matched original is added automatically.")); return; }
-  el.append(h("div", { class: "muted" }, `Excerpt ${fmt(S.excerpt[0])} – ${fmt(S.excerpt[1])}. Click a row (or press 1–9) to switch at the same position.`));
-  S.variants.forEach((v, i) => el.append(h("div", { class: `variant ${i === S.active ? "on" : ""}`, onclick: () => selectVariant(i) },
-    h("div", { class: "tag" }, v.label), h("div", {}, h("div", {}, v.sum), v.cfg ? h("a", { href: "#", class: "sum", onclick: (e) => { e.preventDefault(); e.stopPropagation(); S.cfg = clone(v.cfg); refresh(); status(`Loaded variant ${v.label} settings.`); } }, "use these settings") : null),
-    h("div", { class: "met" }, v.met || ""))));
+  if (!S.variants.length) { el.append(h("p", { class: "muted" }, "Select a passage on the waveform and click Render preview of selection. The original, level-matched, is added so you can compare.")); return; }
+  const pl = $("#player"), playing = !pl.paused && S.active >= 0;
+  const cur = S.excerpts.findIndex((e) => e.items === S.variants);
+  const label = (e) => `${fmt(e.excerpt[0])} – ${fmt(e.excerpt[1])} (${e.items.filter((v) => !v.original).length})`;
+  el.append(h("div", { class: "excerpt-row" },
+    S.excerpts.length > 1
+      ? h("label", { class: "muted" }, "Excerpt ", h("select", { onchange: (e) => { showExcerpt(+e.target.value); renderVariants(); } },
+          ...S.excerpts.map((e, i) => h("option", { value: i, selected: i === cur }, label(e)))))
+      : h("span", { class: "muted" }, `Excerpt ${fmt(S.excerpt[0])} – ${fmt(S.excerpt[1])}.`),
+    h("span", { class: "muted" }, "Play any row; switching keeps your place (keys 1–9, space to pause).")));
+  S.variants.forEach((v, i) => {
+    const on = i === S.active, now = on && playing;
+    el.append(h("div", { class: `variant ${on ? "on" : ""} ${now ? "playing" : ""} ${v.missing ? "missing" : ""}`, onclick: () => playVariant(i) },
+      h("button", { class: "play", disabled: v.missing, title: v.missing ? `The file ${v.file} is no longer in the hallnotes folder.` : "",
+        "aria-label": `${now ? "Pause" : "Play"} ${v.original ? "the original" : `variant ${v.label}`}`,
+        onclick: (e) => { e.stopPropagation(); playVariant(i); } }, v.missing ? "Missing" : now ? "Pause" : "Play"),
+      h("div", { class: "tag" }, v.label),
+      h("div", {}, h("div", {}, v.sum), v.cfg ? h("a", { href: "#", class: "sum", onclick: (e) => { e.preventDefault(); e.stopPropagation(); S.cfg = clone(v.cfg); refresh(); status(`Loaded variant ${v.label} settings.`); } }, "use these settings") : null),
+      h("div", { class: "met", title: v.title || "" }, v.met || "")));
+  });
 }
-function selectVariant(i, autoplay = false) {
-  const pl = $("#player"), t = pl.currentTime, wasPlaying = !pl.paused || autoplay;
+// Play row i from the current position. The row already playing pauses instead.
+function showExcerpt(i) {
+  const pl = $("#player");
+  if (S.active >= 0) pl.pause();
+  S.excerpt = S.excerpts[i].excerpt; S.variants = S.excerpts[i].items; S.active = -1;
+}
+function playVariant(i) {
+  const pl = $("#player");
+  if (!S.variants[i] || S.variants[i].missing) return;
+  if (i === S.active && pl.src) { pl.paused ? play(pl) : pl.pause(); return; }
+  selectVariant(i, false, true);
+}
+function play(pl) {
+  // Browsers may block playback that doesn't follow a click (e.g. after a long render): then wait for Play.
+  return pl.play().catch((err) => { if (err.name === "NotAllowedError") status("Ready: press Play."); });
+}
+function selectVariant(i, fromStart = false, forcePlay = false) {
+  const pl = $("#player"), resume = forcePlay || fromStart || !pl.paused;
+  // Keep the place only mid-excerpt: if the last one played to the end, start this one from the top
+  // (otherwise it would play its last instant and stop).
+  const finished = pl.ended || (pl.duration > 0 && pl.currentTime >= pl.duration - 0.15);
+  const t = fromStart || finished ? 0 : pl.currentTime;
   S.active = i; pl.src = S.variants[i].url;
-  pl.addEventListener("loadedmetadata", () => { if (!autoplay) pl.currentTime = Math.min(t, pl.duration - 0.05); if (wasPlaying) pl.play(); }, { once: true });
+  pl.addEventListener("loadedmetadata", () => {
+    pl.currentTime = t < pl.duration - 0.15 ? t : 0;
+    if (resume) play(pl);
+  }, { once: true });
   renderVariants();
 }
 window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && S.a) { e.preventDefault(); selectAll(); return; }
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= S.variants.length) selectVariant(n - 1);
+  if (n >= 1 && n <= S.variants.length) playVariant(n - 1);
   if (e.key === " " && S.variants.length) { e.preventDefault(); const pl = $("#player"); pl.paused ? pl.play() : pl.pause(); }
 });
 function playClip(a, b, gain) {
   const pl = $("#player");
-  S.excerpt = null; S.active = -1; renderVariants();
+  S.active = -1; renderVariants();
   pl.src = `/api/clip?path=${encodeURIComponent(S.path)}&a=${Math.max(0, a)}&b=${b}&gain_db=${gain.toFixed(1)}`;
-  pl.play();
+  pl.play().catch(() => {});
 }
 
 // ---------- export ----------
@@ -499,11 +620,12 @@ async function exportFull() {
   const cfg = Object.assign(clone(S.cfg), { web_version: $("#webver").checked });
   await busy("Rendering the full piece and exporting…", async () => {
     const r = await api("/api/export", { path: S.path, config: cfg });
-    $("#export-out").innerHTML = "";
-    $("#export-out").append(h("p", {}, `${r.lufs} LUFS · ${r.true_peak} dBTP · LRA ${r.lra} · limiter max ${r.limiter_max_db} dB (${r.limiter_active_s} s) · ${fmt(r.duration)}`),
-      h("ul", {}, ...r.files.map((f) => h("li", {}, f))));
-    status("Exported next to the RAW file.");
-  });
+    const report = {}; ["lufs", "true_peak", "lra", "limiter_max_db", "limiter_active_s", "duration"].forEach((k) => report[k] = r[k]);
+    S.exports.push({ time: new Date().toISOString(), files: r.project_files, report, settings: clone(S.cfg) });
+    renderExports();
+    await saveProject(true);
+    status("Exported to the hallnotes folder; nothing next to the recording was changed.", false, $("#export-status"));
+  }, { where: "#export-status", button: "#btn-export" });
 }
 
 init().catch((e) => status("Could not start: " + e.message));
