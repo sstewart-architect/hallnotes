@@ -1,0 +1,26 @@
+# Personal material: real piece configs, the mastering playbook, recordings. Kept locally, never published.
+private/
+
+# Audio (recordings and renders never go in the repo; curated showcase clips in docs/samples are the exception)
+*.wav
+*.aif
+*.aiff
+*.flac
+*.mp3
+!docs/samples/**/*.mp3
+*.hallnotes.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

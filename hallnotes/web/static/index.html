@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!-- Hallnotes - mastering live acoustic recordings
+     Copyright (C) 2026 Scott Allen Stewart
+     SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hallnotes</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Hall<span>notes</span></div>
+  <select id="file"></select>
+  <button id="analyze" class="primary">Analyze</button>
+  <span id="status"></span>
+</header>
+
+<main>
+  <section class="left">
+    <div class="panel wave-panel">
+      <div class="wave-head">
+        <div id="selinfo">Drag on the waveform to select. Scroll to zoom, double-click to reset.</div>
+        <div class="legend">
+          <i class="lg music"></i>music <i class="lg app"></i>applause <i class="lg noise"></i>noise region
+          <i class="lg rep"></i>repair <i class="lg cand"></i>candidate <i class="lg trim"></i>cut
+        </div>
+      </div>
+      <canvas id="wave" height="200"></canvas>
+      <div class="sel-actions">
+        <button id="btn-preview" class="primary" disabled>Render preview of selection</button>
+        <button id="btn-orig" disabled>Play original</button>
+        <button id="btn-noise" disabled>Use as noise region</button>
+        <button id="btn-repair" disabled>Add repair here</button>
+        <button id="btn-music" disabled>Set music span</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Variants <small>same excerpt, switch while playing to compare</small></h2>
+      <div id="variants" class="variants"><p class="muted">Render a preview to compare settings. The level-matched original is added automatically.</p></div>
+      <audio id="player" controls></audio>
+    </div>
+
+    <div class="panel">
+      <h2>Finish</h2>
+      <div class="row">
+        <button id="btn-save">Save settings</button>
+        <label class="chk"><input type="checkbox" id="webver"> also website MP3 (-19 LUFS, limited to -1.6)</label>
+        <button id="btn-export" class="primary">Render full piece and export</button>
+      </div>
+      <div id="export-out" class="muted"></div>
+    </div>
+  </section>
+
+  <section class="right panel">
+    <nav class="tabs">
+      <button data-tab="recs" class="on">Recommendations</button>
+      <button data-tab="settings">Settings</button>
+      <button data-tab="repairs">Repairs</button>
+      <button data-tab="noises">Noises</button>
+      <button data-tab="analysis">Analysis</button>
+    </nav>
+    <div id="tab-recs" class="tab on"><p class="muted">Pick a recording and press Analyze.</p></div>
+    <div id="tab-settings" class="tab"></div>
+    <div id="tab-repairs" class="tab"></div>
+    <div id="tab-noises" class="tab"></div>
+    <div id="tab-analysis" class="tab"></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

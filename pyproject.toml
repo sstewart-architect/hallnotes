@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hallnotes"
+version = "0.1.0"
+description = "Clean up and master live acoustic recordings in a local web app, with data-based recommendations."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+authors = [{ name = "Scott Allen Stewart" }]
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "soundfile>=0.12",
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+  "matplotlib>=3.7",
+]
+keywords = ["audio", "mastering", "live recording", "classical", "denoise", "loudness"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Analysis",
+  "Topic :: Multimedia :: Sound/Audio :: Editors",
+]
+
+[project.optional-dependencies]
+fast = ["numba>=0.59"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+hallnotes = "hallnotes.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["hallnotes*"]
+
+[tool.setuptools.package-data]
+hallnotes = ["web/static/*"]

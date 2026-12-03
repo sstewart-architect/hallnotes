@@ -1,0 +1,26 @@
+{
+  "src": "/path/to/recordings/My Piece/my-piece-RAW.wav",
+  "stem": "my-piece",
+  "title": "My Piece (Live)",
+  "artist": "Your Name",
+  "trim": [8.35, null],
+  "repairs": [
+    {"preset": "click", "events": [[14.95, 15.03]], "note": "click on a held note"},
+    {"preset": "low_thud", "events": [[20.95, 21.12]], "note": "foot thump; repaired below 350 Hz only"},
+    {"preset": "burst", "events": [[48.46, 48.70]], "windows": [[48.12, 48.44], [48.72, 48.86]],
+     "note": "explicit reference windows when an entrance is close"}
+  ],
+  "noise_region": [8.35, 9.3],
+  "denoise": "stronger",
+  "opening": {"region": [8.35, 9.3], "over_db": 3, "end": 19.4},
+  "fade_in": 1.0,
+  "music": [9.35, 35.42],
+  "duck": [36.94, 37.14, -18],
+  "fade_out": [37.24, null],
+  "reverb_wet_db": -12,
+  "air_db": 1.5,
+  "widen_db": 0,
+  "compress": null,
+  "target_lufs": -19.0,
+  "ceiling_db": -1.3
+}

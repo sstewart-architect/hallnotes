@@ -1,0 +1,43 @@
+# Hallnotes: notes for Claude Code
+
+Local web app (FastAPI + plain JS, no build step) for cleaning up and mastering live acoustic recordings.
+GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps).
+
+## Layout
+- `hallnotes/dsp/` DSP. `repair.py` (decough, harmonic_clamp, band_limit, repair PRESETS), `denoise.py` (band
+  expander + PRESETS), `master.py` (hall IR, reverb, fades, compress, ride, air, widen, limiter, trim_tail).
+  These came from proven mastering scripts: change behaviour deliberately and keep outputs bit-comparable
+  when refactoring (see "Null test").
+- `hallnotes/pipeline.py` cached stages: repair -> clean (room reduction + opening) -> finish. Config = JSON dict,
+  ALL times are RAW-file seconds (the old master_piece.py used the trimmed timeline for fades/duck/music).
+- `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions.
+- `hallnotes/server.py` API; `hallnotes/web/static/` UI (index.html, app.js, style.css).
+- `hallnotes/cli.py` `hallnotes serve | analyze | render`.
+- `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo.
+- `tools/make_showcase.py` builds 5 s before/after MP3 pairs + docs/samples/SAMPLES.md from a project JSON.
+- `private/` is gitignored: Scott's real piece configs (`private/configs/*.hallnotes.json`), his mastering playbook
+  (`private/MASTERING_PLAYBOOK.md`, the source of the rules and presets), and the original scripts. Read them for
+  context; never copy personal paths or piece data into tracked files.
+
+## Run
+```bash
+python3 -m venv .venv && source .venv/bin/activate && pip install -e ".[fast,dev]"
+brew install ffmpeg   # loudness is measured with ffmpeg ebur128
+pytest -q
+hallnotes serve --root ~/Documents/recordings/my_compositions --prefs private/preferences.json
+```
+
+## Conventions
+- Measure loudness only through `measure.lufs` (temp file per call, safe in parallel).
+- Max 2 concurrent full renders (memory). The server enforces it with a semaphore.
+- Recommendations must cite the measurement behind them; targets/thresholds belong in prefs, not in rule code.
+- Keep the UI dependency-free (no CDN, no bundler) so it works offline.
+
+## First tasks (suggested order)
+1. **Null test against approved masters.** Render each `private/configs/*.hallnotes.json` and compare with the
+   approved `_master_24bit_` file next to its RAW (align, subtract, report residual dB). Expect rounding-level
+   differences. Investigate anything larger before changing DSP.
+2. Calibrate analysis on the real recordings: does `music_start`, applause detection and the noise-candidate list
+   match what the playbook's piece log says? Tune thresholds in analysis.py, add regression tests with the numbers.
+3. Generate the showcase clips (tools/make_showcase.py) for the README.
+4. Then the ROADMAP.

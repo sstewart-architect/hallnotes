@@ -1,0 +1,62 @@
+# Hallnotes - mastering live acoustic recordings
+# Copyright (C) 2026 Scott Allen Stewart
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Command line: hallnotes serve | analyze | render"""
+import argparse
+import json
+import sys
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="hallnotes", description="Clean up and master live acoustic recordings.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("serve", help="start the local web app")
+    s.add_argument("--root", default=".", help="folder with your recordings (only this folder is read/written)")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--prefs", help="preferences JSON (targets and thresholds for the recommendations)")
+    s.add_argument("--no-browser", action="store_true")
+    a = sub.add_parser("analyze", help="print analysis + recommendations for one file")
+    a.add_argument("file")
+    a.add_argument("--prefs")
+    a.add_argument("--json", action="store_true", help="full JSON output")
+    r = sub.add_parser("render", help="render + export from a project JSON (all times in RAW seconds)")
+    r.add_argument("config")
+    r.add_argument("--web", action="store_true", help="also write the -19 LUFS website MP3")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "serve":
+        from .server import run
+        run(args.root, args.port, args.prefs, not args.no_browser)
+    elif args.cmd == "analyze":
+        from .analysis import analyze
+        from .recommend import recommend, load_prefs
+        res = analyze(args.file)
+        recs, cfg = recommend(res, load_prefs(args.prefs))
+        if args.json:
+            res.pop("peaks", None)
+            res.pop("envelope", None)
+            print(json.dumps({"analysis": res, "recommendations": recs, "suggested": cfg}, indent=2, default=float))
+            return
+        keys = ["duration", "sr", "lufs_music", "lra_music", "peak_dbfs", "true_peak", "lr_correlation", "room_dbfs",
+                "room_at_target_dbfs", "music_start", "music_end", "entrance_applause", "end_applause", "clipping_runs"]
+        for k in keys:
+            print(f"{k:22} {res.get(k)}")
+        print(f"{'noise candidates':22} {len(res['noise_candidates'])}")
+        for h in res["noise_candidates"]:
+            print(f"   {h['n']:2}  {h['t0']:8.2f}-{h['t1']:<8.2f} {h['kind']:7} +{h['rise_db']:4.1f} dB  {h['guess']}")
+        print("\nRecommendations:")
+        for x in recs:
+            tag = {"warn": "!", "info": "i", "suggest": "*"}[x["level"]]
+            print(f" {tag} {x['reason']}")
+        print("\nSuggested config:\n" + json.dumps(cfg, default=float))
+    elif args.cmd == "render":
+        from . import pipeline
+        cfg = json.load(open(args.config))
+        rep = pipeline.master_and_export(cfg)
+        if args.web:
+            rep["files"].append(pipeline.web_version(cfg))
+        print(json.dumps(rep, indent=2, default=float))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,65 @@
+# Hallnotes - mastering live acoustic recordings
+# Copyright (C) 2026 Scott Allen Stewart
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Measurements (EBU R128 via ffmpeg) and export of deliverables."""
+import os
+import re
+import subprocess
+import tempfile
+
+import numpy as np
+import soundfile as sf
+from scipy.signal import butter, sosfiltfilt
+
+
+def lufs(x, sr):
+    """Integrated loudness (LUFS), true peak (dBTP), loudness range (LU), measured by ffmpeg ebur128."""
+    fd, tmp = tempfile.mkstemp(suffix=".wav", prefix="hallnotes_meas_")
+    os.close(fd)
+    try:
+        sf.write(tmp, np.asarray(x, dtype=np.float32), sr, subtype="FLOAT")
+        o = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", tmp, "-af",
+                            "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+                           capture_output=True, text=True).stderr
+    finally:
+        os.remove(tmp)
+    I = float(re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", o)[-1].replace("-inf", "-120"))
+    TP = float(re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", o)[-1].replace("-inf", "-120"))
+    LRA = float(re.findall(r"LRA:\s+([\d.]+) LU", o)[-1])
+    return I, TP, LRA
+
+
+def band_envelopes(x, sr, t0, t1, bands=((40, 150), (150, 400), (400, 1000), (1000, 2500), (2500, 6000), (6000, 16000)),
+                   step=0.02):
+    """20 ms band envelopes (dB) of a mono mix between t0 and t1: {"lo-hi": [dB, ...]}.
+    Compare original vs repaired: the event should fall within its surroundings' range."""
+    h = int(sr * step)
+    seg = np.asarray(x)[max(0, int(t0 * sr)):int(t1 * sr)].mean(1)
+    out = {}
+    for lo, hi in bands:
+        if hi >= sr / 2:
+            continue
+        b = sosfiltfilt(butter(4, [lo, hi], "band", fs=sr, output="sos"), seg)
+        out[f"{lo}-{hi}"] = [round(float(20 * np.log10(np.sqrt((b[i:i + h] ** 2).mean()) + 1e-12)), 1)
+                             for i in range(0, len(b) - h, h)]
+    return out
+
+
+def write_mp3(wav_path, mp3_path, title="", artist="", bitrate="320k"):
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", wav_path, "-c:a", "libmp3lame", "-b:a", bitrate,
+           "-ar", "44100"]
+    if title:
+        cmd += ["-metadata", f"title={title}"]
+    if artist:
+        cmd += ["-metadata", f"artist={artist}"]
+    subprocess.run(cmd + [mp3_path], check=True)
+
+
+def export(master_wav, stem, title="", artist=""):
+    """From the 24-bit master write <stem>_CD_16bit_44k.wav (TPDF dither) and a tagged <stem>_320k.mp3."""
+    cd = f"{stem}_CD_16bit_44k.wav"
+    mp3 = f"{stem}_320k.mp3"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", master_wav, "-af",
+                    "aresample=44100,aresample=osf=s16:dither_method=triangular", "-c:a", "pcm_s16le", cd], check=True)
+    write_mp3(master_wav, mp3, title, artist)
+    return [master_wav, cd, mp3]

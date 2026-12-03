@@ -1,0 +1,16 @@
+{
+  "target_lufs": -19.0,
+  "ceiling_db": -1.3,
+  "reverb_wet_db": -12,
+  "air_db": 1.5,
+  "compression": false,
+  "widen_corr_above": 0.9,
+  "widen_db": 3.0,
+  "quiet_room_at_target_db": -75,
+  "denoise_default": "stronger",
+  "opening_over_db": 3.0,
+  "head_room_s": 1.0,
+  "duck_db_ensemble": -6,
+  "duck_db_loud_applause": -18,
+  "applause_fade_s": 5.0
+}

@@ -1,0 +1,260 @@
+# Hallnotes - mastering live acoustic recordings
+# Copyright (C) 2026 Scott Allen Stewart
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The processing chain, as cached stages.
+
+    RAW --[1 repairs]--> repaired --[2 room reduction + opening]--> cleaned
+        --[3 trim, fades/duck, reverb, compression, air, width, loudness, limiter]--> master
+
+Stages 1 and 2 are slow and cached (memory + disk), keyed by the settings they depend on, so
+changing reverb or loudness only re-runs stage 3.
+
+ALL times in a project config are RAW-file seconds (the time shown on the waveform), including
+fades, duck and the music span. The pipeline converts them after trimming. (The older
+master_piece.py used the trimmed timeline for fades; see config.from_master_piece.)
+"""
+import copy
+import hashlib
+import json
+import os
+import threading
+from collections import OrderedDict
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from .dsp import master as M
+from .dsp.denoise import dehiss_mb, PRESETS as DENOISE_PRESETS
+from .dsp.repair import apply_repair
+from . import measure
+
+DEFAULTS = {
+    "src": None,              # RAW file path
+    "stem": None,             # output name stem (default: RAW stem without -RAW)
+    "title": "",
+    "artist": "",
+    "out_dir": None,          # default: the RAW file's folder
+    "trim": None,             # [head_s, tail_s or null]
+    "repairs": [],            # see dsp/repair.apply_repair
+    "noise_region": None,     # [a, b] room-only stretch; null = estimate from quietest moments
+    "denoise": "stronger",    # null/"off" | "light" | "stronger" | {custom dehiss_mb kwargs}
+    "opening": None,          # {"region": [a, b], "over_db": 3, "end": 13}
+    "fade_in": 1.0,
+    "fade_out": None,         # [start, end]; end null = end of file
+    "duck": None,             # [t0, t1, dB]
+    "music": None,            # [start, end] span used for loudness and reverb level; null = whole file
+    "reverb_wet_db": -12,     # null = no reverb
+    "reverb_rt60": 2.1,
+    "compress": None,         # {"thr_db": -36, "ratio": 2}
+    "ride": None,             # {"thr_db": -26, "ratio": 1.8} downward-only, before loudness
+    "air_db": 1.5,
+    "widen_db": 0,
+    "target_lufs": -19.0,
+    "ceiling_db": -1.3,
+}
+
+_CACHE_DIR = Path(os.environ.get("HALLNOTES_CACHE", Path.home() / ".cache" / "hallnotes"))
+_MEM = OrderedDict()
+_MEM_MAX = 6
+_LOCK = threading.Lock()
+
+
+def normalize(cfg):
+    c = copy.deepcopy(DEFAULTS)
+    c.update(copy.deepcopy(cfg or {}))
+    return c
+
+
+def _key(*parts):
+    return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _cached(key, fn):
+    with _LOCK:
+        if key in _MEM:
+            _MEM.move_to_end(key)
+            return _MEM[key]
+    p = _CACHE_DIR / f"{key}.npy"
+    if p.exists():
+        y = np.load(p).astype(np.float64)
+    else:
+        y = fn()
+        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        np.save(p, y.astype(np.float32))
+    with _LOCK:
+        _MEM[key] = y
+        while len(_MEM) > _MEM_MAX:
+            _MEM.popitem(last=False)
+    return y
+
+
+def clear_cache():
+    with _LOCK:
+        _MEM.clear()
+    for p in _CACHE_DIR.glob("*.npy"):
+        p.unlink()
+
+
+def load(path):
+    x, sr = sf.read(path, dtype="float64", always_2d=True)
+    if x.shape[1] == 1:
+        x = np.repeat(x, 2, axis=1)
+    return x[:, :2], sr
+
+
+def _src_id(path):
+    st = os.stat(path)
+    return [os.path.abspath(path), st.st_size, int(st.st_mtime)]
+
+
+def stage_repair(c):
+    sid = _src_id(c["src"])
+    k = _key("repair", sid, c["repairs"])
+
+    def run():
+        x, sr = load(c["src"])
+        for entry in c["repairs"]:
+            x = apply_repair(x, sr, entry)
+        return x
+
+    return _cached(k, run), k
+
+
+def _denoise_kwargs(d):
+    if d in (None, "off", False):
+        return None
+    if isinstance(d, str):
+        return dict(DENOISE_PRESETS[d])
+    return dict(d)
+
+
+def stage_clean(c, sr):
+    x, k1 = stage_repair(c)
+    dk = _denoise_kwargs(c["denoise"])
+    k = _key("clean", k1, dk, c["noise_region"], c["opening"])
+    if dk is None:
+        return x, k
+
+    def run():
+        if c["noise_region"]:
+            a, b = c["noise_region"]
+            nz = x[int(a * sr):int(b * sr)]
+            y = np.stack([dehiss_mb(x[:, ch], sr, nz[:, ch], **dk) for ch in range(2)], 1)
+        else:
+            y = np.stack([dehiss_mb(x[:, ch], sr, None, noise_pctl=3, **dk) for ch in range(2)], 1)
+        o = c["opening"]
+        if o:  # deeper, slower reduction for a quiet opening, from the opening's own room sound
+            seg = x[:int((o["end"] + 6) * sr)]
+            nz = x[int(o["region"][0] * sr):int(o["region"][1] * sr)] * 10 ** (o.get("over_db", 3) / 20)
+            d = dict(dk, depth_db=dk.get("depth_db", 6) + 3, att=0.08, rel=0.8)
+            if dk.get("depth_low_db") is not None:
+                d["depth_low_db"] = dk["depth_low_db"] + 3
+            yo = np.stack([dehiss_mb(seg[:, ch], sr, nz[:, ch], **d) for ch in range(2)], 1)
+            w = np.clip((np.arange(len(yo)) / sr - o["end"]) / 2.0, 0, 1)[:, None]
+            y[:len(yo)] = yo * (1 - w) + y[:len(yo)] * w
+        return y
+
+    return _cached(k, run), k
+
+
+def render(cfg, verbose=False):
+    """Run the whole chain. Returns (master, sr, report). report times are in the OUTPUT timeline;
+    report['offset'] is the RAW time of output 0 (= trim head)."""
+    c = normalize(cfg)
+    sr = sf.info(c["src"]).samplerate
+    y, _ = stage_clean(c, sr)
+    y = y.copy()
+    raw_dur = len(y) / sr
+    if c["fade_out"] and c["fade_out"][1] is None:  # null end = end of the file
+        c["fade_out"] = [c["fade_out"][0], raw_dur - 0.05]
+    head = 0.0
+    if c["trim"]:
+        head = float(c["trim"][0] or 0)
+        tail = c["trim"][1]
+        y = y[int(head * sr):int(tail * sr) if tail else None]
+    sh = lambda p: None if p is None else [p[0] - head, p[1] - head] + list(p[2:])  # RAW -> output time
+    dur = len(y) / sr
+    music = sh(c["music"]) or [0.0, dur]
+    music = [max(0.0, music[0]), min(dur, music[1])]
+    y = M.fades(y, sr, c["fade_in"], sh(c["fade_out"]), sh(c["duck"]))
+    if c["reverb_wet_db"] is not None:
+        y = M.reverb(y, sr, c["reverb_wet_db"], music, rt60=c["reverb_rt60"])
+    else:
+        y = np.vstack([y, np.zeros((int(.5 * sr), 2))])
+    gr = 0.0
+    if c["compress"]:
+        y, gr = M.compress(y, sr, **c["compress"])
+    if c["air_db"]:
+        y = M.air_shelf(y, sr, gain_db=c["air_db"])
+    if c["widen_db"]:
+        y = M.widen(y, sr, c["widen_db"])
+    ride_gr = 0.0
+    if c["ride"]:
+        y, ride_gr = M.ride(y, sr, **c["ride"])
+    a, b = int(music[0] * sr), int(music[1] * sr)
+    I, _, _ = measure.lufs(y[a:b], sr)
+    y *= 10 ** ((c["target_lufs"] - I) / 20)
+    y, lim, g = M.limit(y, sr, c["ceiling_db"])
+    y = M.trim_tail(y, sr)
+    I2, TP, LRA = measure.lufs(y[a:min(b, len(y))], sr)
+    gm = g[a:b]
+    active = np.where(gm < 10 ** (-0.1 / 20))[0]
+    report = dict(lufs=round(I2, 1), true_peak=round(TP, 1), lra=round(LRA, 1), duration=round(len(y) / sr, 2),
+                  compression_db=round(gr, 1), ride_db=round(ride_gr, 1),
+                  limiter_max_db=round(float(-20 * np.log10(gm.min())) if len(gm) else 0.0, 1),
+                  limiter_active_s=round(len(active) / sr, 2),
+                  limiter_moments=_moments(active, sr, music[0]), offset=head, sr=sr)
+    if verbose:
+        print(json.dumps(report))
+    return y, sr, report
+
+
+def _moments(idx, sr, t0, gap=0.3):
+    """Group limiter-active samples into moments (output-timeline seconds)."""
+    if not len(idx):
+        return []
+    t = idx / sr + t0
+    out, s, prev = [], t[0], t[0]
+    for v in t[1:]:
+        if v - prev > gap:
+            out.append([round(s, 2), round(prev, 2)])
+            s = v
+        prev = v
+    out.append([round(s, 2), round(prev, 2)])
+    return out[:20]
+
+
+def output_paths(cfg):
+    c = normalize(cfg)
+    src = Path(c["src"])
+    stem = c["stem"] or src.stem.replace("-RAW", "").replace("_RAW", "")
+    out_dir = Path(c["out_dir"] or src.parent)
+    return out_dir, stem
+
+
+def master_and_export(cfg):
+    """Full render + deliverables next to the RAW file: 24-bit master, 16-bit CD WAV, tagged 320k MP3."""
+    c = normalize(cfg)
+    y, sr, rep = render(c)
+    out_dir, stem = output_paths(c)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    base = str(out_dir / stem)
+    master_wav = f"{base}_master_24bit_{sr // 1000}k.wav"
+    sf.write(master_wav, y, sr, subtype="PCM_24")
+    rep["files"] = measure.export(master_wav, base, c["title"], c["artist"])
+    return rep
+
+
+def web_version(cfg, target_lufs=-19.0, pre_ceiling=-1.6):
+    """Website copy: from the master, optional downward ride, gain to target, limit to -1.6 before encoding
+    (MP3 encoding adds a few tenths of a dB to the peaks)."""
+    c = normalize(cfg)
+    y, sr, _ = render(dict(c, target_lufs=target_lufs, ceiling_db=pre_ceiling))
+    out_dir, stem = output_paths(c)
+    wav = str(out_dir / f"{stem}_web_tmp.wav")
+    sf.write(wav, y, sr, subtype="PCM_24")
+    mp3 = str(out_dir / f"{stem}_web_320k.mp3")
+    measure.write_mp3(wav, mp3, c["title"], c["artist"])
+    os.remove(wav)
+    return mp3
