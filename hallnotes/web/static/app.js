@@ -125,7 +125,7 @@ async function analyze() {
     const r = await api("/api/analyze", { path });
     S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
-    S.excerpts = []; S.exports = []; S.project = r.project; S.projectFile = r.project_file; S.savedAt = null;
+    S.excerpts = []; S.exports = []; S.notNoise = []; S.project = r.project; S.projectFile = r.project_file; S.savedAt = null;
     showFormats();   // all four, unless the project says otherwise
     const p = r.project;
     S.suggested = r.suggested;
@@ -138,6 +138,7 @@ async function analyze() {
       S.sel = inRec(p.selection) || null;
       S.excerpts = (p.excerpts || []).map((ex) => ({ excerpt: inRec(ex.excerpt), items: ex.items.map(fromStored) }));
       S.exports = p.exports || [];
+      S.notNoise = p.false_positives || [];
       showFormats(p.export_formats);
       if (S.excerpts.length) showExcerpt(S.excerpts.length - 1);
       S.savedAt = p.imported_from ? null : p.modified;
@@ -192,7 +193,7 @@ function saveProject(quiet = false, force = false) {
 function projectData() {
   return { created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], view: S.view,
     selection: S.sel, excerpts: S.excerpts.map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(toStored) })),
-    exports: S.exports, export_formats: chosenFormats() };
+    exports: S.exports, export_formats: chosenFormats(), false_positives: S.notNoise };
 }
 async function saveNow(quiet, force) {
   if (!S.path) return;
@@ -295,7 +296,7 @@ const W = { cv: null, ctx: null, drag: null };
 const C = {};
 function loadColors() {
   const cs = getComputedStyle(document.documentElement);
-  for (const k of ["wave", "music", "applause", "noise", "repair", "accent", "accent-hover", "accent-dim", "text", "muted", "sans", "ok"])
+  for (const k of ["wave", "music", "applause", "noise", "repair", "accent", "accent-hover", "accent-dim", "text", "muted", "sans", "ok", "bad"])
     C[k] = cs.getPropertyValue(`--${k}`).trim();
 }
 function rgba(hex, a) {
@@ -451,7 +452,7 @@ function drawWave() {
   if (c.fade_out) { vline(c.fade_out[0], C.applause); }
   (A.noise_candidates || []).forEach((n) => {
     const x = t2x((n.t0 + n.t1) / 2); if (x < 0 || x > w) return;
-    ctx.fillStyle = n === S.hlCand ? C.text : hasRepair(n) ? C.ok : (n.at_loud_peak ? C["accent-dim"] : C["accent-hover"]);
+    ctx.fillStyle = n === S.hlCand ? C.text : isFalse(n) ? C.bad : hasRepair(n) ? C.ok : (n.at_loud_peak ? C["accent-dim"] : C["accent-hover"]);
     ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x - 5, 12); ctx.lineTo(x + 5, 12); ctx.fill();
   });
   if (S.sel) band(S.sel[0], S.sel[1], rgba(C.text, .1));
@@ -785,6 +786,14 @@ function addRepair(a, b, preset) {
   S.cfg.repairs.sort((x, y) => x.events[0][0] - y.events[0][0]);
   refresh();
 }
+// A repair's preset or aggressive changed: save, update its description, and if its After is playing,
+// switch to the new version at the same place.
+function repairChanged(i) {
+  markDirty();
+  if (isAB(i, "after") && !$("#player").paused) playAB(i, "after"); else renderRepairs();
+}
+// Names shown in the menus. Settings files keep the preset keys (cough_fill, low_thud…).
+const presetName = (k) => ({ cough_fill: "cough" })[k] || k.replace(/_/g, " ");
 function renderRepairs() {
   const el = $("#tab-repairs"); el.innerHTML = "";
   if (!S.a) return;
@@ -794,14 +803,14 @@ function renderRepairs() {
     const ev = r.events[0];
     el.append(h("div", { class: "repair" },
       h("div", { class: "row" },
-        h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); } }),
+        h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); markDirty(); } }),
         tnum(ev, 0, null), "–", tnum(ev, 1, null),
-        h("select", { onchange: (e) => r.preset = e.target.value },
-          ...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === r.preset, title: lab }, k))),
-        h("label", { class: "chk", title: "For a noise the preset leaves audible: reaches 0.2 s further each side and pulls the whole region down to the level around it, at every frequency. Notes present just before or after are kept." },
-          h("input", { type: "checkbox", checked: !!r.aggressive, onchange: (e) => { r.aggressive = e.target.checked || undefined; markDirty(); } }), "aggressive")),
+        h("select", { onchange: (e) => { r.preset = e.target.value; repairChanged(i); } },
+          ...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === r.preset, title: lab }, presetName(k)))),
+        h("label", { class: "chk", title: "For a noise the preset leaves audible: reaches 0.2 s further each side and pulls the whole region down to the level around it, at every frequency. Only what sounds both before and after is kept, so a note that starts or stops under the noise can be lowered too." },
+          h("input", { type: "checkbox", checked: !!r.aggressive, onchange: (e) => { r.aggressive = e.target.checked || undefined; repairChanged(i); } }), "aggressive")),
       h("div", { class: "muted", style: "margin:4px 0" }, (S.presets[r.preset] || "custom parameters") +
-        (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the level around it at every frequency." : "")),
+        (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the quieter side around it at every frequency." : "")),
       h("div", { class: "row" },
         h("button", { class: `small ${isAB(i, "before") ? "on" : ""}`, title: "The recording as it is: 3 s around the noise, at master gain",
           onclick: () => playAB(i, "before") }, "Before"),
@@ -818,19 +827,30 @@ function renderRepairs() {
 // Before / after of a repair: the RAW around the event, and the same seconds with the repairs applied (only
 // the repairs run, on a few seconds). Switching keeps the place, like the variants.
 const isAB = (i, which) => !!(S.ab && S.ab.i === i && S.ab.which === which);
+// Before / After only change what the player plays: no variant is made and nothing is written to disk.
+// A click always plays. Switching keeps your place in the 3 s; changing the repair (preset, aggressive)
+// and clicking After again plays the new version.
 function playAB(i, which) {
   const r = S.cfg.repairs[i], ev = r.events[0], a = Math.max(0, ev[0] - 1.5), b = Math.min(S.a.duration, ev[1] + 1.5);
-  const pl = $("#player"), same = S.ab && S.ab.i === i && S.clip && S.clip.a === a;
-  if (isAB(i, which) && pl.getAttribute("src")) { pl.paused ? play(pl) : pl.pause(); return; }
-  const t = same && !pl.ended ? pl.currentTime : 0, resume = !same || !pl.paused;
   const g = gainToMaster().toFixed(1), path = encodeURIComponent(S.path);
   const reps = (S.cfg.repairs || []).map((x, j) => (j === i ? Object.assign({}, x, { enabled: true }) : x));
-  S.active = -1; renderVariants();
-  S.clip = { a, b }; S.ab = { i, which };
-  pl.src = which === "before" ? `/api/clip?path=${path}&a=${a}&b=${b}&gain_db=${g}`
+  const url = which === "before" ? `/api/clip?path=${path}&a=${a}&b=${b}&gain_db=${g}`
     : `/api/repair-clip?path=${path}&a=${a}&b=${b}&gain_db=${g}&repairs=${encodeURIComponent(JSON.stringify(reps))}`;
-  pl.addEventListener("loadedmetadata", () => { S.codeSeek = Date.now(); pl.currentTime = t < pl.duration - 0.05 ? t : 0; if (resume) play(pl); }, { once: true });
-  status(which === "before" ? "Before: the recording as it is." : "After: with the repair. Switch to Before while it plays to compare.", false, $("#sel-status"));
+  const pl = $("#player");
+  if (S.ab && S.ab.url === url && pl.getAttribute("src")) {   // the same sound: play or pause it
+    if (pl.paused) { if (pl.ended) pl.currentTime = 0; play(pl); } else pl.pause();
+    renderRepairs(); return;
+  }
+  const same = S.ab && S.ab.i === i && S.clip && S.clip.a === a;
+  const t = same && !pl.ended ? pl.currentTime : 0;
+  S.active = -1; renderVariants();
+  S.clip = { a, b }; S.ab = { i, which, url };
+  pl.src = url;
+  if (which === "after") status("Repairing those seconds…", false, $("#sel-status"));
+  pl.addEventListener("loadedmetadata", () => {
+    S.codeSeek = Date.now(); pl.currentTime = t < pl.duration - 0.05 ? t : 0; play(pl);
+    status(which === "before" ? "Before: the recording as it is." : "After: with the repair. Switch to Before while it plays to compare.", false, $("#sel-status"));
+  }, { once: true });
   renderRepairs();
 }
 async function verify(r, out) {
@@ -860,22 +880,34 @@ function auditionCandidate(c) {
 // A noise candidate has a repair if any repair (switched on) overlaps it.
 const hasRepair = (c) => (S.cfg.repairs || []).some((r) => r.enabled !== false &&
   (r.events || []).some(([a, b]) => a <= c.t1 + 0.05 && b >= c.t0 - 0.05));
+// Candidates marked "false positive" are kept by the time of their middle, so they stay marked when the
+// analysis runs again and the list changes a little.
+const candMid = (c) => Math.round((c.t0 + c.t1) / 2 * 100) / 100;
+const isFalse = (c) => (S.notNoise || []).some((t) => Math.abs(t - candMid(c)) < 0.15);
+function setFalse(c, on) {
+  S.notNoise = (S.notNoise || []).filter((t) => Math.abs(t - candMid(c)) >= 0.15);
+  if (on) S.notNoise.push(candMid(c));
+  renderNoises(); drawWave(); markDirty();
+}
 function renderNoises() {
   const el = $("#tab-noises"); el.innerHTML = "";
   if (!S.a) return;
   const nc = S.a.noise_candidates || [];
   el.append(h("p", { class: "muted" }, `The ${nc.length} events most likely to be noises, most likely first, from the whole recording except the applause. ` +
     "Each plays 3 s at master gain with the event in the middle. Dim markers coincide with loud peaks (often bow accents). " +
-    "Detectors also catch pizzicato, bright attacks and extended techniques, so listen first."));
+    "Detectors also catch pizzicato, bright attacks and extended techniques, so listen first. " +
+    "Tick false positive for an event that is part of the music: its marker turns red."));
   const byRank = nc.slice().sort((a, b) => (a.rank ?? a.n) - (b.rank ?? b.n));
-  el.append(h("table", {}, h("tr", {}, ...["#", "time", "kind", "rise", "guess", ""].map((x) => h("th", {}, x))),
-    ...byRank.map((c) => h("tr", { class: `${c === S.hlCand ? "hl" : ""} ${hasRepair(c) ? "fixed" : ""}` },
+  el.append(h("table", {}, h("tr", {}, ...["#", "time", "kind", "rise", "guess", "false positive", ""].map((x) => h("th", {}, x))),
+    ...byRank.map((c) => h("tr", { class: `${c === S.hlCand ? "hl" : ""} ${isFalse(c) ? "false" : hasRepair(c) ? "fixed" : ""}` },
       h("td", { title: "1 = most likely a noise" }, c.rank ?? c.n), h("td", { class: "num" }, fmt(c.t0)), h("td", {}, c.kind), h("td", { class: "num" }, `+${c.rise_db}`), h("td", {}, c.guess),
+      h("td", { class: "fp" }, h("input", { type: "checkbox", checked: isFalse(c), title: "Not a noise: part of the music",
+        onchange: (e) => setFalse(c, e.target.checked) })),
       h("td", {}, h("div", { class: "row" },
         h("button", { class: "small", onclick: () => auditionCandidate(c) }, "Play"),
         hasRepair(c) ? h("span", { class: "fixed-tag" }, "repair added") : null,
         h("select", { class: "small", onchange: (e) => { if (e.target.value) { addRepair(c.t0 - 0.05, c.t1 + 0.05, e.target.value); showTab("repairs"); } } },
-          h("option", { value: "" }, "repair as…"), ...Object.keys(S.presets).map((k) => h("option", { value: k }, k)))))))));
+          h("option", { value: "" }, "repair as…"), ...Object.keys(S.presets).map((k) => h("option", { value: k, title: S.presets[k] }, presetName(k))))))))));
 }
 
 // ---------- analysis ----------

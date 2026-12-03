@@ -110,9 +110,11 @@ or use an older Python for the virtual environment.
 - **Noise candidates you can hear.** A transient detector finds coughs, clicks, breaths, rustles and thumps
   anywhere outside the applause, and lists the 15 most likely, most likely first. Note entrances, where the
   level rises and stays up, are pushed down the list. Click a marker to hear 3 seconds at master level, then
-  repair it with a preset that has worked on real recordings: cough fill, knock, broadband burst, click, low
+  repair it with a preset that has worked on real recordings: cough, knock, broadband burst, click, low
   thud (below 350 Hz only), pitched noise, or clamp to room. Tick **aggressive** for a noise the preset leaves
-  audible: the repair reaches 0.2 s further each side and pulls the whole region down to the level around it.
+  audible: the repair reaches 0.2 s further each side and pulls the whole region down to the quieter side
+  around it (a note that starts or stops under the noise can be lowered too). The cough preset follows a
+  cough's tail past the end you marked, and fills with room sound from the quieter side.
 - **Repairs you can hear and measure.** **Before** and **After** play 3 seconds around the noise at master
   level, with and without the repair, and keep your place when you switch. Only the repair runs, on those
   seconds, so it plays at once. **Verify** shows band envelopes before and after: bands the noise hit should

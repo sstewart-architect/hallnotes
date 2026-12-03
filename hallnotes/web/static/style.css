@@ -129,8 +129,11 @@ textarea { width: 100%; background: var(--well); color: var(--muted); font: 12px
 .legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 12px; vertical-align: -1px; }
 .lg.music { background: var(--music); } .lg.app { background: var(--applause); } .lg.noise { background: var(--noise); }
 .lg.rep { background: var(--repair); } .lg.cand { background: var(--accent-hover); } .lg.fixed { background: var(--ok); }
-.lg.cand, .lg.fixed { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* triangles, like the markers */
-#tab-noises tr.fixed td:first-child { box-shadow: inset 2px 0 0 var(--ok); } .fixed-tag { color: var(--ok); font-size: 12px; } .lg.trim { background: #4a443d; }
+.lg.false { background: var(--bad); }
+.lg.cand, .lg.fixed, .lg.false { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* triangles, like the markers */
+#tab-noises tr.fixed td:first-child { box-shadow: inset 2px 0 0 var(--ok); } .fixed-tag { color: var(--ok); font-size: 12px; }
+#tab-noises tr.false td:first-child { box-shadow: inset 2px 0 0 var(--bad); } #tab-noises tr.false td:not(:last-child):not(.fp) { color: var(--muted); }
+#tab-noises td.fp { text-align: center; } .lg.trim { background: #4a443d; }
 .lg.line { width: 0; height: 12px; border-radius: 0; border-left: 2px dashed var(--noise); vertical-align: -2px; }
 .lg.line.duck { border-left: 2px dotted var(--applause); } .lg.line.fade { border-left: 2px solid var(--applause); }
 #wave {

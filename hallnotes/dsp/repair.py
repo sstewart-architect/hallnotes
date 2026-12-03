@@ -14,7 +14,8 @@ from scipy.ndimage import uniform_filter, uniform_filter1d, median_filter, maxim
 # Presets learned on real concert recordings (see docs/TECHNIQUES.md).
 PRESETS = {
     "cough_fill": dict(label="Cough in a quiet passage (fill with room texture)",
-                       params=dict(mode="fill", texture="post", thr_db=-60, ramp=0.05, refmode="max", lowcut=20)),
+                       params=dict(mode="fill", texture="auto", tail=0.5, thr_db=-60, ramp=0.05, refmode="max",
+                                   lowcut=20)),
     "knock": dict(label="Knock / dropped object (keeps notes entering under it)",
                   params=dict(mode="fill", refmode="max", lowcut=20, ramp=0.04)),
     "burst": dict(label="Broadband burst over a held note (breath, sniff, rustle)",
@@ -35,14 +36,16 @@ PRESETS = {
 # "Aggressive", for noises a preset leaves audible: reach 0.2 s further each side (coughs and bursts have
 # lead-ins and tails) and clamp the whole region to the surrounding level at every frequency, which is what
 # finally removed a sneeze with a voiced part (room_clamp): finer frequency detail (n=4096), a less blurred
-# decision (smooth 3x5) and slower seams. refmode "max" still keeps a note that is there just before or just
-# after. A preset's band limit (low_thud: below 350 Hz) is kept.
+# decision (smooth 3x5) and slower seams. The reference is the quieter of the two sides at each frequency
+# (refmode "min"): with "max", a bright sound just after a cough (a mark tree) set the reference and the cough
+# stayed. A note that starts or stops under the noise can be pulled down with it. A preset's band limit
+# (low_thud: below 350 Hz) is kept.
 AGGRESSIVE = dict(extend_s=0.2, params=dict(mode="clamp", thr_db=-60, lowcut=20, smooth=[3, 5], n=4096, ramp=0.05,
-                                            refmode="max"))
+                                            refmode="min"))
 
 
 def decough(x, sr, events=(), n=2048, hop=256, thr_db=0.0, ramp=0.02, gap=0.015, refmode="min", lowcut=120,
-            smooth=(9, 9), texture="pre", mode="fill", windows=None):
+            smooth=(9, 9), texture="pre", mode="fill", windows=None, tail=0.0):
     """Repair short noises in the STFT, one event at a time.
 
     events  : [(start_s, end_s), ...]. Include lead-ins and tails (coughs are longer than they look).
@@ -56,15 +59,24 @@ def decough(x, sr, events=(), n=2048, hop=256, thr_db=0.0, ramp=0.02, gap=0.015,
     ramp    : crossfade seconds at the event edges; 0.03-0.05 avoids seams.
     windows : explicit ((pre_start, pre_end), (post_start, post_end)) reference windows. They must not
               touch a note entrance.
+    texture 'auto' copies from the quieter side above 1 kHz: the side just after a cough often still holds
+              its tail, or the next sound.
+    tail    : up to this many seconds, extend the event while the level above 1 kHz is still 3 dB over the
+              level before it (a cough's tail outlasts what you mark). 0 = use the event as given.
     """
     y = x.copy()
     smooth = tuple(smooth)
     for (a, b) in events:
+        if tail:
+            b = _tail_end(y, sr, a, b, tail)
         dur = b - a + 2 * ramp
         pre = (a - gap - dur - 0.05, a - gap)
-        post = (b + gap, b + gap + (dur + 0.05 if texture == "post" else 0.3))
+        post = (b + gap, b + gap + (dur + 0.05 if texture in ("post", "auto") else 0.3))
         if windows is not None:
             pre, post = windows
+        tex = texture
+        if tex == "auto":
+            tex = "post" if _hi_level(y, sr, *post) < _hi_level(y, sr, *pre) else "pre"
         s0 = max(0, int((pre[0] - 0.3) * sr))
         s1 = int((post[1] + 0.3) * sr)
         seg = y[s0:s1].copy()
@@ -90,9 +102,9 @@ def decough(x, sr, events=(), n=2048, hop=256, thr_db=0.0, ramp=0.02, gap=0.015,
                 Z2[:, ke] = Z[:, ke] * (1 - wd + wd * g)
             else:
                 kpost = np.where(kq)[0]
-                pool = kp if texture == "pre" else kpost
+                pool = kp if tex == "pre" else kpost
                 if len(pool) >= len(ke):
-                    src = pool[-len(ke):] if texture == "pre" else pool[:len(ke)]
+                    src = pool[-len(ke):] if tex == "pre" else pool[:len(ke)]
                 else:
                     src = np.resize(pool, len(ke))
                 Z2[:, ke] = Z[:, ke] * (1 - wd) + Z[:, src] * scale[:, None] * wd
@@ -102,6 +114,30 @@ def decough(x, sr, events=(), n=2048, hop=256, thr_db=0.0, ramp=0.02, gap=0.015,
             ww = np.clip(np.minimum((tt - (a - 2 * ramp)) / ramp, ((b + 2 * ramp) - tt) / ramp), 0, 1)
             y[s0:s0 + len(z), c] = seg[:len(z), c] * (1 - ww) + z * ww
     return y
+
+
+def _hi_env(x, sr, a, b, n=512, hop=240):
+    """Level above 1 kHz (dB, mono) in short frames over [a, b] seconds."""
+    s0, s1 = max(0, int(a * sr)), min(len(x), int(b * sr))
+    f, t, Z = stft(x[s0:s1].mean(axis=1), sr, nperseg=n, noverlap=n - hop)
+    return t + s0 / sr, 10 * np.log10((np.abs(Z[f >= 1000]) ** 2).sum(axis=0) + 1e-20)
+
+
+def _hi_level(x, sr, a, b):
+    return float(np.median(_hi_env(x, sr, a, b)[1]))
+
+
+def _tail_end(x, sr, a, b, max_s, over_db=3.0):
+    """Move the end of an event past its tail: while the level above 1 kHz stays over_db above the level in
+    the 0.6 s before it, at most max_s further."""
+    t, e = _hi_env(x, sr, a - 0.6, b + max_s)
+    ref = np.median(e[t < a - 0.02])
+    e = uniform_filter1d(e, 3)
+    k = np.where(t >= b)[0]
+    for i in k:
+        if e[i] <= ref + over_db:
+            return float(max(b, t[i]))
+    return float(min(b + max_s, len(x) / sr))
 
 
 def harmonic_clamp(x, sr, region, note_on, pre, post, tone=None, n=4096, hop=256, peak_db=6, dil=3, fmin=60,

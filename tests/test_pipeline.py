@@ -332,6 +332,28 @@ def test_aggressive_repair_goes_further(raw):
     assert np.allclose(strong[far], x[far])   # nothing changes away from the event
 
 
+def test_cough_preset_follows_the_tail():
+    """A cough whose tail runs past the marked end, with a bright sound just after it: the cough preset
+    repairs through the tail and fills from the quieter side, so the tail doesn't stay or get copied in."""
+    import numpy as np
+    from hallnotes.dsp.repair import apply_repair, _tail_end
+    sr = 48000
+    rng = np.random.default_rng(3)
+    t = np.arange(int(4 * sr)) / sr
+    x = 0.002 * rng.standard_normal(len(t))                                # room
+    k = (t >= 2.0) & (t < 2.5)
+    x[k] += 0.2 * rng.standard_normal(k.sum()) * np.exp(-(t[k] - 2.0) / 0.08)   # cough, decaying tail
+    k = t >= 2.75
+    x[k] += 0.01 * np.sin(2 * np.pi * 3000 * t[k])                         # bright sound after it
+    x = np.stack([x, x], 1)
+    assert 2.25 < _tail_end(x, sr, 1.98, 2.15, 0.5) < 2.5                   # the tail reaches past 2.15
+    y = apply_repair(x, sr, {"preset": "cough_fill", "events": [[1.98, 2.15]]})
+    lvl = lambda z, a, b: 20 * np.log10(np.sqrt(np.mean(z[int(a * sr):int(b * sr), 0] ** 2)))
+    room = lvl(x, 1.0, 1.9)
+    assert lvl(y, 2.0, 2.4) < room + 3          # cough and tail gone, filled at room level
+    assert np.allclose(y[: int(1.5 * sr)], x[: int(1.5 * sr)])
+
+
 def test_quiet_tonal_opening_is_music(tmp_path):
     """A soft opening that is barely above the room, then a loud tutti 20 s later: the music starts with
     the soft notes, not at the first loud passage."""
