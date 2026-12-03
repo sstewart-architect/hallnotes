@@ -130,6 +130,7 @@ async function analyze() {
     const p = r.project;
     S.suggested = r.suggested;
     S.cfg = Object.assign({ title: defaultTitle(path), artist: "" }, clone(p ? p.settings : r.suggested));
+    migrateCfg(S.cfg);
     if (p) {
       (p.applied || []).forEach((id) => S.applied.add(id));
       const D = S.a.duration, inRec = (r) => r && [Math.max(0, r[0]), Math.min(D, r[1])];   // older projects could start before 0
@@ -429,7 +430,8 @@ function drawWave() {
   const band = (a, b, col, y0 = 0, y1 = H) => { const x0 = t2x(a), x1 = t2x(b); if (x1 < 0 || x0 > w) return; ctx.fillStyle = col; ctx.fillRect(x0, y0, Math.max(1, x1 - x0), y1 - y0); };
   const c = S.cfg, A = S.a;
   (A.applause || []).forEach(([a, b]) => band(a, b, rgba(C.applause, .16)));
-  if (c.trim) { band(0, c.trim[0] || 0, "rgba(0,0,0,.5)"); if (c.trim[1]) band(c.trim[1], A.duration, "rgba(0,0,0,.5)"); }
+  const tr = effTrim(c);
+  if (tr) { band(0, tr[0] || 0, "rgba(0,0,0,.5)"); if (tr[1]) band(tr[1], A.duration, "rgba(0,0,0,.5)"); }
   if (c.noise_region) band(c.noise_region[0], c.noise_region[1], rgba(C.noise, .32));
   (c.repairs || []).forEach((r) => (r.events || []).forEach(([a, b]) => band(a, b, r.enabled === false ? rgba(C.repair, .15) : rgba(C.repair, .45))));
   // waveform
@@ -448,7 +450,7 @@ function drawWave() {
   const vline = (t, col, dash = []) => { const x = t2x(t); if (x < 0 || x > w) return; ctx.strokeStyle = col; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); ctx.stroke(); ctx.setLineDash([]); };
   if (c.music) { vline(c.music[0], C.music); vline(c.music[1], C.music); }
   if (c.opening) vline(c.opening.end, C.noise, [4, 4]);
-  if (c.duck) vline(c.duck[0], C.applause, [2, 3]);
+  if (c.duck) vline(c.duck[1], C.applause, [2, 3]);   // where it's fully down
   if (c.fade_out) { vline(c.fade_out[0], C.applause); }
   (A.noise_candidates || []).forEach((n) => {
     const x = t2x((n.t0 + n.t1) / 2); if (x < 0 || x > w) return;
@@ -508,6 +510,26 @@ function playheadTime() {
   if (!S.clip || S.active >= 0 || !(pl.getAttribute("src") || "").startsWith("/api/clip") || !(pl.currentTime > 0)) return null;
   return Math.min(S.clip.b, S.clip.a + pl.currentTime);
 }
+// The head cut, as the pipeline works it out: pre_roll seconds before the music start (or an older project's trim).
+function effTrim(c) {
+  if (c.pre_roll == null) return c.trim || null;
+  const head = (c.music || [0])[0] - c.pre_roll;
+  return head > 0 ? [r2(head), null] : null;
+}
+// Projects from before "Start before the music": turn a head cut into pre_roll so the master is unchanged.
+// A cut at the end is kept (and shown) unless dropTail.
+function migrateCfg(c, dropTail = false) {
+  if (c.pre_roll != null) return;
+  if (c.trim && c.trim[1] && !dropTail) return;
+  const D = S.a.duration, head = c.trim && c.trim[0] ? c.trim[0] : 0;
+  if (!c.music) c.music = [0, r2(D)];
+  if (head > c.music[0]) c.music = [r2(head), c.music[1]];
+  c.pre_roll = r2(c.music[0] - head);   // keeps the same start: no cut stays no cut
+  c.trim = null;
+}
+// The duck drops at its time, over 50 ms: immediate to the ear, but no click from a sudden gain change.
+const DUCK_RAMP = 0.05;
+function setDuck(t, db) { S.cfg.duck = [r2(Math.max(0, t - DUCK_RAMP)), r2(t), db ?? -6]; }   // fully down at t
 // Set the music start / end or the applause duck at the playhead (or the selection), to the hundredth.
 function markAt(kind) {
   if (!S.a) return;
@@ -523,11 +545,11 @@ function markAt(kind) {
     if (v <= mus[0]) return say(`The music end (${fmt(v)}) must be after the music start (${fmt(mus[0])}).`);
     c.music = [mus[0], v]; say(`Music end set to ${fmt(v)} (from ${from}).`);
   } else {
-    const ramp = c.duck ? r2(c.duck[1] - c.duck[0]) : 0.7, db = c.duck ? c.duck[2] : -6;
-    c.duck = [v, r2(v + ramp), db];
+    const db = c.duck ? c.duck[2] : -6;
+    setDuck(v, db);
     let extra = "";
     if (!c.fade_out) { c.fade_out = [r2(Math.min(D, v + 0.25)), r2(Math.min(D, v + 5.25))]; extra = ` Added a fade-out of the applause, ${fmt(c.fade_out[0])} – ${fmt(c.fade_out[1])}.`; }
-    say(`Applause duck starts at ${fmt(v)} (${db} dB over ${ramp} s, from ${from}).${extra}`);
+    say(`Applause duck at ${fmt(v)}: ${db} dB from there on (from ${from}).${extra}`);
   }
   refresh();
 }
@@ -539,6 +561,7 @@ const NAMES = { trim: "Cut the head", fade_in: "Fade in", noise_region: "Noise s
 const TIMES = { trim: [0, 1], music: [0, 1], duck: [0, 1], fade_out: [0, 1], noise_region: [0, 1] };
 function valStr(v, setting) {
   if (v === null) return "off";
+  if (setting === "duck" && Array.isArray(v)) return `${fmt(v[1])}, ${v[2]} dB`;
   if (Array.isArray(v) && TIMES[setting]) return v.slice(0, 2).map((x) => (x == null ? "end" : fmt(x))).join(" – ") + (v.length > 2 ? `, ${v[2]} dB` : "");
   if (setting === "opening" && v && typeof v === "object")
     return `over ${v.over_db} dB, ends at ${fmt(v.end)}`;
@@ -625,16 +648,22 @@ function toggle(label, on, onChange) {
 }
 // What each setting does and how, shown by its "i" button.
 const HELP = {
-  "Cut head / tail": "Cuts the recording before the first time (the head: tuning, talk, entrance applause) and after the second (the tail). " +
-    "What's cut isn't in the master or the previews; it's shaded dark on the waveform. Empty keeps everything.",
+  "Title": "The title written into the MP3 and website MP3 tags, which music players show. The WAV files have no tags, and " +
+    "file names come from the recording's name. It starts as the recording's name without -RAW.",
+  "Artist": "The artist written into the MP3 and website MP3 tags, which music players show. Empty leaves it out.",
+  "Start before the music": "How much room sound to keep before the music start. Everything earlier (tuning, talk, entrance " +
+    "applause) is cut from the master and the previews, and is shaded dark on the waveform. The fade-in runs over this " +
+    "stretch. The end of the master is set by the fade-out: the silence after it is cut automatically.",
   "Fade in (s)": "Fades in from silence over this many seconds at the start of the master (after any cut), on a smooth curve, " +
     "so the master doesn't start abruptly on room sound. It's a length of time, not a point in the recording.",
   "Music span": "Where the music starts and ends (the green lines). Loudness is measured only over this span, so applause, talk and " +
-    "room sound before and after don't count, and the reverb level is set from it. It doesn't cut anything. " +
-    "Set it with Music start and Music end under the waveform.",
-  "Applause duck": "Turns the applause down after the last note. At the first time (the dotted line) the level starts to fall, reaching " +
-    "the dB given (e.g. -6) at the second time, and it stays down for the rest of the recording. This keeps applause from " +
-    "sounding louder than the music and stops the limiter reacting to it. Usually paired with a fade-out. None removes it.",
+    "room sound before and after don't count, and the reverb level is set from it. The master starts 'Start before the music' " +
+    "seconds before it. Set it with Music start and Music end under the waveform.",
+  "Applause duck": "Turns the applause down after the last note. From the time given (the dotted line) the level is lower by the " +
+    "dB given (e.g. -6) for the rest of the recording. It drops over 50 ms, which sounds immediate but doesn't click. This " +
+    "keeps applause from sounding louder than the music and stops the limiter reacting to it. Usually paired with a " +
+    "fade-out. None removes it.",
+
   "Fade out": "Fades to silence between the two times (the solid orange line marks the start) on a smooth curve. Leave the end " +
     "empty to fade until the end of the file. After it, the reverb rings out and the silence at the end is cut.",
   "Reduction": "Lowers steady room noise (hiss, air conditioning) in the gaps without touching the music. Each 1/3-octave band is " +
@@ -679,15 +708,20 @@ function renderSettings() {
   const dn = c.denoise == null ? "off" : typeof c.denoise === "string" ? c.denoise : "custom";
   const rv = c.reverb_wet_db == null ? "off" : c.reverb_wet_db === -12 ? "more" : c.reverb_wet_db === -17 ? "slight" : "custom";
   el.append(...[
-    h("h3", {}, "Labels"),
+    h("h3", {}, "MP3 tags"),
     field("Title", h("input", { type: "text", value: c.title || "", onchange: (e) => c.title = e.target.value })),
     field("Artist", h("input", { type: "text", value: c.artist || "", onchange: (e) => c.artist = e.target.value })),
     h("h3", {}, "Start and end (RAW time, minutes:seconds)"),
-    field("Cut head / tail", tnum(c, "trim", 0, { ph: "none" }), tnum(c, "trim", 1, { ph: "end" })),
+    field("Start before the music", num(c, "pre_roll", null, 0.1, { ph: "1" }), h("span", { class: "muted" }, "s"),
+      effTrim(c) ? h("span", { class: "muted" }, `the master starts at ${fmt(effTrim(c)[0])}`) : h("span", { class: "muted" }, "nothing is cut")),
+    c.pre_roll == null && c.trim && c.trim[1] ? field("", h("span", { class: "muted" }, `Also cut after ${fmt(c.trim[1])} (set by an earlier version).`),
+      h("button", { class: "small", onclick: () => { migrateCfg(c, true); refresh(); } }, "remove")) : null,
     field("Fade in (s)", num(c, "fade_in", null, 0.1)),
     field("Music span", tnum(c, "music", 0), tnum(c, "music", 1)),
-    field("Applause duck", tnum(c, "duck", 0, { init: [null, null, -6] }), tnum(c, "duck", 1, { init: [null, null, -6] }),
-      num(c, "duck", 2, 1, { init: [null, null, -6], cls: "narrow" }), h("span", { class: "muted" }, "dB"),
+    field("Applause duck", tnum(c, "duck", 1, { ph: "none", init: [null, null, -6],
+        after: () => { if (c.duck[1] == null) c.duck = null; else setDuck(c.duck[1], c.duck[2]); } }),
+      num(c, "duck", 2, 1, { init: [null, null, -6], cls: "narrow", after: () => { if (c.duck && c.duck[1] == null) c.duck = null; } }),
+      h("span", { class: "muted" }, "dB"),
       c.duck ? h("button", { class: "small", onclick: () => { c.duck = null; refresh(); } }, "none") : null),
     field("Fade out", tnum(c, "fade_out", 0), tnum(c, "fade_out", 1, { ph: "end" }),
       c.fade_out ? h("button", { class: "small", onclick: () => { c.fade_out = null; refresh(); } }, "none") : null),
@@ -812,10 +846,10 @@ function summary(c) {
 }
 async function renderPreview() {
   // only the part in the master: a trimmed head or tail isn't rendered, and the original must match the variant
-  const tr = S.cfg.trim || [], t0 = tr[0] || 0, t1 = tr[1] || S.a.duration;
+  const tr = effTrim(S.cfg) || [], t0 = tr[0] || 0, t1 = tr[1] || S.a.duration;
   const ex = [Math.max(S.sel[0], t0), Math.min(S.sel[1], t1)].map(r2);
   if (ex[1] - ex[0] < 0.2) {
-    status(`The selection is outside the master, which runs from ${fmt(t0)} to ${fmt(t1)} (Trim in Settings). Select a passage inside it.`, false, $("#sel-status"));
+    status(`The selection is outside the master, which runs from ${fmt(t0)} to ${fmt(t1)} (it starts just before the music span). Select a passage inside it.`, false, $("#sel-status"));
     return;
   }
   if (ex[0] !== r2(S.sel[0]) || ex[1] !== r2(S.sel[1])) { S.sel = ex.slice(); updateSel(); drawWave(); }

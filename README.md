@@ -120,7 +120,7 @@ or use an older Python for the virtual environment.
 ## The processing chain
 
 ```
-RAW ──1 repairs──▶ ──2 room reduction (+ quiet-opening pass)──▶ ──3 trim · fades/applause duck · hall reverb ·
+RAW ──1 repairs──▶ ──2 room reduction (+ quiet-opening pass)──▶ ──3 head cut · fades/applause duck · hall reverb ·
      (cached)          (cached)                                     air shelf · width · loudness · true-peak limiter
 ```
 
@@ -155,10 +155,14 @@ Recommendations use targets and thresholds from a preferences file. Copy
 `--prefs my-prefs.json`. The defaults are -19 LUFS, -1.3 dBTP, reverb -12 dB wet, +1.5 dB air, no
 compression, and widening only for near-mono sources (L/R correlation above 0.9).
 
-A new project covers the whole file: no head cut, applause duck or fade-out, and loudness measured from start
-to end. The music start and end that Hallnotes detects are offered as recommendations (**Cut the head**,
-**Music span**, **Applause duck**, **Fade out**) for you to apply once you've checked the markers on the
-waveform. Set `"auto_timing": true` to apply them to new projects automatically.
+A new project covers the whole file: no applause duck or fade-out, and loudness measured from start to end.
+The music start and end that Hallnotes detects are offered as recommendations (**Music span**, **Applause
+duck**, **Fade out**) for you to apply once you've checked the markers on the waveform. Set
+`"auto_timing": true` to apply them to new projects automatically.
+
+The music span also decides where the master starts: **Start before the music** (1 s by default) is kept before
+the music start, and everything earlier is cut. The fade-out decides where it ends; the silence after it is cut
+automatically.
 
 ## Troubleshooting
 

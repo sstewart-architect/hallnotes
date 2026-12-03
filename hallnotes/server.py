@@ -207,9 +207,9 @@ def api_preview(req: PreviewReq):
     with _RENDER_SLOTS:
         res = pipeline.render_excerpt(cfg, a, b)
     if res is None:
-        head = float((cfg.get("trim") or [0])[0] or 0)
-        raise HTTPException(400, f"Less than 0.2 s of the selection is in the master: it starts at {head:.2f} s "
-                                 "(Trim start), so select from there on.")
+        head = float((pipeline.normalize(cfg)["trim"] or [0])[0] or 0)
+        raise HTTPException(400, f"Less than 0.2 s of the selection is in the master, which starts at {head:.2f} s "
+                                 "(just before the music span): select from there on.")
     exc, sr, rep = res
     a, b = rep["span"]   # only the part in the master: the original must cover exactly what the variant does
     src = Path(cfg["src"])

@@ -35,7 +35,8 @@ DEFAULTS = {
     "title": "",
     "artist": "",
     "out_dir": None,          # default: hallnotes/<recording>/exports/ next to the RAW (see project.py)
-    "trim": None,             # [head_s, tail_s or null]
+    "trim": None,             # [head_s, tail_s or null]; set from music + pre_roll when pre_roll is given
+    "pre_roll": None,         # seconds kept before the music start; the head before that is cut. null = use trim
     "repairs": [],            # see dsp/repair.apply_repair
     "noise_region": None,     # [a, b] room-only stretch; null = estimate from quietest moments
     "denoise": "stronger",    # null/"off" | "light" | "stronger" | {custom dehiss_mb kwargs}
@@ -63,6 +64,9 @@ _LOCK = threading.Lock()
 def normalize(cfg):
     c = copy.deepcopy(DEFAULTS)
     c.update(copy.deepcopy(cfg or {}))
+    if c["pre_roll"] is not None:   # the master starts pre_roll s before the music; the fade-out decides the end
+        head = (c["music"] or [0.0])[0] - float(c["pre_roll"])
+        c["trim"] = [round(head, 6), None] if head > 0 else None
     return c
 
 

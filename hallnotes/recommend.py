@@ -26,6 +26,7 @@ DEFAULT_PREFS = {
     "duck_db_ensemble": -6,
     "duck_db_loud_applause": -18,  # applause much louder than the music (solo instrument)
     "applause_fade_s": 5.0,
+    "duck_ramp_s": 0.05,           # the duck drops this fast: immediate to the ear, without a click
     # Apply the detected music start/end (head cut, applause duck, fade-out, loudness span) to new projects.
     # Off: a new project covers the whole file; the detected times are offered to apply after checking them.
     "auto_timing": False,
@@ -82,26 +83,24 @@ def recommend(a, prefs=None):
                      "Isolated 1-2 sample overs are inaudible and left alone.",
                      dict(times=a["clipping_times"][:10]), "warn" if where == "in the music" else "info"))
 
-    # --- start / trim ---
-    head = None
+    # --- start ---
+    head = None   # where the master would start if the detected music span is applied
     if a["entrance_applause"] or onset > 3.0:
         head = round(max(0.0, onset - P["head_room_s"]), 2)
-        why = "entrance applause" if a["entrance_applause"] else f"{onset:.1f} s of room/talk"   # a duration
-        R.append(rec("trim_head", "trim", [head, None],
-                     f"The music starts at {ts(onset)} after {why}. Cut at {ts(head)} ({P['head_room_s']:.0f} s "
-                     "before the first note) so the fade-in covers room sound only." + check,
-                     dict(music_start=onset, entrance_applause=a["entrance_applause"]), timing))
-        R.append(rec("fade_in", "fade_in", P["head_room_s"], "Fade in over the room sound before the first note."))
+        R.append(rec("fade_in", "fade_in", P["head_room_s"],
+                     f"Fade in over the {P['head_room_s']:.0f} s of room sound kept before the first note."))
     else:
         fi = round(min(P["head_room_s"], max(0.2, onset * 0.8)), 2)
         R.append(rec("fade_in", "fade_in", fi,
-                     f"The music starts at {ts(onset)}, right away: keep the head (trimming could cut the "
-                     f"entrance) and fade in over {fi} s.", dict(music_start=onset)))
+                     f"The music starts at {ts(onset)}, right away: fade in over {fi} s.", dict(music_start=onset)))
 
+    why = (" after entrance applause" if a["entrance_applause"] else
+           f" after {onset:.1f} s of room or talk" if onset > 3.0 else "")
     R.append(rec("music", "music", [round(onset, 2), round(end, 2)],
-                 f"Music detected from {ts(onset)} to {ts(end)}: measure the loudness on that span, so the "
-                 "applause and room before and after don't count." + check,
-                 dict(music_start=onset, music_end=end), timing))
+                 f"Music detected from {ts(onset)}{why} to {ts(end)}. Loudness is measured on that span, so the "
+                 f"applause and room before and after don't count, and the master starts {P['head_room_s']:.0f} s "
+                 "before the music: " + (f"everything before {ts(head)} is cut." if head else "nothing is cut.") + check,
+                 dict(music_start=onset, music_end=end, entrance_applause=a["entrance_applause"]), timing))
 
     # --- noise region (room-only stretch before the music) ---
     nr = None
@@ -164,12 +163,12 @@ def recommend(a, prefs=None):
         loud = (a.get("end_applause_clipped") or
                 (a.get("music_level_p99") is not None and a.get("end_applause_peak_db", -99) > a["music_level_p99"] + 3))
         dd = P["duck_db_loud_applause"] if loud else P["duck_db_ensemble"]
-        ramp = 0.2 if loud else 0.7
-        duck = [round(s - 0.05, 2), round(s - 0.05 + ramp, 2), dd]
+        ramp = P["duck_ramp_s"]
+        duck = [round(max(0.0, s - ramp), 2), round(s, 2), dd]   # already down when the applause starts
         fade_out = [round(s + 0.25, 2), round(min(dur, s + 0.25 + P["applause_fade_s"]), 2)]
         R.append(rec("duck", "duck", duck,
                      f"Applause from {ts(s)}. " + ("It is louder than the music (or clipped), so turn it down "
-                     f"{-dd} dB with a fast ramp or the limiter will grab it." if loud else
+                     f"{-dd} dB as it starts or the limiter will grab it." if loud else
                      f"Turn it down {-dd} dB as it starts.") + check,
                      dict(applause=[s, e], applause_peak=a.get("end_applause_peak_db"),
                           music_p99=a.get("music_level_p99")), timing))
@@ -189,9 +188,9 @@ def recommend(a, prefs=None):
                      "Listen before repairing: extended techniques and pizzicato trip detectors.", level="info"))
 
     if not auto:   # a new project covers the whole file until you apply the detected times
-        head = duck = fade_out = None
+        duck = fade_out = None
     cfg = {
-        "trim": [head, None] if head is not None else None,
+        "trim": None, "pre_roll": P["head_room_s"],   # the head cut follows the music start
         "fade_in": next(r["value"] for r in R if r["id"] == "fade_in"),
         "noise_region": nr,
         "denoise": next(r["value"] for r in R if r["id"] == "denoise"),

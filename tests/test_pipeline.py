@@ -46,8 +46,9 @@ def test_noise_candidates(analysis):
 def test_recommendations(analysis):
     recs, cfg = recommend(analysis, {"auto_timing": True})
     ids = {r["id"] for r in recs}
-    assert {"trim_head", "noise_region", "denoise", "duck", "fade_out", "loudness"} <= ids
-    assert cfg["trim"][0] == pytest.approx(analysis["music_start"] - 1.0, abs=0.02)
+    assert {"music", "noise_region", "denoise", "duck", "fade_out", "loudness"} <= ids and "trim_head" not in ids
+    # the head cut follows the music start: 1 s of room is kept before it
+    assert pipeline.normalize(cfg)["trim"][0] == pytest.approx(analysis["music_start"] - 1.0, abs=0.02)
     assert cfg["duck"][2] == -18  # applause louder than the music
     assert cfg["widen_db"] == 0   # synthetic source is wide
     json.dumps(recs)  # serializable
@@ -57,10 +58,10 @@ def test_new_project_covers_whole_file_by_default(analysis):
     """Detected music start/end can be wrong, so by default a new project keeps the whole file: no head cut,
     duck or fade-out, loudness over everything. The detected times are offered, not applied."""
     recs, cfg = recommend(analysis)
-    assert cfg["trim"] is None and cfg["duck"] is None and cfg["fade_out"] is None
-    assert cfg["music"] == [0.0, round(analysis["duration"], 2)]
+    assert cfg["duck"] is None and cfg["fade_out"] is None and pipeline.normalize(cfg)["trim"] is None
+    assert cfg["music"] == [0.0, round(analysis["duration"], 2)] and cfg["pre_roll"] == 1.0
     by = {r["id"]: r for r in recs}
-    for rid in ("trim_head", "music", "duck", "fade_out"):
+    for rid in ("music", "duck", "fade_out"):
         assert by[rid]["level"] == "option" and by[rid]["setting"], rid
     assert by["music"]["value"] == [round(analysis["music_start"], 2), round(analysis["music_end"], 2)]
 
@@ -71,7 +72,7 @@ def test_render_hits_target(raw, analysis):
     y, sr, rep = pipeline.render(cfg)
     assert rep["lufs"] == pytest.approx(-19.0, abs=0.2)
     assert rep["true_peak"] <= -1.2
-    assert rep["offset"] == pytest.approx(cfg["trim"][0])
+    assert rep["offset"] == pytest.approx(pipeline.normalize(cfg)["trim"][0])
 
 
 def test_thud_repair_low_band_only(raw):
@@ -299,3 +300,13 @@ def test_export_only_chosen_formats(raw, tmp_path):
     rep = pipeline.master_and_export(cfg, ["cd"])
     names = sorted(p.name for p in tmp_path.iterdir())
     assert [Path(f).name for f in rep["files"]] == names == ["synthetic_CD_16bit_44k.wav"]
+
+
+def test_pre_roll_sets_the_head_cut_from_the_music_start():
+    """With pre_roll the master starts that long before the music; without it (older settings, the approved
+    masters' configs) an explicit trim is used unchanged."""
+    n = pipeline.normalize
+    assert n({"music": [9.5, 30], "pre_roll": 1.0})["trim"] == [8.5, None]
+    assert n({"music": [0.6, 30], "pre_roll": 1.0})["trim"] is None          # nothing before the music to cut
+    assert n({"music": [9.5, 30], "pre_roll": 1.0, "trim": [2, 20]})["trim"] == [8.5, None]
+    assert n({"music": [9.5, 30], "trim": [2, 20]})["trim"] == [2, 20]
