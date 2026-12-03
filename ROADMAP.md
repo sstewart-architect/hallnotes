@@ -15,6 +15,7 @@
 - [x] Settings in minutes:seconds with info buttons; the music span sets the head cut; one-time applause duck
 - [x] Recommendations grouped (check first, suggested, detected times, notes); new projects cover the whole file
 - [x] Export: choose which files to write
+- [x] Showcase clips: 5 s before/after pairs from real concerts (docs/samples, tools/make_showcase.py)
 
 ## 0.1
 - [x] Engine: cached pipeline (repairs, room reduction + quiet-opening pass, reverb, air, width, ride, loudness, limiter)
@@ -27,7 +28,7 @@
 
 ## Next
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls)
-- [ ] Showcase clips: 5 s before/after pairs with the settings used (tools/make_showcase.py)
+- [ ] Performer credits for the showcase clips
 - [ ] A spectrogram lane under the waveform
 - [ ] Drag handles to edit regions (trim, noise sample, repairs) directly on the waveform
 - [ ] Undo/redo for settings; "difference" listening (variant minus original)

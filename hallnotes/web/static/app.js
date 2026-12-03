@@ -165,6 +165,7 @@ const AUTOSAVE_MS = 1200;
 function markDirty() {
   if (!S.a) return;
   if (!S.dirty) { S.dirty = true; renderProjectInfo(); }
+  clearTimeout(S.recTimer); S.recTimer = setTimeout(renderRecs, 60);   // cards follow what Settings now holds
   clearTimeout(S.saveTimer);
   S.saveTimer = setTimeout(() => { if (S.dirty && !S.autosavePaused) saveProject(true); }, AUTOSAVE_MS);
 }
@@ -593,13 +594,37 @@ function zoomButtons(r) {
   if (r.setting === "fade_out") return [zb("Zoom", v[0], v[1] ?? S.a.duration)];
   return [];
 }
+// A card's state comes from Settings, not from what was clicked: "applied" when Settings has the
+// recommended value; "yours" when you set another value (in Settings, with a marker, or by loading a
+// variant's settings): it was applied and then changed, or it differs from what the project started with;
+// "off" otherwise (never applied, or turned off).
+function recState(r) {
+  if (!r.setting) return null;
+  const v = S.cfg[r.setting];
+  if (same(v, r.value)) return "applied";
+  if (S.applied.has(r.id)) return "yours";
+  // neutral values: what it was before applying, what the project started with (unless that was this
+  // recommendation), the effect switched off, the default
+  const neutral = [];
+  if (r.id in S.prev) neutral.push(S.prev[r.id]);
+  const start = (S.suggested || {})[r.setting];
+  if (start !== undefined && !same(start, r.value)) neutral.push(start);
+  if (r.setting in OFF) neutral.push(OFF[r.setting]);
+  if (S.defaults && r.setting in S.defaults) neutral.push(S.defaults[r.setting]);
+  return neutral.some((n) => same(v, n)) ? "off" : "yours";
+}
 function recCard(r) {
-  const applied = S.applied.has(r.id), acts = [];
+  const st = recState(r), applied = st === "applied", acts = [];
   if (r.setting && r.level !== "info") {
-    acts.push(h("span", { class: "val" }, valStr(r.value, r.setting)));
+    if (st === "yours") {
+      acts.push(h("span", { class: "val" }, `suggested ${valStr(r.value, r.setting)}`),
+        h("span", { class: "yours-val" }, `you: ${valStr(S.cfg[r.setting] ?? null, r.setting)}`));
+    } else acts.push(h("span", { class: "val" }, valStr(r.value, r.setting)));
     if (applied) acts.push(h("span", { class: "state" }, "Applied"));
     if (r.level === "option") acts.push(...zoomButtons(r));
-    if (r.setting === "target_lufs") acts.push(h("span", { class: "muted small-note" }, "always on; change the target in Settings"));
+    if (r.setting === "target_lufs" && st !== "yours") acts.push(h("span", { class: "muted small-note" }, "always on; change the target in Settings"));
+    else if (st === "yours") acts.push(h("button", { class: "small", title: "Replace your value with the suggested one",
+      onclick: () => { apply(r); refresh(); } }, "Use suggested"));
     else if (!applied) acts.push(h("button", { class: "small", onclick: () => { apply(r); refresh(); } }, "Apply"));
     else {
       const back = offValue(r);
@@ -608,22 +633,22 @@ function recCard(r) {
     }
   }
   const title = r.setting ? NAMES[r.setting] || r.setting : r.level === "warn" ? "Check" : "Note";
-  return h("div", { class: `rec ${r.level} ${applied ? "applied" : ""}` },
+  return h("div", { class: `rec ${r.level} ${applied ? "applied" : st === "yours" ? "yours" : ""}` },
     h("div", { class: "head" }, h("span", { class: "what" }, title), acts.length ? h("span", { class: "acts" }, ...acts) : null),
     h("p", {}, r.reason));
 }
 function renderRecs() {
   const el = $("#tab-recs"); el.innerHTML = "";
   if (!S.a) return;
-  el.append(h("p", { class: "muted" }, "Rules from measurements, not AI. Green: applied. Bronze: not applied (dashed: a detected time). Red: a check. Grey: a note."));
+  el.append(h("p", { class: "muted" }, "Rules from measurements, not AI. Green: applied. Light: you changed the value in Settings. Bronze: not applied (dashed: a detected time). Red: a check. Grey: a note."));
   for (const [level, title, about] of REC_GROUPS) {
     const rs = S.recs.filter((r) => (r.level === level) || (level === "info" && !REC_GROUPS.some((g) => g[0] === r.level)));
     if (!rs.length) continue;
     const head = [h("h3", {}, title)];
     if (level === "suggest") {
-      const off = rs.filter((r) => r.setting && !S.applied.has(r.id));
+      const off = rs.filter((r) => recState(r) === "off");   // never a value you set yourself
       head.push(h("div", { class: "row rec-group-row" }, h("span", { class: "muted" }, about),
-        off.length ? h("button", { class: "small", title: "Applies the suggested settings you turned off. Detected times aren't touched.",
+        off.length ? h("button", { class: "small", title: "Applies the suggested settings you turned off. Values you changed yourself and detected times aren't touched.",
           onclick: () => { off.forEach(apply); refresh(); } }, `Reapply suggested settings (${off.length})`) : null));
     } else head.push(h("p", { class: "muted rec-about" }, about));
     el.append(h("section", { class: "rec-group" }, ...head, ...rs.map(recCard)));
@@ -634,7 +659,7 @@ const OFF = { trim: null, fade_in: 0, noise_region: null, denoise: null, opening
   reverb_wet_db: null, air_db: 0, compress: null, duck: null, fade_out: null, music: null };
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function apply(r) {
-  if (!S.applied.has(r.id)) S.prev[r.id] = clone(S.cfg[r.setting] ?? null);
+  if (recState(r) === "off") S.prev[r.id] = clone(S.cfg[r.setting] ?? null);
   S.cfg[r.setting] = clone(r.value); S.applied.add(r.id);
 }
 // The value "Turn off" restores: what you had before applying it, else the effect switched off, else the

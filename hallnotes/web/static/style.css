@@ -208,13 +208,14 @@ audio { width: 100%; margin-top: 12px; color-scheme: dark; }
 .rec .val { font-size: 12px; color: var(--accent-hover); }
 .rec p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .rec.applied { border-left-color: var(--ok); }
+.rec.yours { border-left-color: var(--text); } .rec .yours-val { font-size: 12px; color: var(--text); }
 .repair button.small.on { border-color: var(--accent); color: var(--accent-hover); }
 .rec-group h3 { margin-top: 16px; }
 .rec-group:first-of-type h3 { margin-top: 4px; }
 .rec-about, .rec-group-row { margin: 0 0 8px; font-size: 13px; }
 .rec-group-row { justify-content: space-between; }
 .rec .small-note { font-size: 12px; }
-.rec.option:not(.applied) { border-left-style: dashed; }
+.rec.option:not(.applied):not(.yours) { border-left-style: dashed; }
 
 /* ---------- settings, tables, repairs ---------- */
 .field { display: grid; grid-template-columns: 130px 1fr; gap: 8px; align-items: center; margin: 6px 0; }

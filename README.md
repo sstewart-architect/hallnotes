@@ -7,6 +7,10 @@ That means a room you can hear, a cough in the quiet opening, and a hall that ma
 like. It runs on your own computer and reads your files where they are (concert files can be over a
 gigabyte). Nothing is uploaded.
 
+**Hear it:** [before / after clips](docs/samples/SAMPLES.md) from real concerts: a sneeze in a quiet viola
+passage, a cough, a meow over held notes, a low thud, and room noise in a quiet opening. Each *after* is the
+same moment from the finished master, and each *before* is level-matched to it.
+
 ## Quick start
 
 You need **Python 3.10 or newer** and **[ffmpeg](https://ffmpeg.org)** on your PATH. Hallnotes is developed
@@ -39,7 +43,8 @@ In the app:
 2. Read the **Recommendations**. **Check first** lists problems in the file; **Suggested settings** are
    already applied (turn off any you don't want); **Detected times to check** are where the analysis thinks
    the music starts and ends and the applause starts, applied only when you choose; **Notes** explain what
-   was measured.
+   was measured. If you change a value yourself (in Settings, with a marker, or by loading a variant's
+   settings), its card shows your value next to the suggested one, with **Use suggested** to switch back.
 3. Check the **Noises** tab: **Play** a candidate to hear 3 seconds at master level, and choose a preset
    from **repair as…** for the ones you want removed.
 4. Check where the music starts and ends and where the applause starts. Zoom in until you can see the
