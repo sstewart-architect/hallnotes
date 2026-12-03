@@ -7,6 +7,8 @@ const $ = (s) => document.querySelector(s);
 const S = {
   path: null, a: null, recs: [], cfg: {}, presets: {}, sel: null, view: null,
   variants: [], active: -1, excerpt: null, applied: new Set(), hlCand: null,
+  prev: {},        // rec id -> the setting's value before you applied it, restored by "Turn off"
+  defaults: {},    // pipeline defaults, from /api/info
 };
 
 // ---------- helpers ----------
@@ -44,6 +46,7 @@ function h(tag, attrs = {}, ...kids) {
 async function init() {
   const info = await api("/api/info");
   S.presets = info.repair_presets;
+  S.defaults = info.defaults || {};
   const f = await api("/api/files");
   const sel = $("#file");
   sel.innerHTML = "";
@@ -73,7 +76,7 @@ async function analyze() {
   if (!path) return;
   await busy("Analyzing (loudness, structure, noises)…", async () => {
     const r = await api("/api/analyze", { path });
-    S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set();
+    S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.active = -1;
     const base = r.saved || r.suggested;
     S.cfg = Object.assign({ title: path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, ""), artist: "" }, clone(base));
@@ -98,12 +101,59 @@ function rgba(hex, a) {
   const n = parseInt(hex.replace("#", ""), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
+// Move or zoom the visible window, kept inside the recording.
+function setView(a, b) {
+  const D = S.a.duration, span = Math.min(b - a, D);
+  if (a < 0) { a = 0; b = span; }
+  if (b > D) { b = D; a = D - span; }
+  S.view = [a, b]; drawWave();
+}
+function setupScroll() {
+  const bar = $("#wave-scroll"), thumb = bar.querySelector(".thumb");
+  let drag = null;
+  thumb.addEventListener("pointerdown", (e) => {
+    if (!S.a) return; e.preventDefault(); e.stopPropagation();
+    thumb.setPointerCapture(e.pointerId); drag = { x: e.clientX, v: S.view.slice() };
+    bar.classList.add("dragging");
+  });
+  thumb.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dt = ((e.clientX - drag.x) / bar.clientWidth) * S.a.duration;
+    setView(drag.v[0] + dt, drag.v[1] + dt);
+  });
+  const end = () => { drag = null; bar.classList.remove("dragging"); };
+  thumb.addEventListener("pointerup", end); thumb.addEventListener("pointercancel", end);
+  bar.addEventListener("pointerdown", (e) => {   // click beside the thumb: centre the view there
+    if (!S.a || e.target === thumb) return;
+    const t = (e.offsetX / bar.clientWidth) * S.a.duration, half = (S.view[1] - S.view[0]) / 2;
+    setView(t - half, t + half);
+  });
+  bar.addEventListener("keydown", (e) => {
+    if (!S.a) return;
+    const span = S.view[1] - S.view[0];
+    const step = { ArrowLeft: -0.1, ArrowRight: 0.1, PageUp: -0.9, PageDown: 0.9 }[e.key];
+    if (step) { e.preventDefault(); setView(S.view[0] + step * span, S.view[1] + step * span); }
+    else if (e.key === "Home") { e.preventDefault(); setView(0, span); }
+    else if (e.key === "End") { e.preventDefault(); setView(S.a.duration - span, S.a.duration); }
+  });
+}
+function updateScroll() {
+  const bar = $("#wave-scroll"), thumb = bar.querySelector(".thumb");
+  if (!S.a) { bar.classList.add("full"); return; }
+  const D = S.a.duration, [v0, v1] = S.view;
+  thumb.style.left = `${(v0 / D) * 100}%`;
+  thumb.style.width = `${Math.max(((v1 - v0) / D) * 100, 2)}%`;
+  bar.classList.toggle("full", v1 - v0 >= D * 0.999);
+  bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", D.toFixed(1));
+  bar.setAttribute("aria-valuenow", v0.toFixed(1));
+  bar.setAttribute("aria-valuetext", `${fmt(v0)} to ${fmt(v1)}`);
+}
 function selectAll() {
   if (!S.a) return;
   S.sel = [0, S.a.duration]; updateSel(); drawWave();
 }
 function setupWave() {
-  W.cv = $("#wave"); W.ctx = W.cv.getContext("2d"); loadColors();
+  W.cv = $("#wave"); W.ctx = W.cv.getContext("2d"); loadColors(); setupScroll();
   const x2t = (x) => S.view[0] + (x / W.cv.clientWidth) * (S.view[1] - S.view[0]);
   W.cv.addEventListener("mousedown", (e) => { if (!S.a) return; W.drag = x2t(e.offsetX); S.sel = [W.drag, W.drag]; });
   W.cv.addEventListener("mousemove", (e) => {
@@ -123,6 +173,10 @@ function setupWave() {
   });
   W.cv.addEventListener("wheel", (e) => {
     if (!S.a) return; e.preventDefault();
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {   // sideways: move through the recording
+      const span = S.view[1] - S.view[0], d = ((e.deltaX || e.deltaY) / W.cv.clientWidth) * span;
+      setView(S.view[0] + d, S.view[1] + d); return;
+    }
     const t = x2t(e.offsetX), k = e.deltaY > 0 ? 1.25 : 0.8;
     let a = t - (t - S.view[0]) * k, b = t + (S.view[1] - t) * k;
     if (b - a < 0.5) return;
@@ -138,13 +192,14 @@ function updateSel() {
   $("#btn-selall").disabled = !S.a;
   $("#selinfo").classList.toggle("nums", on);
   $("#selinfo").textContent = on ? `Selection ${fmt(S.sel[0])} – ${fmt(S.sel[1])} (${(S.sel[1] - S.sel[0]).toFixed(2)} s, RAW time)`
-    : "Drag on the waveform to select. Click a marker to hear a noise candidate. Scroll to zoom, double-click to reset.";
+    : "Drag on the waveform to select. Click a marker to hear a noise candidate. Scroll to zoom, Shift+scroll or drag the bar below to move, double-click to see it all.";
 }
 function drawWave() {
   const cv = W.cv, ctx = W.ctx, dpr = window.devicePixelRatio || 1;
   const w = cv.clientWidth, H = cv.clientHeight;
   cv.width = w * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, H);
+  updateScroll();
   if (!S.a) return;
   const [v0, v1] = S.view, t2x = (t) => ((t - v0) / (v1 - v0)) * w;
   const band = (a, b, col, y0 = 0, y1 = H) => { const x0 = t2x(a), x1 = t2x(b); if (x1 < 0 || x0 > w) return; ctx.fillStyle = col; ctx.fillRect(x0, y0, Math.max(1, x1 - x0), y1 - y0); };
@@ -204,15 +259,47 @@ function renderRecs() {
     h("span", { class: "muted" }, "Rules from measurements; nothing is applied without you.")));
   for (const r of S.recs) {
     const applied = S.applied.has(r.id);
+    let btn = null;
+    if (r.setting && !applied) {
+      btn = h("button", { class: "small", onclick: () => { apply(r); refresh(); } }, "Apply");
+    } else if (r.setting) {
+      const back = offValue(r);
+      btn = back === undefined
+        ? h("button", { class: "small", disabled: true, title: r.setting === "target_lufs"
+            ? "Loudness is always applied. Change the target in Settings." : "There is no other value to go back to." }, "Turn off")
+        : h("button", { class: "small", title: `Set ${NAMES[r.setting] || r.setting} to ${valStr(back)}`,
+            onclick: () => { unapply(r); refresh(); } }, "Turn off");
+    }
     el.append(h("div", { class: `rec ${r.level} ${applied ? "applied" : ""}` },
       h("div", { class: "head" },
         h("span", { class: "what" }, r.setting ? NAMES[r.setting] || r.setting : ({ warn: "Check", info: "Note" }[r.level] || "")),
-        r.setting ? h("span", {}, h("span", { class: "val" }, valStr(r.value)), " ",
-          h("button", { class: "small", onclick: () => { apply(r); refresh(); } }, applied ? "Applied" : "Apply")) : null),
+        r.setting ? h("span", { class: "acts" }, h("span", { class: "val" }, valStr(r.value)),
+          applied ? h("span", { class: "state" }, "Applied") : null, btn) : null),
       h("p", {}, r.reason)));
   }
 }
-function apply(r) { S.cfg[r.setting] = clone(r.value); S.applied.add(r.id); }
+// What each setting is when its effect is switched off. Loudness has no off state.
+const OFF = { trim: null, fade_in: 0, noise_region: null, denoise: null, opening: null, widen_db: 0,
+  reverb_wet_db: null, air_db: 0, compress: null, duck: null, fade_out: null };
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+function apply(r) {
+  if (!S.applied.has(r.id)) S.prev[r.id] = clone(S.cfg[r.setting] ?? null);
+  S.cfg[r.setting] = clone(r.value); S.applied.add(r.id);
+}
+// The value "Turn off" restores: what you had before applying it, else the effect switched off, else the
+// pipeline default. undefined when none of these differs from the recommendation (nothing to turn off).
+function offValue(r) {
+  const cands = [];
+  if (r.id in S.prev) cands.push(S.prev[r.id]);
+  if (r.setting in OFF) cands.push(OFF[r.setting]);
+  if (r.setting in S.defaults && r.setting !== "target_lufs") cands.push(S.defaults[r.setting]);
+  return cands.find((v) => !same(v, r.value));
+}
+function unapply(r) {
+  const v = offValue(r);
+  if (v === undefined) return;
+  S.cfg[r.setting] = clone(v); S.applied.delete(r.id); delete S.prev[r.id];
+}
 
 // ---------- settings ----------
 function num(obj, key, idx, stepv = 0.01, opts = {}) {

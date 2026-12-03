@@ -107,7 +107,8 @@ class VerifyReq(BaseModel):
 @app.get("/api/info")
 def info():
     return {"version": __version__, "root": str(STATE["root"]),
-            "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()}}
+            "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
+            "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"}}
 
 
 @app.get("/api/files")
