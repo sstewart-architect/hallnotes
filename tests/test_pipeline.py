@@ -105,6 +105,26 @@ def test_project_save_load_and_legacy_import(tmp_path):
     assert project.excerpt_dir(src, 12.5, 18.25).name == "excerpt-0012.50-0018.25"
 
 
+def test_project_never_silently_overwritten(tmp_path):
+    from hallnotes import project
+    src = tmp_path / "piece-RAW.wav"
+    src.write_bytes(b"")
+    project.save(src, project.new(src, {"air_db": 1.5}))
+    rev1 = json.loads(project.project_file(src).read_text())["revision"]
+    with pytest.raises(project.Conflict):          # a window that opened before the project existed
+        project.save(src, project.new(src, {"air_db": 0}), base=None)
+    project.save(src, {"settings": {"air_db": 2}}, base=rev1)           # the version it opened: fine
+    rev2 = json.loads(project.project_file(src).read_text())["revision"]
+    assert rev2 != rev1
+    with pytest.raises(project.Conflict) as c:     # a stale window (still on rev1)
+        project.save(src, {"settings": {"air_db": 9}}, base=rev1)
+    assert c.value.current_revision == rev2
+    project.save(src, {"settings": {"air_db": 9}}, base=rev1, force=True)  # confirmed overwrite
+    hist = sorted(project.history_dir(src).glob("*.hallnotes-project.json"))
+    assert len(hist) == 2                          # both replaced versions were kept
+    assert sorted(json.loads(h.read_text())["settings"]["air_db"] for h in hist) == [1.5, 2]
+
+
 def test_exports_default_to_project_folder(raw):
     from pathlib import Path
     out_dir, stem = pipeline.output_paths({"src": raw})
@@ -129,13 +149,20 @@ def test_server_project_flow(raw):
     for key in ("url", "original_url"):
         m = client.get(j[key])
         assert m.status_code == 200 and m.headers["content-type"] == "audio/wav" and len(m.content) > 1000
+    again = client.post("/api/preview", json={"path": name, "config": {}, "excerpt": [14.0, 17.0], "label": "Ax"}).json()
+    assert again["label"] == "A" and again["file"].endswith("/A.wav")   # Ax.wav exists: never replaced
     proj = {"settings": {"reverb_wet_db": -12}, "applied": ["reverb"],
             "excerpts": [{"excerpt": [14.0, 17.0], "items": [{"label": "Ax", "file": j["file"], "url": "x"}]}]}
     s = client.post("/api/project", json={"path": name, "project": proj})
     assert s.status_code == 200 and s.json()["saved"] == "hallnotes/synthetic.hallnotes-project.json"
+    stale = client.post("/api/project", json={"path": name, "project": proj})          # base None, file exists
+    assert stale.status_code == 409 and stale.json()["detail"]["current_modified"]
+    ok = client.post("/api/project", json={"path": name, "project": proj, "base": s.json()["revision"]})
+    assert ok.status_code == 200
     a = client.post("/api/analyze", json={"path": name}).json()
     assert a["project"]["settings"]["reverb_wet_db"] == -12 and a["project"]["applied"] == ["reverb"]
     item = a["project"]["excerpts"][0]["items"][0]
     assert item["missing"] is False and item["url"].startswith("/api/file?path=")
-    assert all("hallnotes" not in f for f in client.get("/api/files").json()["files"])
+    fl = client.get("/api/files").json()
+    assert all("hallnotes" not in f for f in fl["files"]) and fl["projects"] == [name]
     assert client.get("/api/file", params={"path": name}).status_code == 404   # only hallnotes-folder files

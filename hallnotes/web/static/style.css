@@ -212,6 +212,18 @@ tr.hl td { background: var(--accent-wash); }
 /* Aligned figures only where numbers line up; Inter's tabular setting also widens hyphens in prose. */
 #selinfo.nums, .rec .val, td.num, .kv div:nth-child(even), input[type=number] { font-variant-numeric: tabular-nums; }
 
+/* ---------- dialog ---------- */
+dialog {
+  width: min(560px, calc(100vw - 32px)); padding: 22px 24px 18px; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+}
+dialog::backdrop { background: rgba(10, 9, 8, 0.6); }
+dialog p { margin: 0 0 12px; line-height: 1.55; }
+.pd-path { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; background: var(--well);
+  border: 1px solid var(--line); border-radius: 4px; }
+.pd-path code { flex: 1; font: 12px/1.5 ui-monospace, Menlo, monospace; color: var(--muted); word-break: break-all; }
+.pd-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+
 @media (max-width: 1100px) {
   main { grid-template-columns: 1fr; }
   .right { position: static; max-height: none; }

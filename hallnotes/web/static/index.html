@@ -77,6 +77,16 @@
     <div id="tab-analysis" class="tab"></div>
   </section>
 </main>
+<dialog id="project-dialog" aria-labelledby="pd-title">
+  <h2 id="pd-title">This recording already has a project</h2>
+  <p id="pd-text"></p>
+  <div class="pd-path"><code id="pd-path"></code><button id="pd-copy" class="small">Copy path</button></div>
+  <p id="pd-fresh" class="muted"></p>
+  <div class="pd-actions">
+    <label class="chk"><input type="checkbox" id="pd-skip"> Don't show this again</label>
+    <button id="pd-ok" class="primary" autofocus>Open the project</button>
+  </div>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>

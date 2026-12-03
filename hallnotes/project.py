@@ -17,7 +17,10 @@ the whole recording folder can be moved or copied.
 """
 import json
 import os
+import re
+import shutil
 import tempfile
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +28,15 @@ FOLDER = "hallnotes"
 FORMAT = "hallnotes-project"
 VERSION = 1
 SUFFIX = ".hallnotes-project.json"
+HISTORY_KEEP = 30   # earlier versions kept in <stem>/history/, newest first
+
+
+class Conflict(Exception):
+    """The project file changed since this copy was opened (another window saved it)."""
+    def __init__(self, current_modified, current_revision):
+        super().__init__(f"the project was saved elsewhere at {current_modified}")
+        self.current_modified = current_modified
+        self.current_revision = current_revision
 
 
 def stem_of(src):
@@ -90,12 +102,48 @@ def load(src):
     return None
 
 
-def save(src, proj):
-    """Write the project atomically (a crash mid-write never leaves a half file). Returns its path."""
+def history_dir(src, stem=None):
+    return work_dir(src, stem) / "history"
+
+
+def _keep_history(src, pf):
+    """Copy the current project file into history/ before it is replaced, and prune old copies."""
+    try:
+        old = json.loads(pf.read_text()).get("modified", "")
+    except (OSError, ValueError):
+        old = ""
+    h = history_dir(src)
+    h.mkdir(parents=True, exist_ok=True)
+    tag = re.sub(r"[^0-9A-Za-z]+", "-", old).strip("-") or "unknown"
+    dest = h / f"{tag}{SUFFIX}"
+    n = 2
+    while dest.exists():
+        dest = h / f"{tag}-{n}{SUFFIX}"; n += 1
+    shutil.copy2(pf, dest)
+    for f in sorted(h.glob(f"*{SUFFIX}"), key=lambda p: p.stat().st_mtime, reverse=True)[HISTORY_KEEP:]:
+        f.unlink()
+
+
+def save(src, proj, base=None, force=False):
+    """Write the project atomically (a crash mid-write never leaves a half file). Returns its path.
+
+    base: the "revision" of the version this copy was opened from (None for a project that did not exist
+    yet). If the file on disk is a different revision, raise Conflict instead of overwriting it, unless force.
+    The version being replaced is always kept in history/. Each save gets a new random revision, so two saves
+    in the same second are still told apart."""
     pf = project_file(src)
     pf.parent.mkdir(parents=True, exist_ok=True)
+    if pf.exists():
+        try:
+            cur = json.loads(pf.read_text())
+        except (OSError, ValueError):
+            cur = {}
+        if not force and cur.get("revision") != base:
+            raise Conflict(cur.get("modified"), cur.get("revision"))
+        _keep_history(src, pf)
     p = dict(proj)
-    p.update(format=FORMAT, version=VERSION, recording=f"../{Path(src).name}", modified=now())
+    p.update(format=FORMAT, version=VERSION, recording=f"../{Path(src).name}", modified=now(),
+             revision=uuid.uuid4().hex[:12])
     p.setdefault("created", p["modified"])
     p.pop("imported_from", None)
     fd, tmp = tempfile.mkstemp(dir=pf.parent, prefix=".tmp-", suffix=SUFFIX)

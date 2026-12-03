@@ -106,6 +106,8 @@ class CfgReq(BaseModel):
 class ProjectReq(BaseModel):
     path: str
     project: dict
+    base: str | None = None   # "revision" of the version this window opened; None = it had no project
+    force: bool = False       # overwrite even if another window saved since (the old version goes to history)
 
 
 class PreviewReq(BaseModel):
@@ -130,7 +132,7 @@ def info():
 
 @app.get("/api/files")
 def files():
-    out = []
+    out, projects = [], []
     for p in sorted(STATE["root"].rglob("*")):
         if p.suffix.lower() in AUDIO_EXT and not any(part.startswith(".") for part in p.parts):
             rel = str(p.relative_to(STATE["root"]))
@@ -138,9 +140,11 @@ def files():
                     or rel.endswith(("_320k.mp3", "_CD_16bit_44k.wav")) or "_master_24bit_" in rel):
                 continue  # hide our own outputs (project folders, exports, approved masters)
             out.append(rel)
+            if project.project_file(p).exists():
+                projects.append(rel)
         if len(out) >= 2000:
             break
-    return {"root": str(STATE["root"]), "files": out}
+    return {"root": str(STATE["root"]), "files": out, "projects": projects}
 
 
 @app.post("/api/analyze")
@@ -169,8 +173,12 @@ def api_preview(req: PreviewReq):
     src = Path(cfg["src"])
     d = project.excerpt_dir(src, a, b)
     d.mkdir(parents=True, exist_ok=True)
-    label = re.sub(r"[^A-Za-z0-9]", "", req.label)[:8] or "X"
+    label = re.sub(r"[^A-Za-z0-9]", "", req.label)[:8] or "A"
     vf = d / f"{label}.wav"
+    if vf.exists():   # never replace a variant's audio (e.g. rendered from another window): take the next letter
+        free = [c for c in "ABCDEFGHIJKLMNPQRSTUVWXYZ" if not (d / f"{c}.wav").exists()]
+        label = free[0] if free else f"V{len(list(d.glob('*.wav')))}"
+        vf = d / f"{label}.wav"
     sf.write(vf, exc, sr, subtype="PCM_24")
     # the original, same span, level-matched to the processed excerpt
     x, _ = pipeline.load(cfg["src"])
@@ -248,8 +256,12 @@ def api_save_project(req: ProjectReq):
     for ex in proj.get("excerpts", []):          # URLs and flags are for the browser, not the file
         for v in ex.get("items", []):
             v.pop("url", None); v.pop("missing", None)
-    pf = project.save(src, proj)
-    return {"saved": _rel_root(pf), "modified": json.loads(pf.read_text())["modified"]}
+    try:
+        pf = project.save(src, proj, base=req.base, force=req.force)
+    except project.Conflict as c:
+        raise HTTPException(409, {"message": str(c), "current_modified": c.current_modified})
+    saved = json.loads(pf.read_text())
+    return {"saved": _rel_root(pf), "modified": saved["modified"], "revision": saved["revision"]}
 
 
 @app.get("/api/spectrogram")

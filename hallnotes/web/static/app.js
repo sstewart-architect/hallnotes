@@ -27,7 +27,11 @@ function status(msg, busy = false, el = $("#status")) { el.textContent = msg; el
 async function api(url, body) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(url, opt);
-  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+  if (!r.ok) {
+    let m = r.statusText, detail = null;
+    try { detail = (await r.json()).detail; m = (detail && detail.message) || detail || m; } catch (e) {}
+    const err = new Error(m); err.status = r.status; err.detail = detail; throw err;
+  }
   return r.json();
 }
 // Run fn with a progress message. opts.where: show it there (next to the control) instead of the header,
@@ -65,8 +69,11 @@ async function init() {
   const f = await api("/api/files");
   const sel = $("#file");
   sel.innerHTML = "";
+  S.root = f.root;
   sel.append(h("option", { value: "" }, `— ${f.files.length} recordings in ${f.root} —`));
-  for (const p of f.files) sel.append(h("option", { value: p }, p));
+  S.withProject = new Set(f.projects || []);
+  for (const p of f.files) sel.append(h("option", { value: p }, S.withProject.has(p) ? `${p}  (project)` : p));
+  sel.onchange = analyzeLabel; analyzeLabel();
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   $("#analyze").onclick = analyze;
   setupWave();
@@ -77,8 +84,22 @@ async function init() {
   $("#btn-music").onclick = () => { S.cfg.music = S.sel.map(r2); refresh(); };
   $("#btn-selall").onclick = selectAll;
   $("#btn-save").onclick = () => saveProject();
+  // Any edit in the side panel (Settings fields, repairs, raw JSON) is an unsaved change.
+  $(".right").addEventListener("change", markDirty);
+  $(".right").addEventListener("input", markDirty);
   window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
   $("#btn-export").onclick = exportFull;
+}
+// "Open project" when the chosen recording has one, so you know what clicking will do.
+function markProject(path, has) {
+  if (has) S.withProject.add(path); else S.withProject.delete(path);
+  const o = [...$("#file").options].find((x) => x.value === path);
+  if (o) o.textContent = has ? `${path}  (project)` : path;
+  analyzeLabel();
+}
+function analyzeLabel() {
+  const p = $("#file").value;
+  $("#analyze").textContent = p && S.withProject && S.withProject.has(p) ? "Open project" : "Analyze";
 }
 function showTab(t) {
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
@@ -108,6 +129,8 @@ async function analyze() {
     } else S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
     refresh();
     S.dirty = !!(p && p.imported_from);   // opening is not a change; imported legacy settings are not saved yet
+    markProject(path, !!(p && !p.imported_from));   // keep the list and button in step with the disk
+    if (p) projectNotice(p, path, r.project_file);
     updateSel(); renderVariants(); renderProjectInfo(); renderExports(); showTab("recs");
   });
 }
@@ -128,18 +151,63 @@ function toStored(v) {
   if (v.original) o.original = true; else Object.assign(o, { settings: v.cfg, metrics: v.met, report: v.report });
   return o;
 }
-async function saveProject(quiet = false) {
+// Saves from this window run one after another, so an autosave and a click can't race into a false conflict.
+function saveProject(quiet = false, force = false) {
+  S.saveChain = (S.saveChain || Promise.resolve()).then(() => saveNow(quiet, force));
+  return S.saveChain;
+}
+async function saveNow(quiet, force) {
   if (!S.path) return;
   const proj = { created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], view: S.view,
     selection: S.sel, excerpts: S.excerpts.map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(toStored) })),
     exports: S.exports };
   try {
-    const r = await api("/api/project", { path: S.path, project: proj });
-    S.project = Object.assign(S.project || {}, { created: proj.created || r.modified, modified: r.modified });
+    // base: the version this window opened, so a save never silently replaces one made in another window
+    const base = S.project && !S.project.imported_from ? S.project.revision || null : null;
+    const r = await api("/api/project", { path: S.path, project: proj, base, force });
+    S.project = Object.assign(S.project || {}, { created: proj.created || r.modified, modified: r.modified, revision: r.revision });
+    delete S.project.imported_from;
     S.projectFile = r.saved; S.savedAt = r.modified; S.dirty = false;
+    markProject(S.path, true);
     if (!quiet) status(`Saved the project to ${r.saved}.`);
-  } catch (e) { status("Couldn't save the project: " + e.message); }
+  } catch (e) {
+    if (e.status === 409) {
+      const at = e.detail && e.detail.current_modified ? when(e.detail.current_modified) : "an unknown time";
+      if (confirm(`This project was saved from another window or tab (${at}) after you opened it here.\n\n` +
+          "OK: save this window's version. The other version is kept in the project's history folder.\n" +
+          "Cancel: don't save. Reload the page to open the other version.")) return saveNow(quiet, true);
+      S.dirty = true;
+      status(`Not saved: the project was saved elsewhere at ${at}. Reload to open that version, or click Save project to replace it.`);
+    } else status("Couldn't save the project: " + e.message);
+  }
   renderProjectInfo();
+}
+// Tell the user an existing project was opened, where it is, and how to start fresh instead.
+function projectNotice(p, path, projectFile) {
+  if (localStorage.getItem("hallnotes.skipProjectNotice") === "1") return;
+  const dlg = $("#project-dialog"), rec = path.split("/").pop(), dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : "";
+  let file, fresh;
+  if (p.imported_from) {
+    $("#pd-title").textContent = "Found settings saved earlier";
+    $("#pd-text").textContent = `Settings for ${rec} were saved by an earlier version of Hallnotes. They'll be loaded and saved into a new project the next time it saves.`;
+    file = `${S.root}/${dir}${p.imported_from}`;
+    fresh = "To start fresh instead, move or rename that file, then open the recording again.";
+  } else {
+    $("#pd-title").textContent = "This recording already has a project";
+    $("#pd-text").textContent = `Found a project already started for ${rec}, last saved ${when(p.modified)}. It will be opened, with your settings, previews and exports.`;
+    file = `${S.root}/${projectFile}`;
+    fresh = "To start fresh instead, move or rename the project file out of the hallnotes folder, then open the recording again. Nothing is deleted.";
+  }
+  $("#pd-path").textContent = file; $("#pd-fresh").textContent = fresh; $("#pd-skip").checked = false;
+  $("#pd-copy").textContent = "Copy path";
+  $("#pd-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(file); $("#pd-copy").textContent = "Copied"; }
+    catch (e) { getSelection().selectAllChildren($("#pd-path")); $("#pd-copy").textContent = "Press ⌘C to copy"; }
+  };
+  $("#pd-ok").onclick = () => dlg.close();
+  $("#pd-skip").onchange = (e) => e.target.checked ? localStorage.setItem("hallnotes.skipProjectNotice", "1")
+    : localStorage.removeItem("hallnotes.skipProjectNotice");   // saved at once, not on close
+  dlg.showModal();
 }
 function renderProjectInfo() {
   const el = $("#project-info"); if (!el) return;

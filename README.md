@@ -68,6 +68,12 @@ are imported the first time you open the recording.
 Exports are named like the approved masters you may already keep next to the RAW, but they stay in
 `exports/` until you copy one out.
 
+A project is never overwritten by accident. If you open the same recording in two windows and both save, the
+second save stops and asks before replacing the other window's version. Each save also keeps the version it
+replaces in `hallnotes/<recording>/history/` (the last 30), so a save you regret can be undone by copying
+one back. Variants are never overwritten either: each new one gets the next free letter. The Analyze button
+reads **Open project** for recordings that already have one, and the list marks them.
+
 ### Optional: faster limiter
 
 ```bash
