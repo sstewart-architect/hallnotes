@@ -253,3 +253,39 @@ tr.hl td { background: var(--accent-wash); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: 0.01ms !important; }
 }
+
+/* ---------- preferences ---------- */
+.header-prefs { margin-left: auto; }
+dialog.prefs {
+  width: min(760px, 94vw); max-height: 88vh; overflow: auto; padding: 22px 26px 18px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+}
+dialog.prefs::backdrop { background: rgba(10, 9, 8, 0.62); }
+.prefs-head h2 { margin: 0 0 4px; font: 400 24px/1.2 var(--serif); }
+.prefs-head p { margin: 0 0 14px; max-width: 64ch; }
+dialog.prefs h3 { margin: 18px 0 4px; }
+dialog.prefs .field { grid-template-columns: 160px 1fr; }
+.field .note { grid-column: 2 / -1; margin: -2px 0 4px; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 64ch; }
+.preset-pick { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-alt); }
+.prefs-path { margin: 16px 0 0; font-size: 12.5px; word-break: break-all; }
+.prefs-foot { display: flex; gap: 10px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.prefs-foot #prefs-status { flex: 1; font-size: 13px; }
+.field .help { white-space: pre-line; }
+.save-as { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding: 10px 12px;
+  border: 1px solid var(--accent-dim); border-radius: 6px; background: var(--accent-wash); }
+.save-as label { color: var(--text); font-size: 13px; }
+.save-as input { flex: 1; min-width: 200px; }
+
+/* Settings: the box a preference set controls, then this piece's own settings */
+.sound-box { margin: 4px 0 18px; padding: 4px 14px 10px; border: 1px solid var(--accent-dim); border-radius: 6px;
+  background: var(--accent-wash); }
+.sound-head { display: flex; gap: 10px; align-items: baseline; }
+.sound-head h3 { margin: 10px 0 4px; }
+.sound-head .muted { font-size: 12.5px; }
+#tab-settings .piece-head { margin-top: 6px; }
+#tab-settings h3.sub { font: 500 13px/1.3 var(--sans); letter-spacing: 0; color: var(--muted); margin: 16px 0 4px; }
+dialog.prefs input[type=number] { width: 84px; }
+.prefs-head { position: relative; padding-right: 40px; }
+.dlg-close { position: absolute; top: -6px; right: -10px; width: 32px; height: 32px; padding: 0; border-radius: 6px;
+  font: 300 24px/1 var(--sans); color: var(--muted); background: transparent; border: 1px solid transparent; }
+.dlg-close:hover, .dlg-close:focus-visible { color: var(--text); border-color: var(--line); }

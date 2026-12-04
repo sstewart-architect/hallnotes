@@ -107,8 +107,8 @@ or use an older Python for the virtual environment.
 
 Hallnotes can be built into a `Hallnotes.app` that has Python, its libraries and ffmpeg inside, so the Mac
 it runs on needs nothing installed first. It opens in its own window, asks for your recordings folder the first
-time, and remembers it (change it with **Hallnotes > Choose Recordings Folder…**). To use a preferences file,
-put it at `~/Library/Application Support/Hallnotes/preferences.json`.
+time, and remembers it (change it with **Hallnotes > Choose Recordings Folder…**). Set your defaults with
+**Preferences** in the app (see [Preferences](#preferences)).
 
 **Download:** each [release](https://github.com/sstewart-architect/hallnotes/releases) has two DMGs, built by
 GitHub Actions from the tagged source: `Hallnotes-<version>-apple-silicon.dmg` for M1 and later Macs, and
@@ -151,8 +151,8 @@ set `HALLNOTES_SIGN_IDENTITY` (see `packaging/build_mac.sh`). The tests also run
   really a live recording and not a decoded MP3.
 - **Recommendations from rules, not AI.** Each suggestion shows the measurement behind it, for example
   *"L/R correlation 0.97 (near mono): add 3.0 dB side above 150 Hz."* or *"Room at about -68.4 dBFS at
-  master level: stronger band reduction (down to ~60 Hz rumble)."* Targets and thresholds live in a
-  preferences file you can edit.
+  master level: stronger band reduction (down to ~60 Hz rumble)."* Targets and thresholds are your
+  preferences, set in the app, with sound presets and your own named sets to start from.
 - **Noise candidates you can hear.** A transient detector finds coughs, clicks, breaths, rustles and thumps
   anywhere outside the applause, and lists the 15 most likely, most likely first. Note entrances, where the
   level rises and stays up, are pushed down the list. Click a marker to hear 3 seconds at master level, then
@@ -206,10 +206,40 @@ and takes them as minutes:seconds, like the waveform.
 
 ## Preferences
 
-Recommendations use targets and thresholds from a preferences file. Copy
-[examples/preferences.example.json](examples/preferences.example.json), edit it, and pass
-`--prefs my-prefs.json`. The defaults are -19 LUFS, -1.3 dBTP, reverb -12 dB wet, +1.5 dB air, no
-compression, and widening only for near-mono sources (L/R correlation above 0.9).
+Click **Preferences** (top right) to set the defaults for new projects and for the recommendations: loudness
+target and ceiling, reverb, air, width, room reduction, applause handling and more. Each has an **i** button
+explaining it and a suggestion under it. Pieces you've already started keep their own settings; their
+recommendation cards show where your new preferences differ. The defaults are -19 LUFS, -1.3 dBTP, reverb
+-12 dB wet, +1.5 dB air, no compression, and widening only for near-mono sources (L/R correlation above 0.9).
+
+**Sound presets** are named sets of these values for a kind of sound:
+
+| Preset | What it does |
+|---|---|
+| Concert hall | The defaults: synthetic hall at -12 dB, +1.5 dB air, stronger room reduction, -19 LUFS. |
+| Intimate | Slight hall (-17 dB) and +1 dB air: solo and chamber music in a room with some warmth. |
+| Natural, no additions | No reverb, air or widening, light room reduction: auditions, archival, a hall that already sounds right. |
+| Louder for streaming | -14 LUFS with a slow downward ride, so loud passages need less limiting and quiet ones keep their level. |
+
+**Your own sets:** in Preferences, change what you like and click **Save as set…** to keep the values under a name
+(a set needs one). Your sets appear after the built-in presets in every menu; select one in **Start from** to load,
+change and save it again, or delete it.
+
+**Applying a set to a piece:** the Settings tab keeps the values a set controls (room reduction, opening, reverb, air,
+width, downward ride, loudness) together in the **Sound** box, with the set menu at its top. Choosing a set lists
+exactly which of this piece's settings it would replace, including any you adjusted by hand, and asks first. The
+rules still decide per recording (width only for a near-mono source, no room reduction for a very quiet room).
+Everything under **This piece** (tags, times, noise sample, compression) stays.
+
+**Comparing them:** select a passage and click **Compare sound sets** to render it once with every set, built-in and
+your own. Each variant is labelled with its set; click between them while playing. Sets with a different loudness
+target play at that level, and louder tends to sound better, so listen past it. **Use these settings** on a variant
+takes its values for the piece.
+
+Preferences are saved in `~/Library/Application Support/Hallnotes/preferences.json` (on Linux,
+`~/.config/hallnotes/preferences.json`), shared by the Mac app, `hallnotes serve` and `hallnotes analyze`. Only
+values that differ from the defaults are written. Your named sets go in `preference-sets.json` next to it. `--prefs FILE` uses another file instead; see
+[examples/preferences.example.json](examples/preferences.example.json) for every key.
 
 A new project covers the whole file: no applause duck or fade-out, and loudness measured from start to end.
 The music start and end that Hallnotes detects are offered as recommendations (**Music span**, **Applause

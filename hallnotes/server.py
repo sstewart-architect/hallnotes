@@ -24,7 +24,8 @@ from pydantic import BaseModel
 
 from . import pipeline, measure, project, __version__
 from .analysis import analyze
-from .recommend import recommend, load_prefs
+from .recommend import (recommend, load_prefs, save_prefs, preset_settings, user_prefs_path, DEFAULT_PREFS,
+                        SOUND_PRESETS, load_sets, save_set, delete_set)
 from .dsp.repair import PRESETS as REPAIR_PRESETS, apply_repair
 
 AUDIO_EXT = project.AUDIO_EXT
@@ -188,14 +189,100 @@ def files():
     return {"root": str(STATE["root"]), "files": out, "projects": projects}
 
 
-@app.post("/api/analyze")
-def api_analyze(req: PathReq):
-    src = _safe(req.path)
+def _prefs_path():
+    """The preferences file: --prefs (or $HALLNOTES_PREFS) if given, else the one the Preferences dialog saves to."""
+    return Path(STATE["prefs"]) if STATE["prefs"] else user_prefs_path()
+
+
+def _analysis(src):
     key = (str(src), src.stat().st_mtime)
     if key not in _ANALYSIS:
         _ANALYSIS[key] = analyze(str(src))
-    a = dict(_ANALYSIS[key])
-    recs, suggested = recommend(a, load_prefs(STATE["prefs"]))
+    return dict(_ANALYSIS[key])
+
+
+def _sets_path():
+    """Named preference sets live next to the preferences file in use."""
+    return _prefs_path().with_name("preference-sets.json")
+
+
+def _all_sets():
+    """Built-in presets first, then your named sets: {id: {label, about, prefs, builtin}}. Your sets' ids start with 'u:'."""
+    out = {k: {"label": v["label"], "about": v["about"], "prefs": v["prefs"], "builtin": True} for k, v in SOUND_PRESETS.items()}
+    for name, values in load_sets(_sets_path()).items():
+        out["u:" + name] = {"label": name, "about": "", "prefs": values, "builtin": False}
+    return out
+
+
+class PrefsReq(BaseModel):
+    values: dict
+
+
+class SetReq(BaseModel):
+    name: str
+    values: dict
+
+
+class SoundPresetReq(BaseModel):
+    path: str
+    preset: str
+
+
+@app.get("/api/prefs")
+def api_prefs():
+    path = _prefs_path()
+    return {"prefs": load_prefs(path), "defaults": DEFAULT_PREFS, "path": str(path), "sets_path": str(_sets_path()),
+            "presets": _all_sets()}
+
+
+@app.post("/api/pref-sets")
+def api_save_set(req: SetReq):
+    try:
+        name, _ = save_set(_sets_path(), req.name, req.values)
+    except ValueError as e:
+        raise HTTPException(400, f"Set not saved: {e}.")
+    return {"id": "u:" + name, "presets": _all_sets()}
+
+
+@app.post("/api/pref-sets/delete")
+def api_delete_set(req: PathReq):   # path: the set's name
+    try:
+        delete_set(_sets_path(), req.path)
+    except ValueError as e:
+        raise HTTPException(400, f"Set not deleted: {e}.")
+    return {"presets": _all_sets()}
+
+
+@app.put("/api/prefs")
+def api_save_prefs(req: PrefsReq):
+    path = _prefs_path()
+    try:
+        prefs = save_prefs(dict(load_prefs(path), **req.values), path)
+    except ValueError as e:
+        raise HTTPException(400, f"Preferences not saved: {e}.")
+    return {"prefs": prefs, "path": str(path)}
+
+
+@app.post("/api/recommend")
+def api_recommend(req: PathReq):
+    """The recommendations again (after the preferences changed), without touching the project."""
+    recs, suggested = recommend(_analysis(_safe(req.path)), load_prefs(_prefs_path()))
+    return _np({"recommendations": recs, "suggested": suggested})
+
+
+@app.post("/api/sound-preset")
+def api_sound_preset(req: SoundPresetReq):
+    sets = _all_sets()
+    if req.preset not in sets:
+        raise HTTPException(400, f"Unknown preference set {req.preset!r}.")
+    return _np({"settings": preset_settings(_analysis(_safe(req.path)), load_prefs(_prefs_path()), sets[req.preset]["prefs"])})
+
+
+@app.post("/api/analyze")
+def api_analyze(req: PathReq):
+    src = _safe(req.path)
+    a = _analysis(src)
+    recs, suggested = recommend(a, load_prefs(_prefs_path()))
     proj = project.load(src)
     return _np({"analysis": a, "recommendations": recs, "suggested": suggested,
                 "project": _with_urls(src, proj) if proj else None,
@@ -436,6 +523,17 @@ def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: s
     fig.savefig(buf, format="png")
     plt.close(fig)
     return Response(buf.getvalue(), media_type="image/png")
+
+
+@app.get("/api/recording")
+def api_recording(path: str):
+    """The recording itself, so the page can play it from any point (double-click on the waveform). Served as a
+    file, which the browser streams and seeks in with range requests, instead of building a clip in memory."""
+    p = _safe(path)
+    types = {".wav": "audio/wav", ".flac": "audio/flac", ".mp3": "audio/mpeg", ".aif": "audio/aiff", ".aiff": "audio/aiff", ".ogg": "audio/ogg"}
+    if not p.is_file() or p.suffix.lower() not in types:
+        raise HTTPException(404, "not a recording")
+    return FileResponse(p, media_type=types[p.suffix.lower()])
 
 
 @app.get("/api/file")

@@ -447,3 +447,82 @@ def test_server_refuses_other_host_names():
         assert TestClient(server.app, base_url=f"http://{host}:8765").get("/api/files").status_code == 200
     bad = TestClient(server.app, base_url="http://evil.example:8765").get("/api/files")
     assert bad.status_code == 400
+
+
+def test_sound_presets_shape_the_recommendations(analysis):
+    """Each sound preset is valid, and its 'off' values come out as off (with a note, not a suggestion)."""
+    from hallnotes.recommend import SOUND_PRESETS, PRESET_SETTINGS, check_prefs, preset_settings, DEFAULT_PREFS
+    for p in SOUND_PRESETS.values():
+        check_prefs(p["prefs"])
+        assert set(p["prefs"]) == set(SOUND_PRESETS["concert_hall"]["prefs"])   # switching never leaves a value behind
+    nat = preset_settings(analysis, DEFAULT_PREFS, SOUND_PRESETS["natural"]["prefs"])
+    assert set(nat) == set(PRESET_SETTINGS)
+    assert nat["reverb_wet_db"] is None and nat["air_db"] == 0 and nat["widen_db"] == 0 and nat["ride"] is None
+    assert nat["denoise"] in ("light", None)
+    recs, _ = recommend(dict(analysis), dict(DEFAULT_PREFS, **SOUND_PRESETS["natural"]["prefs"]))
+    by = {r["id"]: r for r in recs}
+    assert by["reverb"]["level"] == "info" and by["air"]["level"] == "info"
+    st = preset_settings(analysis, DEFAULT_PREFS, SOUND_PRESETS["streaming"]["prefs"])
+    assert st["target_lufs"] == -14.0 and st["ride"] == {"thr_db": -26.0, "ratio": 1.8}
+    hall = preset_settings(analysis, DEFAULT_PREFS, SOUND_PRESETS["concert_hall"]["prefs"])
+    _, default_cfg = recommend(dict(analysis), DEFAULT_PREFS)
+    assert all(hall[k] == default_cfg[k] for k in PRESET_SETTINGS)   # Concert hall is the defaults
+
+
+def test_server_prefs_and_sound_preset(raw, own_prefs_file):
+    """Preferences save only what differs from the defaults, refuse bad values, and steer the recommendations."""
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    server.STATE["root"] = Path(raw).parent.resolve()
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    name = Path(raw).name
+    j = client.get("/api/prefs").json()
+    assert j["prefs"]["target_lufs"] == -19.0 and set(j["presets"]) == {"concert_hall", "intimate", "natural", "streaming"}
+    assert client.put("/api/prefs", json={"values": {"target_lufs": -99}}).status_code == 400
+    assert client.put("/api/prefs", json={"values": {"made_up": 1}}).status_code == 400
+    assert client.put("/api/prefs", json={"values": {"ride": {"thr_db": -26}}}).status_code == 400
+    assert not own_prefs_file.exists()                                  # nothing written on a refusal
+    r = client.put("/api/prefs", json={"values": {"reverb_wet_db": -17, "target_lufs": -19.0}})
+    assert r.status_code == 200 and r.json()["prefs"]["reverb_wet_db"] == -17
+    assert json.loads(own_prefs_file.read_text()) == {"reverb_wet_db": -17.0}   # only the difference
+    recs = client.post("/api/recommend", json={"path": name}).json()["recommendations"]
+    assert next(x for x in recs if x["id"] == "reverb")["value"] == -17
+    s = client.post("/api/sound-preset", json={"path": name, "preset": "natural"}).json()["settings"]
+    assert s["reverb_wet_db"] is None and s["air_db"] == 0
+    assert client.post("/api/sound-preset", json={"path": name, "preset": "nope"}).status_code == 400
+
+
+def test_named_preference_sets(raw, own_prefs_file):
+    """Save as set: needs a name, can't take a built-in's name, holds every preference, applies to a piece, deletes."""
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    server.STATE["root"] = Path(raw).parent.resolve()
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    vals = dict(client.get("/api/prefs").json()["prefs"], reverb_wet_db=-15, air_db=2.0)
+    assert client.post("/api/pref-sets", json={"name": "   ", "values": vals}).status_code == 400
+    assert client.post("/api/pref-sets", json={"name": "intimate", "values": vals}).status_code == 400
+    r = client.post("/api/pref-sets", json={"name": "  Small  church ", "values": vals})
+    assert r.status_code == 200 and r.json()["id"] == "u:Small church"
+    sets = client.get("/api/prefs").json()["presets"]
+    assert sets["u:Small church"]["prefs"]["reverb_wet_db"] == -15 and not sets["u:Small church"]["builtin"]
+    assert list(sets)[:4] == ["concert_hall", "intimate", "natural", "streaming"]   # built-ins first
+    assert own_prefs_file.with_name("preference-sets.json").is_file() and not own_prefs_file.exists()
+    s = client.post("/api/sound-preset", json={"path": Path(raw).name, "preset": "u:Small church"}).json()["settings"]
+    assert s["reverb_wet_db"] == -15 and s["air_db"] == 2.0
+    assert client.post("/api/pref-sets/delete", json={"path": "Small church"}).status_code == 200
+    assert "u:Small church" not in client.get("/api/prefs").json()["presets"]
+
+
+def test_recording_streams_with_range_requests(raw):
+    """Double-click playback streams the recording itself: range requests (206) let the browser start anywhere."""
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    server.STATE["root"] = Path(raw).parent.resolve()
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    name = Path(raw).name
+    r = client.get(f"/api/recording?path={name}", headers={"Range": "bytes=1000-1999"})
+    assert r.status_code == 206 and len(r.content) == 1000 and r.headers["content-type"] == "audio/wav"
+    assert client.get("/api/recording?path=../../etc/passwd").status_code in (400, 403, 404)

@@ -13,11 +13,12 @@ def main(argv=None):
     s = sub.add_parser("serve", help="start the local web app")
     s.add_argument("--root", default=".", help="folder with your recordings (only this folder is read/written)")
     s.add_argument("--port", type=int, default=8765)
-    s.add_argument("--prefs", help="preferences JSON (targets and thresholds for the recommendations)")
+    s.add_argument("--prefs", help="preferences JSON (targets and thresholds for the recommendations); default: the "
+                                   "file the app's Preferences dialog saves, in ~/Library/Application Support/Hallnotes/")
     s.add_argument("--no-browser", action="store_true")
     a = sub.add_parser("analyze", help="print analysis + recommendations for one file")
     a.add_argument("file")
-    a.add_argument("--prefs")
+    a.add_argument("--prefs", help="preferences JSON; default: the one the app's Preferences dialog saves")
     a.add_argument("--json", action="store_true", help="full JSON output")
     r = sub.add_parser("render", help="render + export from a project file or settings JSON (times in RAW seconds); "
                                       "deliverables go to hallnotes/<recording>/exports/ unless out_dir is set")
@@ -30,9 +31,9 @@ def main(argv=None):
         run(args.root, args.port, args.prefs, not args.no_browser)
     elif args.cmd == "analyze":
         from .analysis import analyze
-        from .recommend import recommend, load_prefs
+        from .recommend import recommend, load_prefs, user_prefs_path
         res = analyze(args.file)
-        recs, cfg = recommend(res, load_prefs(args.prefs))
+        recs, cfg = recommend(res, load_prefs(args.prefs or user_prefs_path()))
         if args.json:
             res.pop("peaks", None)
             res.pop("envelope", None)

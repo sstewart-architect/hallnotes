@@ -16,13 +16,15 @@
   <select id="file"></select>
   <button id="analyze" class="primary">Analyze</button>
   <span id="status"></span>
+  <button id="btn-prefs" class="quiet header-prefs" title="Defaults for new projects, and sound presets">Preferences</button>
 </header>
+<dialog id="prefs-dlg" class="prefs" aria-label="Preferences"></dialog>
 
 <main>
   <section class="left">
     <div class="panel wave-panel">
       <div class="wave-head">
-        <div id="selinfo">Drag on the waveform to select. Scroll to zoom, double-click to reset.</div>
+        <div id="selinfo">Drag on the waveform to select. Double-click to play from there. Scroll to zoom.</div>
         <div class="legend">
           <i class="lg music"></i>music <i class="lg app"></i>applause <i class="lg noise"></i>noise region
           <i class="lg rep"></i>repair <i class="lg cand"></i>candidate <i class="lg fixed"></i>repair added <i class="lg false"></i>false positive <i class="lg trim"></i>cut
@@ -37,9 +39,10 @@
         <button id="btn-orig" disabled>Play original</button>
         <button id="btn-noise" disabled>Use as noise region</button>
         <button id="btn-repair" disabled>Add repair here</button>
-        <button id="btn-music" disabled>Set music span</button>
+        <button id="btn-compare" disabled title="Render the selection once with each preference set (presets and your own), to switch between while playing">Compare sound sets</button>
         <span class="sep" aria-hidden="true"></span>
         <button id="btn-selall" class="quiet" disabled title="Select the whole recording (⌘A / Ctrl+A)">Select all</button>
+        <button id="btn-zoomall" class="quiet" disabled title="Show the whole recording (or double-click the bar under the waveform)">Zoom out</button>
       </div>
       <div class="mark-actions">
         <span id="mark-src" class="muted">Set at the playhead or the selection:</span>

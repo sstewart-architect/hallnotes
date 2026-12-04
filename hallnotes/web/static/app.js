@@ -32,8 +32,8 @@ function parseT(s) {
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function status(msg, busy = false, el = $("#status")) { el.textContent = msg; el.classList.toggle("busy", busy); }
-async function api(url, body) {
-  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+async function api(url, body, method = "POST") {
+  const opt = body === undefined ? {} : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(url, opt);
   if (!r.ok) {
     let m = r.statusText, detail = null;
@@ -74,6 +74,10 @@ async function init() {
   const info = await api("/api/info");
   S.presets = info.repair_presets;
   S.defaults = info.defaults || {};
+  S.prefs = await api("/api/prefs");   // {prefs, defaults, path, presets}: the Preferences dialog and Sound preset
+  HELP["Preference set"] = HELP["Preference set"].replace("PRESET_ABOUTS",
+    presetList().filter(([, p]) => p.builtin).map(([, p]) => `${p.label}: ${p.about}`).join("\n\n"));
+  $("#btn-prefs").onclick = openPrefs;
   const f = await api("/api/files");
   const sel = $("#file");
   sel.innerHTML = "";
@@ -93,7 +97,8 @@ async function init() {
   $("#mk-duck").onclick = () => markAt("duck");
   $("#btn-noise").onclick = () => { S.cfg.noise_region = S.sel.map(r2); refresh(); };
   $("#btn-repair").onclick = () => { addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
-  $("#btn-music").onclick = () => { S.cfg.music = S.sel.map(r2); refresh(); };
+  $("#btn-compare").onclick = compareSets;
+  $("#btn-zoomall").onclick = zoomAll;
   $("#btn-selall").onclick = selectAll;
   $("#btn-fresh").onclick = () => startFresh();
   // Any edit in the side panel (Settings fields, repairs, raw JSON) is an unsaved change.
@@ -326,6 +331,28 @@ function updateScroll() {
   bar.setAttribute("aria-valuenow", v0.toFixed(1));
   bar.setAttribute("aria-valuetext", `${fmt(v0)} to ${fmt(v1)}`);
 }
+function zoomAll() {
+  if (!S.a) return;
+  S.view = [0, S.a.duration]; drawWave();
+}
+// Double-click on the waveform: the original plays from there to the end (streamed, so a long recording doesn't
+// fill memory), also while a variant was playing.
+function playFrom(t) {
+  const pl = $("#player");
+  S.ab = null; S.active = -1; renderVariants();
+  S.clip = { a: 0, b: S.a.duration };   // the playhead and markers use RAW time = currentTime
+  const url = `/api/recording?path=${encodeURIComponent(S.path)}`;
+  const go = () => { pl.currentTime = t; play(pl); };
+  if (pl.getAttribute("src") === url && pl.readyState >= 1) go();
+  else {
+    pl.addEventListener("loadedmetadata", go, { once: true });
+    pl.addEventListener("error", () => {   // a format the browser can't stream: a minute from there instead
+      if (pl.getAttribute("src") === url) playClip(t, Math.min(S.a.duration, t + 60), 0);
+    }, { once: true });
+    pl.src = url;
+  }
+  status(`Original from ${fmt(t)}. Double-click elsewhere to jump; Space pauses.`, false, $("#sel-status"));
+}
 function selectAll() {
   if (!S.a) return;
   S.sel = [0, S.a.duration]; updateSel(); drawWave();
@@ -363,7 +390,8 @@ function setupWave() {
     if (b - a < 0.05) return;   // down to 50 ms across, to find where a note or the applause starts
     S.view = [Math.max(0, a), Math.min(S.a.duration, b)]; drawWave();
   }, { passive: false });
-  W.cv.addEventListener("dblclick", () => { if (S.a) { S.view = [0, S.a.duration]; drawWave(); } });
+  W.cv.addEventListener("dblclick", (e) => { if (S.a) playFrom(x2t(xOf(e))); });
+  $("#wave-scroll").addEventListener("dblclick", zoomAll);   // the bar under the waveform: see it all
   window.addEventListener("resize", drawWave);
   const pl = $("#player");
   pl.addEventListener("timeupdate", drawWave);
@@ -386,12 +414,13 @@ function setupWave() {
 }
 function updateSel() {
   const on = !!S.sel;
-  ["#btn-preview", "#btn-orig", "#btn-noise", "#btn-repair", "#btn-music"].forEach((b) => $(b).disabled = !on);
+  ["#btn-preview", "#btn-orig", "#btn-noise", "#btn-repair", "#btn-compare"].forEach((b) => $(b).disabled = !on);
   $("#btn-selall").disabled = !S.a;
+  $("#btn-zoomall").disabled = !S.a;
   ["#mk-start", "#mk-end", "#mk-duck"].forEach((b) => $(b).disabled = !S.a);
   $("#selinfo").classList.toggle("nums", on);
   $("#selinfo").textContent = on ? `Selection ${fmt(S.sel[0])} – ${fmt(S.sel[1])} (${(S.sel[1] - S.sel[0]).toFixed(2)} s, RAW time)`
-    : "Drag on the waveform to select. Click a marker to hear a noise candidate. Scroll to zoom, Shift+scroll or drag the bar below to move, double-click to see it all.";
+    : "Drag to select. Double-click to play from there. Click a marker to hear a noise candidate. Scroll to zoom, Shift+scroll or drag the bar below to move; Zoom out (or double-click the bar) to see it all.";
 }
 function drawWave() {
   const cv = W.cv, ctx = W.ctx, dpr = window.devicePixelRatio || 1;
@@ -481,7 +510,7 @@ function rawPlayTime() {
 // RAW time of the original's playhead, or null when the original isn't loaded.
 function playheadTime() {
   const pl = $("#player");
-  if (!S.clip || S.active >= 0 || !/^\/api\/(repair-)?clip/.test(pl.getAttribute("src") || "") || !(pl.currentTime > 0)) return null;
+  if (!S.clip || S.active >= 0 || !/^\/api\/((repair-)?clip|recording)\b/.test(pl.getAttribute("src") || "") || !(pl.currentTime > 0)) return null;
   return Math.min(S.clip.b, S.clip.a + pl.currentTime);
 }
 // The head cut, as the pipeline works it out: pre_roll seconds before the music start (or an older project's trim).
@@ -531,7 +560,7 @@ function markAt(kind) {
 // ---------- recommendations ----------
 const NAMES = { trim: "Cut the head", fade_in: "Fade in", noise_region: "Noise sample", denoise: "Room reduction",
   opening: "Opening reduction", widen_db: "Stereo width", reverb_wet_db: "Reverb", air_db: "Air EQ", compress: "Compression",
-  target_lufs: "Loudness", duck: "Applause duck", fade_out: "Fade out", music: "Music span" };
+  target_lufs: "Loudness", duck: "Applause duck", fade_out: "Fade out", music: "Music span", ride: "Downward ride" };
 const TIMES = { trim: [0, 1], music: [0, 1], duck: [0, 1], fade_out: [0, 1], noise_region: [0, 1] };
 function valStr(v, setting) {
   if (v === null) return "off";
@@ -627,7 +656,7 @@ function renderRecs() {
 }
 // What each setting is when its effect is switched off. Loudness has no off state.
 const OFF = { trim: null, fade_in: 0, noise_region: null, denoise: null, opening: null, widen_db: 0,
-  reverb_wet_db: null, air_db: 0, compress: null, duck: null, fade_out: null, music: null };
+  reverb_wet_db: null, air_db: 0, compress: null, duck: null, fade_out: null, music: null, ride: null };
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function apply(r) {
   if (recState(r) === "off") S.prev[r.id] = clone(S.cfg[r.setting] ?? null);
@@ -715,8 +744,11 @@ const HELP = {
   "Target": "How loud the master is, in LUFS, measured over the music span, and the ceiling no peak may go over (true peak, dBTP). " +
     "A look-ahead limiter catches the peaks above the ceiling. -19 LUFS and -1.3 dBTP suit acoustic music.",
 };
-function field(label, ...kids) {
-  const help = HELP[label], open = !!(help && S.helpOpen && S.helpOpen.has(label));
+function field(label, ...kids) { return infoField(label, HELP[label], null, kids); }
+// A labelled row with an "i" button that opens its help text, and an optional note under the controls
+// (the Preferences dialog uses it for suggestions).
+function infoField(label, help, note, kids) {
+  const open = !!(help && S.helpOpen && S.helpOpen.has(label));
   const row = h("div", { class: "field" },
     h("label", {}, label, help ? h("button", { type: "button", class: "info", "aria-expanded": String(open),
       "aria-label": `What ${label} does`, title: "What does this do?", onclick: (e) => {
@@ -726,6 +758,7 @@ function field(label, ...kids) {
         now ? S.helpOpen.add(label) : S.helpOpen.delete(label);   // stays open when the tab redraws
       } }, "i") : null),
     h("div", { class: "inline" }, ...kids));
+  if (note) row.append(h("p", { class: "note" }, note));
   if (help) row.append(h("p", { class: "help", hidden: !open }, help));
   return row;
 }
@@ -735,11 +768,30 @@ function renderSettings() {
   const c = S.cfg;
   const dn = c.denoise == null ? "off" : typeof c.denoise === "string" ? c.denoise : "custom";
   const rv = c.reverb_wet_db == null ? "off" : c.reverb_wet_db === -12 ? "more" : c.reverb_wet_db === -17 ? "slight" : "custom";
+  const sound = h("section", { class: "sound-box", "aria-label": "Sound: the settings a preference set controls" },
+    h("div", { class: "sound-head" }, h("h3", {}, "Sound"),
+      h("span", { class: "muted" }, "what a preference set controls")),
+    setPickerRow(),
+    field("Reduction", h("select", { onchange: (e) => { c.denoise = e.target.value === "off" ? null : e.target.value; renderSettings(); } },
+      ...["off", "light", "stronger"].concat(dn === "custom" ? ["custom"] : []).map((o) => h("option", { value: o, selected: o === dn }, o)))),
+    field("Opening", toggle("extra reduction", !!c.opening, (on) => {
+      c.opening = on ? { region: c.noise_region || S.a.quietest_second, over_db: 3, end: r2((S.a.music_start || 0) + 10) } : null; })),
+    c.opening ? field("", h("span", { class: "muted" }, "over"), num(c.opening, "over_db", null, 0.5), h("span", { class: "muted" }, "dB, ends at"), tnum(c.opening, "end", null)) : null,
+    field("Reverb", h("select", { onchange: (e) => { c.reverb_wet_db = { off: null, slight: -17, more: -12, custom: customReverb(c.reverb_wet_db) }[e.target.value]; renderSettings(); } },
+      ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
+      rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null, h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: "2.1" })),
+    field("Air shelf 10 kHz", num(c, "air_db", null, 0.5), h("span", { class: "muted" }, "dB")),
+    field("Width (side)", num(c, "widen_db", null, 0.5), h("span", { class: "muted" }, "dB above 150 Hz")),
+    field("Downward ride", toggle("on (keeps quiet parts, lowers peaks)", !!c.ride, (on) => c.ride = on ? { thr_db: -26, ratio: 1.8 } : null)),
+    c.ride ? field("", h("span", { class: "muted" }, "thr"), num(c.ride, "thr_db", null, 1), h("span", { class: "muted" }, "ratio"), num(c.ride, "ratio", null, 0.1)) : null,
+    field("Target", num(c, "target_lufs", null, 0.5), h("span", { class: "muted" }, "LUFS, ceiling"), num(c, "ceiling_db", null, 0.1), h("span", { class: "muted" }, "dBTP")));
   el.append(...[
-    h("h3", {}, "MP3 tags"),
+    sound,
+    h("h3", { class: "piece-head" }, "This piece"),
+    h("h3", { class: "sub" }, "MP3 tags"),
     field("Title", h("input", { type: "text", value: c.title || "", onchange: (e) => c.title = e.target.value })),
     field("Artist", h("input", { type: "text", value: c.artist || "", onchange: (e) => c.artist = e.target.value })),
-    h("h3", {}, "Start and end (RAW time, minutes:seconds)"),
+    h("h3", { class: "sub" }, "Start and end (RAW time, minutes:seconds)"),
     field("Start before the music", num(c, "pre_roll", null, 0.1, { ph: "1" }), h("span", { class: "muted" }, "s"),
       effTrim(c) ? h("span", { class: "muted" }, `the master starts at ${fmt(effTrim(c)[0])}`) : h("span", { class: "muted" }, "nothing is cut")),
     c.pre_roll == null && c.trim && c.trim[1] ? field("", h("span", { class: "muted" }, `Also cut after ${fmt(c.trim[1])} (set by an earlier version).`),
@@ -753,30 +805,236 @@ function renderSettings() {
       c.duck ? h("button", { class: "small", onclick: () => { c.duck = null; refresh(); } }, "none") : null),
     field("Fade out", tnum(c, "fade_out", 0), tnum(c, "fade_out", 1, { ph: "end" }),
       c.fade_out ? h("button", { class: "small", onclick: () => { c.fade_out = null; refresh(); } }, "none") : null),
-    h("h3", {}, "Room noise"),
-    field("Reduction", h("select", { onchange: (e) => { c.denoise = e.target.value === "off" ? null : e.target.value; renderSettings(); } },
-      ...["off", "light", "stronger"].concat(dn === "custom" ? ["custom"] : []).map((o) => h("option", { value: o, selected: o === dn }, o)))),
+    h("h3", { class: "sub" }, "Room noise sample"),
     field("Noise sample", tnum(c, "noise_region", 0), tnum(c, "noise_region", 1),
       c.noise_region ? h("button", { class: "small", onclick: () => { c.noise_region = null; refresh(); } }, "auto") : h("span", { class: "muted" }, "auto (quietest moments)")),
-    field("Opening", toggle("extra reduction", !!c.opening, (on) => {
-      c.opening = on ? { region: c.noise_region || S.a.quietest_second, over_db: 3, end: r2((S.a.music_start || 0) + 10) } : null; })),
-    c.opening ? field("", h("span", { class: "muted" }, "over"), num(c.opening, "over_db", null, 0.5), h("span", { class: "muted" }, "dB, ends at"), tnum(c.opening, "end", null)) : null,
-    h("h3", {}, "Space and tone"),
-    field("Reverb", h("select", { onchange: (e) => { c.reverb_wet_db = { off: null, slight: -17, more: -12, custom: c.reverb_wet_db ?? -14 }[e.target.value]; renderSettings(); } },
-      ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
-      rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null, h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: "2.1" })),
-    field("Air shelf 10 kHz", num(c, "air_db", null, 0.5), h("span", { class: "muted" }, "dB")),
-    field("Width (side)", num(c, "widen_db", null, 0.5), h("span", { class: "muted" }, "dB above 150 Hz")),
-    h("h3", {}, "Level"),
+    h("h3", { class: "sub" }, "Dynamics"),
     field("Compression", toggle("on", !!c.compress, (on) => c.compress = on ? { thr_db: -36, ratio: 2 } : null)),
     c.compress ? field("", h("span", { class: "muted" }, "thr"), num(c.compress, "thr_db", null, 1), h("span", { class: "muted" }, "ratio"), num(c.compress, "ratio", null, 0.1)) : null,
-    field("Downward ride", toggle("on (keeps quiet parts, lowers peaks)", !!c.ride, (on) => c.ride = on ? { thr_db: -26, ratio: 1.8 } : null)),
-    c.ride ? field("", h("span", { class: "muted" }, "thr"), num(c.ride, "thr_db", null, 1), h("span", { class: "muted" }, "ratio"), num(c.ride, "ratio", null, 0.1)) : null,
-    field("Target", num(c, "target_lufs", null, 0.5), h("span", { class: "muted" }, "LUFS, ceiling"), num(c, "ceiling_db", null, 0.1), h("span", { class: "muted" }, "dBTP")),
-    h("h3", {}, "Raw JSON"),
+    h("h3", { class: "sub" }, "Raw JSON"),
     h("textarea", { rows: 8,
       onchange: (e) => { try { S.cfg = JSON.parse(e.target.value); refresh(); } catch (err) { status("JSON error: " + err.message); } } }, JSON.stringify(c, null, 1)),
   ].filter(Boolean));
+}
+
+// "custom" reverb starts from -14 unless the value is already a custom one (else the menu snaps back to slight/more)
+const customReverb = (v) => (v == null || v === -12 || v === -17 ? -14 : v);
+// ---------- sound presets and preferences ----------
+const presetList = () => Object.entries((S.prefs && S.prefs.presets) || {});
+HELP["Preference set"] = "Sets this piece's room reduction, opening, reverb, air, width, ride and loudness (the settings in " +
+  "this box) from a preference set, worked out for this recording: width only for a near-mono source, no room " +
+  "reduction for a very quiet room. It replaces what you set by hand in this box, after asking; times, repairs, " +
+  "tags and everything below stay. To hear them side by side, select a passage and click Compare sound sets.\n\n" + "PRESET_ABOUTS";
+// The set menu: built-in presets, then your named sets (Preferences > Save as set).
+function setOptions(selected) {
+  const sets = presetList(), mine = sets.filter(([, p]) => !p.builtin);
+  const opt = ([k, p]) => h("option", { value: k, selected: k === selected }, p.label);
+  return [h("optgroup", { label: "Presets" }, ...sets.filter(([, p]) => p.builtin).map(opt)),
+    mine.length ? h("optgroup", { label: "Your sets" }, ...mine.map(opt)) : null];
+}
+function setPickerRow() {
+  const sel = h("select", { "aria-label": "Preference set", onchange: async (e) => {
+    const ok = await applySet(e.target.value);
+    if (!ok) e.target.value = "";
+  } }, h("option", { value: "", selected: true }, "Choose a set to apply…"), ...setOptions(null));
+  return field("Preference set", sel);
+}
+const SET_KEYS = ["denoise", "opening", "reverb_wet_db", "air_db", "widen_db", "ride", "target_lufs", "ceiling_db"];
+const SET_NAMES = { denoise: "Room reduction", opening: "Opening reduction", reverb_wet_db: "Reverb", air_db: "Air",
+  widen_db: "Width", ride: "Downward ride", target_lufs: "Loudness target", ceiling_db: "Ceiling" };
+// Apply a preference set to this piece, after saying which of its settings it replaces. Returns whether it applied.
+async function applySet(id) {
+  const p = S.prefs.presets[id];
+  const r = await busy(`Working out "${p.label}" for this recording…`, () => api("/api/sound-preset", { path: S.path, preset: id }));
+  if (!r) return false;
+  const changes = SET_KEYS.filter((k) => !same(S.cfg[k], r.settings[k]))
+    .map((k) => `  ${SET_NAMES[k]}: ${valStr(S.cfg[k] ?? null, k)} → ${valStr(r.settings[k] ?? null, k)}`);
+  if (!changes.length) { status(`This piece already has the "${p.label}" settings.`); return false; }
+  if (!confirm(`Apply "${p.label}" to this piece?\n\nIt replaces these settings, including any you adjusted by hand:\n` +
+      changes.join("\n") + "\n\nTimes, repairs, tags, the noise sample and compression stay.")) return false;
+  Object.assign(S.cfg, clone(r.settings));
+  refresh();
+  status(`Applied "${p.label}" to this piece (${changes.length} setting${changes.length > 1 ? "s" : ""} changed).`);
+  return true;
+}
+
+// Compare sound sets: one variant of the selection per preference set, to switch between while playing.
+async function compareSets() {
+  const ex = previewExcerpt();
+  if (!ex) return;
+  const sets = presetList();
+  let n = 0;
+  await busy(`Rendering ${sets.length} sound sets…`, async () => {
+    for (const [id, p] of sets) {
+      n += 1;
+      status(`Rendering ${p.label} (${n} of ${sets.length})…`, true, $("#sel-status"));
+      const r = await api("/api/sound-preset", { path: S.path, preset: id });
+      await renderVariant(ex, Object.assign(clone(S.cfg), r.settings), p.label);
+    }
+    await saveProject(true);
+  }, { where: "#sel-status", button: "#btn-compare" });
+  const loud = sets.some(([, p]) => p.prefs.target_lufs != null && p.prefs.target_lufs !== (S.cfg.target_lufs ?? -19));
+  status(`Rendered ${sets.length} sound sets. Click one while playing to switch at the same moment.` +
+    (loud ? " Sets with a different loudness target play at that level: louder tends to sound better, so listen past it." : ""),
+    false, $("#sel-status"));
+}
+
+// What each preference does ("i") and what to choose (the note under it). The values are the defaults for new
+// projects and what the recommendations suggest; each piece keeps its own settings.
+const PREF_HELP = {
+  "Loudness target": "How loud new masters are, in LUFS, measured over the music only (applause and room before and after " +
+    "don't count). The recommendations and new projects use it; each piece can still have its own target in Settings.",
+  "True-peak ceiling": "The highest a peak may go after the loudness gain, in dBTP (true peak, which includes the peaks " +
+    "between samples). A look-ahead limiter catches anything above it.",
+  "Downward ride": "A slow level ride that only turns down: passages above the threshold come down by the ratio before the " +
+    "loudness gain, so a loud piece can reach a higher target with less limiting, and quiet passages stay where they are.",
+  "Reverb": "The synthetic hall added to new projects, in dB of hall relative to the direct sound. Slight is -17, more is -12. " +
+    "Off adds none.",
+  "Air shelf": "Raises everything above about 10 kHz, for the openness distant microphones lose. 0 is off.",
+  "Width": "Raises the side (left minus right) above 150 Hz by this many dB, but only for recordings whose left/right " +
+    "correlation is above the threshold: those that sound nearly mono. 0 never widens.",
+  "Room reduction": "The room-noise reduction suggested for new projects. Light treats hiss above about 900 Hz, up to 6 dB; " +
+    "stronger reaches down to about 60 Hz rumble, up to 9 dB. Off suggests none.",
+  "Quiet room": "Rooms quieter than this at master level get no room reduction suggested: at that level, any reduction risks " +
+    "the sound for little gain.",
+  "Opening over": "For a quiet opening, the extra reduction raises its noise estimate by this many dB (more reduction).",
+  "Room before music": "How much room sound to keep before the first note; the master fades in over it.",
+  "Applause duck": "How far applause is turned down as it starts, so it doesn't sound louder than the music or make the " +
+    "limiter react to it.",
+  "Applause fade": "How long the applause fades out after the duck, before the reverb rings out.",
+  "Detected times": "Whether new projects start with the detected music start and end, applause duck and fade-out applied. " +
+    "Off: a new project covers the whole file and the detected times wait for you to check and apply them.",
+};
+const PREF_NOTE = {
+  "Loudness target": "Default -19. Spotify and YouTube play at about -14, Apple Music at -16; classical releases often sit " +
+    "between -18 and -23. Lower keeps more dynamics and needs less limiting.",
+  "True-peak ceiling": "Default -1.3. Streaming services ask for -1 or lower. The website MP3 always uses -1.6.",
+  "Downward ride": "Default off. -26 dB and 1.8 kept a quiet opening untouched when a loud piece went to -14.",
+  "Reverb": "Default more (-12). Slight for a room with some warmth; off when the hall already sounds right.",
+  "Air shelf": "Default +1.5. Up to about 3; more also brings up hiss.",
+  "Width": "Default +3 dB, only above 0.9 correlation (near mono). Wider recordings are left alone.",
+  "Room reduction": "Default stronger. Light if stronger makes soft high notes sound dull.",
+  "Quiet room": "Default -75 dBFS. Raise it (e.g. -70) to leave more rooms untouched.",
+  "Opening over": "Default 3 dB. Lower it to 1.5 if soft opening notes suffer.",
+  "Room before music": "Default 1 s.",
+  "Applause duck": "Default -6 dB.",
+  "Applause fade": "Default 5 s; 4 to 6 s sounds natural.",
+  "Detected times": "Default off: check the detected times on the waveform first.",
+};
+function prefNum(P, key, step, opts = {}) {
+  const v = opts.idx ? (P[key] || {})[opts.idx] : P[key];
+  return h("input", { type: "number", step, value: v ?? "", class: opts.cls || "", "aria-label": opts.label || key, onchange: (e) => {
+    const x = e.target.value === "" ? null : parseFloat(e.target.value);
+    if (opts.idx) P[key] = Object.assign({}, P[key], { [opts.idx]: x }); else P[key] = x;
+  } });
+}
+function openPrefs() {
+  const info = S.prefs, P = clone(info.prefs);
+  const dlg = $("#prefs-dlg");
+  const unit = (t) => h("span", { class: "muted" }, t);
+  const pf = (label, ...kids) => infoField(label, PREF_HELP[label], PREF_NOTE[label], kids);
+  function body() {
+    const rv = P.reverb_wet_db == null ? "off" : P.reverb_wet_db === -12 ? "more" : P.reverb_wet_db === -17 ? "slight" : "custom";
+    if (!info.presets[S.prefsPreset]) S.prefsPreset = "concert_hall";
+    const presetSel = h("select", { "aria-label": "Set to start from" }, ...setOptions(S.prefsPreset));
+    const aboutOf = (k) => info.presets[k].about || (info.presets[k].builtin ? "" : "Your set. Fill in to load it, change what you like, then Save as set with the same name to update it.");
+    const about = h("p", { class: "note" }, aboutOf(presetSel.value));
+    presetSel.onchange = () => { S.prefsPreset = presetSel.value; redraw(); };
+    const mine = !info.presets[presetSel.value].builtin;
+    return [
+      h("div", { class: "prefs-head" }, h("button", { type: "button", class: "dlg-close", "aria-label": "Close preferences",
+          title: "Close without saving (Esc)", onclick: () => dlg.close() }, "×"), h("h2", {}, "Preferences"),
+        h("p", { class: "muted" }, "Defaults for new projects and for the recommendations. Pieces you've already started " +
+          "keep their own settings; their recommendation cards show where these differ.")),
+      h("div", { class: "field preset-pick" }, h("label", {}, "Start from"),
+        h("div", { class: "inline" }, presetSel, h("button", { type: "button", class: "small", onclick: () => {
+          Object.assign(P, clone(info.presets[presetSel.value].prefs)); redraw();
+          $("#prefs-status").textContent = `Filled in "${info.presets[presetSel.value].label}". Save as my defaults, or Save as set.`;
+        } }, "Fill in"),
+          mine ? h("button", { type: "button", class: "quiet small", onclick: async () => {
+            const name = info.presets[presetSel.value].label;
+            if (!confirm(`Delete the set "${name}"? This can't be undone.`)) return;
+            try {
+              const r = await api("/api/pref-sets/delete", { path: name });
+              info.presets = r.presets; S.prefsPreset = "concert_hall"; redraw();
+              $("#prefs-status").textContent = `Deleted "${name}".`;
+            } catch (e) { $("#prefs-status").textContent = e.message; }
+          } }, "Delete") : null), about),
+      h("h3", {}, "Level"),
+      pf("Loudness target", prefNum(P, "target_lufs", 0.5), unit("LUFS")),
+      pf("True-peak ceiling", prefNum(P, "ceiling_db", 0.1), unit("dBTP")),
+      pf("Downward ride", h("label", { class: "chk" }, h("input", { type: "checkbox", checked: !!P.ride, onchange: (e) => {
+          P.ride = e.target.checked ? { thr_db: -26, ratio: 1.8 } : null; redraw(); } }), "on"),
+        P.ride ? [unit("thr"), prefNum(P, "ride", 1, { idx: "thr_db", cls: "narrow", label: "Ride threshold" }), unit("dB, ratio"),
+          prefNum(P, "ride", 0.1, { idx: "ratio", cls: "narrow", label: "Ride ratio" })] : null),
+      h("h3", {}, "Space and tone"),
+      pf("Reverb", h("select", { "aria-label": "Reverb", onchange: (e) => {
+          P.reverb_wet_db = { off: null, slight: -17, more: -12, custom: customReverb(P.reverb_wet_db) }[e.target.value]; redraw(); } },
+        ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
+        rv === "custom" ? [prefNum(P, "reverb_wet_db", 0.5, { cls: "narrow" }), unit("dB")] : null),
+      pf("Air shelf", prefNum(P, "air_db", 0.5), unit("dB at 10 kHz")),
+      pf("Width", prefNum(P, "widen_db", 0.5, { cls: "narrow" }), unit("dB, when L/R correlation is above"),
+        prefNum(P, "widen_corr_above", 0.01, { cls: "narrow", label: "Correlation threshold" })),
+      h("h3", {}, "Room noise"),
+      pf("Room reduction", h("select", { "aria-label": "Room reduction", onchange: (e) => {
+          P.denoise_default = e.target.value === "off" ? null : e.target.value; } },
+        ...["off", "light", "stronger"].map((o) => h("option", { value: o, selected: o === (P.denoise_default ?? "off") }, o)))),
+      pf("Quiet room", unit("leave alone below"), prefNum(P, "quiet_room_at_target_db", 1, { cls: "narrow" }), unit("dBFS at master level")),
+      pf("Opening over", prefNum(P, "opening_over_db", 0.5, { cls: "narrow" }), unit("dB")),
+      h("h3", {}, "Start and end"),
+      pf("Room before music", prefNum(P, "head_room_s", 0.1, { cls: "narrow" }), unit("s")),
+      pf("Applause duck", prefNum(P, "duck_db_ensemble", 1, { cls: "narrow" }), unit("dB")),
+      pf("Applause fade", prefNum(P, "applause_fade_s", 0.5, { cls: "narrow" }), unit("s")),
+      pf("Detected times", h("label", { class: "chk" }, h("input", { type: "checkbox", checked: !!P.auto_timing,
+        onchange: (e) => { P.auto_timing = e.target.checked; } }), "apply to new projects")),
+      h("p", { class: "muted prefs-path" }, `Saved in ${info.path}`),
+      saveAs ? h("div", { class: "save-as" },
+        h("label", { for: "set-name" }, "Name of the new set"),
+        h("input", { id: "set-name", type: "text", maxlength: 40, placeholder: "e.g. Small church, dry room", value: saveAs.name,
+          oninput: (e) => { saveAs.name = e.target.value; },
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); saveSet(); } } }),
+        h("button", { type: "button", class: "primary small", onclick: saveSet }, "Save set"),
+        h("button", { type: "button", class: "small", onclick: () => { saveAs = null; redraw(); } }, "Cancel")) : null,
+      h("div", { class: "prefs-foot" },
+        h("button", { type: "button", class: "quiet small", onclick: () => {
+          Object.assign(P, clone(info.defaults)); redraw();
+          $("#prefs-status").textContent = "Filled in the Hallnotes defaults. Save to keep them.";
+        } }, "Reset to defaults"),
+        h("span", { id: "prefs-status", class: "muted", role: "status", "aria-live": "polite" }),
+        h("button", { type: "button", onclick: () => dlg.close() }, "Cancel"),
+        h("button", { type: "button", title: "Keep these values as a named set, to apply to pieces or start from later",
+          onclick: () => { saveAs = { name: "" }; redraw(); $("#set-name").focus(); } }, "Save as set…"),
+        h("button", { type: "button", class: "primary", title: "Use these values for new projects and the recommendations",
+          onclick: savePrefs }, "Save as my defaults")),
+    ];
+  }
+  let saveAs = null;
+  async function saveSet() {
+    const name = saveAs.name.trim().replace(/\s+/g, " ");
+    if (!name) { $("#prefs-status").textContent = "Give the set a name first."; $("#set-name").focus(); return; }
+    if (info.presets["u:" + name] && !confirm(`Replace your set "${name}" with these values?`)) return;
+    try {
+      const r = await api("/api/pref-sets", { name, values: P });
+      info.presets = r.presets; S.prefsPreset = r.id; saveAs = null; redraw();
+      $("#prefs-status").textContent = `Saved the set "${name}". It's in the menus here and in Settings.`;
+      renderSettings();
+    } catch (e) { $("#prefs-status").textContent = e.message; }
+  }
+  function redraw() { const keep = dlg.scrollTop; dlg.replaceChildren(...body().filter(Boolean)); dlg.scrollTop = keep; }
+  async function savePrefs() {
+    try {
+      const r = await api("/api/prefs", { values: P }, "PUT");
+      S.prefs.prefs = r.prefs;
+      dlg.close();
+      if (S.path && S.a) {
+        const rr = await api("/api/recommend", { path: S.path });
+        S.recs = rr.recommendations; renderRecs();
+        status("Preferences saved. The recommendations follow them; this piece's settings are unchanged.");
+      } else status("Preferences saved.");
+    } catch (e) { $("#prefs-status").textContent = e.message; }
+  }
+  redraw();
+  dlg.showModal();
 }
 
 // ---------- repairs ----------
@@ -934,29 +1192,40 @@ function summary(c) {
     c.compress ? `comp ${c.compress.ratio}:1` : null, c.ride ? `ride ${c.ride.thr_db}/${c.ride.ratio}` : null,
     `${c.target_lufs} LUFS`, `${(c.repairs || []).filter((r) => r.enabled !== false).length} repairs`].filter(Boolean).join(" · ");
 }
-async function renderPreview() {
-  // only the part in the master: a trimmed head or tail isn't rendered, and the original must match the variant
+// The selection, limited to the part in the master (a trimmed head or tail isn't rendered, and the original must
+// match the variant), with its excerpt shown. null (with a message) if too little of it is in the master.
+function previewExcerpt() {
   const tr = effTrim(S.cfg) || [], t0 = tr[0] || 0, t1 = tr[1] || S.a.duration;
   const ex = [Math.max(S.sel[0], t0), Math.min(S.sel[1], t1)].map(r2);
   if (ex[1] - ex[0] < 0.2) {
     status(`The selection is outside the master, which runs from ${fmt(t0)} to ${fmt(t1)} (it starts just before the music span). Select a passage inside it.`, false, $("#sel-status"));
-    return;
+    return null;
   }
   if (ex[0] !== r2(S.sel[0]) || ex[1] !== r2(S.sel[1])) { S.sel = ex.slice(); updateSel(); drawWave(); }
   let i = S.excerpts.findIndex((e) => e.excerpt[0] === ex[0] && e.excerpt[1] === ex[1]);
   if (i < 0) { S.excerpts.push({ excerpt: ex, items: [] }); i = S.excerpts.length - 1; }
   showExcerpt(i);
+  return ex;
+}
+// Render one variant of the excerpt with cfg; name (a preference set) goes before its summary.
+async function renderVariant(ex, cfg, name) {
+  const label = String.fromCharCode(65 + S.variants.filter((v) => !v.original).length);
+  const r = await api("/api/preview", { path: S.path, config: cfg, excerpt: ex, label });
+  const t = new Date().toISOString();
+  if (!S.variants.some((v) => v.original)) S.variants.unshift({ original: true, label: "O", url: r.original_url, file: r.original_file,
+    sum: `Original recording, level-matched to ${r.label}`, rendered: t });
+  const rp = r.report;
+  S.variants.push({ label: r.label, url: r.url, file: r.file, cfg: clone(cfg), sum: (name ? `${name}: ` : "") + summary(cfg), report: rp, rendered: t,
+    met: `${rp.lufs} LUFS, peak ${rp.true_peak} dBTP, limiter ${rp.limiter_max_db} dB`,
+    title: "Measured on this excerpt; the loudness gain comes from the whole piece." });
+  selectVariant(S.variants.length - 1, true);
+}
+async function renderPreview() {
+  const ex = previewExcerpt();
+  if (!ex) return;
   const label = String.fromCharCode(65 + S.variants.filter((v) => !v.original).length);
   await busy(`Rendering variant ${label}…`, async () => {
-    const r = await api("/api/preview", { path: S.path, config: S.cfg, excerpt: ex, label });
-    const t = new Date().toISOString();
-    if (!S.variants.some((v) => v.original)) S.variants.unshift({ original: true, label: "O", url: r.original_url, file: r.original_file,
-      sum: "Original recording, level-matched to A", rendered: t });
-    const rp = r.report;
-    S.variants.push({ label: r.label, url: r.url, file: r.file, cfg: clone(S.cfg), sum: summary(S.cfg), report: rp, rendered: t,
-      met: `${rp.lufs} LUFS, peak ${rp.true_peak} dBTP, limiter ${rp.limiter_max_db} dB`,
-      title: "Measured on this excerpt; the loudness gain comes from the whole piece." });
-    selectVariant(S.variants.length - 1, true);
+    await renderVariant(ex, S.cfg);
     await saveProject(true);
   }, { where: "#sel-status", button: "#btn-preview" });
 }

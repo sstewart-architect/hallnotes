@@ -9,6 +9,7 @@ preferences dict (DEFAULT_PREFS, overridable by a JSON file), so the rules encod
 and the preferences encode *taste*.
 """
 import json
+import sys
 from pathlib import Path
 
 DEFAULT_PREFS = {
@@ -30,7 +31,125 @@ DEFAULT_PREFS = {
     # Apply the detected music start/end (head cut, applause duck, fade-out, loudness span) to new projects.
     # Off: a new project covers the whole file; the detected times are offered to apply after checking them.
     "auto_timing": False,
+    "ride": None,                  # {"thr_db": -26, "ratio": 1.8}: downward-only ride, keeps quiet parts, lowers peaks
 }
+
+# What each preference may hold: the Preferences dialog and PUT /api/prefs accept nothing else.
+# (kind, low, high) for numbers; a tuple of choices for the rest. None in the choices means "off".
+PREF_SPEC = {
+    "target_lufs": ("num", -30.0, -8.0),
+    "ceiling_db": ("num", -6.0, 0.0),
+    "reverb_wet_db": ("num_or_none", -30.0, -3.0),
+    "air_db": ("num", 0.0, 6.0),
+    "compression": ("bool",),
+    "widen_corr_above": ("num", 0.5, 1.0),
+    "widen_db": ("num", 0.0, 6.0),
+    "quiet_room_at_target_db": ("num", -100.0, -50.0),
+    "denoise_default": ("choice", None, "light", "stronger"),
+    "opening_over_db": ("num", 0.0, 6.0),
+    "head_room_s": ("num", 0.0, 5.0),
+    "duck_db_ensemble": ("num", -30.0, 0.0),
+    "duck_db_loud_applause": ("num", -40.0, 0.0),
+    "applause_fade_s": ("num", 0.5, 20.0),
+    "duck_ramp_s": ("num", 0.005, 1.0),
+    "auto_timing": ("bool",),
+    "ride": ("ride",),
+}
+
+# Sound presets: named sets of preferences for a kind of sound. In Preferences one fills in the defaults for new
+# projects; in Settings one is applied to the current piece (the rules then decide per recording, e.g. widening
+# only a near-mono source). Each covers the same keys, so switching presets never leaves a value from another.
+SOUND_PRESETS = {
+    "concert_hall": {
+        "label": "Concert hall",
+        "about": "Hallnotes' defaults, from the composer's own mastering decisions across many concerts: a synthetic "
+                 "hall at -12 dB (RT60 2.1 s), +1.5 dB air at 10 kHz, stronger room reduction, no compression, "
+                 "-19 LUFS with a -1.3 dBTP ceiling. -19 was chosen over -16 and -14 even for loud sources, to keep "
+                 "the dynamics and room noise low.",
+        "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": -12, "air_db": 1.5, "widen_db": 3.0,
+                  "denoise_default": "stronger", "ride": None},
+    },
+    "intimate": {
+        "label": "Intimate",
+        "about": "Less hall, closer sound: 'slight' reverb (-17 dB) and +1 dB air, otherwise as Concert hall. For solo "
+                 "and chamber music in a room that already has some warmth. It's the 'slight' alternative offered "
+                 "in the opening comparisons.",
+        "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": -17, "air_db": 1.0, "widen_db": 3.0,
+                  "denoise_default": "stronger", "ride": None},
+    },
+    "natural": {
+        "label": "Natural, no additions",
+        "about": "Nothing added: no synthetic reverb, air or widening, and only light room reduction (above about "
+                 "900 Hz). Closest to what the microphones heard. For auditions and competitions that forbid "
+                 "processing beyond level, archival copies, or a hall that already sounds right.",
+        "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": None, "air_db": 0.0, "widen_db": 0.0,
+                  "denoise_default": "light", "ride": None},
+    },
+    "streaming": {
+        "label": "Louder for streaming",
+        "about": "-14 LUFS, the level Spotify and YouTube play everything at, so it doesn't sound quieter than the "
+                 "track before it. A slow downward ride (threshold -26 dB, ratio 1.8) takes the loudest passages down "
+                 "first, so the limiter works less and quiet openings keep their level; it was used this way on a "
+                 "loud orchestral premiere mastered at -14. Hall, air and width as Concert hall.",
+        "prefs": {"target_lufs": -14.0, "ceiling_db": -1.3, "reverb_wet_db": -12, "air_db": 1.5, "widen_db": 3.0,
+                  "denoise_default": "stronger", "ride": {"thr_db": -26.0, "ratio": 1.8}},
+    },
+}
+# The piece's settings a sound preset sets (Settings > Sound preset)
+PRESET_SETTINGS = ("denoise", "opening", "widen_db", "reverb_wet_db", "air_db", "ride", "target_lufs", "ceiling_db")
+
+
+def user_prefs_path():
+    """Where the Preferences dialog saves: shared by the Mac app and `hallnotes serve` (unless --prefs names another)."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Hallnotes" / "preferences.json"
+    return Path.home() / ".config" / "hallnotes" / "preferences.json"
+
+
+def check_prefs(values):
+    """Validate preferences from the page: known keys, sensible values. Returns a clean dict or raises ValueError."""
+    out = {}
+    for k, v in values.items():
+        if k not in PREF_SPEC:
+            raise ValueError(f"unknown preference {k!r}")
+        kind = PREF_SPEC[k][0]
+        if kind in ("num", "num_or_none"):
+            if v is None and kind == "num_or_none":
+                out[k] = None
+                continue
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise ValueError(f"{k} must be a number")
+            lo, hi = PREF_SPEC[k][1:]
+            if not lo <= v <= hi:
+                raise ValueError(f"{k} must be between {lo} and {hi}")
+            out[k] = float(v)
+        elif kind == "bool":
+            if not isinstance(v, bool):
+                raise ValueError(f"{k} must be true or false")
+            out[k] = v
+        elif kind == "choice":
+            if v not in PREF_SPEC[k][1:]:
+                raise ValueError(f"{k} must be one of {PREF_SPEC[k][1:]}")
+            out[k] = v
+        elif kind == "ride":
+            if v is not None:
+                if not isinstance(v, dict) or set(v) != {"thr_db", "ratio"}:
+                    raise ValueError("ride must be off or {thr_db, ratio}")
+                thr, ratio = v["thr_db"], v["ratio"]
+                if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (thr, ratio)) \
+                        or not (-60 <= thr <= 0 and 1 <= ratio <= 10):
+                    raise ValueError("ride: thr_db -60 to 0, ratio 1 to 10")
+                v = {"thr_db": float(thr), "ratio": float(ratio)}
+            out[k] = v
+    return out
+
+
+def save_prefs(values, path):
+    """Write only the preferences that differ from the defaults, so later changes to a default still reach you."""
+    p = Path(path)
+    clean = check_prefs(values)
+    _write_json(p, {k: v for k, v in clean.items() if v != DEFAULT_PREFS.get(k)})
+    return load_prefs(p)
 
 
 def ts(t):
@@ -44,6 +163,51 @@ def load_prefs(path=None):
     if path and Path(path).exists():
         p.update(json.loads(Path(path).read_text()))
     return p
+
+
+def preset_settings(a, prefs, values):
+    """The current piece's settings for a preference set: the rules run on this recording with the set's values."""
+    _, cfg = recommend(dict(a), dict(prefs, **values))
+    return {k: cfg[k] for k in PRESET_SETTINGS}
+
+
+# Preference sets you name (Preferences > Save as set): {name: preferences}, in their own file next to the
+# preferences file. Each set holds every preference, as it was in the dialog when saved.
+def load_sets(path):
+    try:
+        d = json.loads(Path(path).read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_set(path, name, values):
+    name = " ".join(str(name).split())
+    if not name or len(name) > 40:
+        raise ValueError("a set needs a name of 1 to 40 characters")
+    if name.casefold() in {p["label"].casefold() for p in SOUND_PRESETS.values()}:
+        raise ValueError(f"'{name}' is a built-in preset's name; choose another")
+    sets = load_sets(path)
+    sets[name] = dict(DEFAULT_PREFS, **check_prefs(values))
+    _write_json(path, sets)
+    return name, sets
+
+
+def delete_set(path, name):
+    sets = load_sets(path)
+    if name not in sets:
+        raise ValueError(f"there is no set called '{name}'")
+    del sets[name]
+    _write_json(path, sets)
+    return sets
+
+
+def _write_json(path, d):
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1) + "\n")
+    tmp.replace(p)
 
 
 def rec(rid, setting, value, reason, evidence=None, level="suggest"):
@@ -124,9 +288,15 @@ def recommend(a, prefs=None):
                      f"The room is very quiet: about {room_t} dBFS at master level. Try NO room reduction first "
                      "and compare with the stronger setting; at this level any reduction risks the sound for little gain.",
                      dict(room_dbfs=a["room_dbfs"], room_at_target=room_t)))
+    elif P["denoise_default"] is None:
+        R.append(rec("denoise", "denoise", None,
+                     f"Room at about {room_t} dBFS at master level; your preferences turn room reduction off.",
+                     dict(room_dbfs=a["room_dbfs"], room_at_target=room_t), "info"))
     else:
+        how = ("stronger band reduction (down to ~60 Hz rumble)" if P["denoise_default"] == "stronger"
+               else "light band reduction (above about 900 Hz)")
         R.append(rec("denoise", "denoise", P["denoise_default"],
-                     f"Room at about {room_t} dBFS at master level: stronger band reduction (down to ~60 Hz rumble).",
+                     f"Room at about {room_t} dBFS at master level: {how}.",
                      dict(room_dbfs=a["room_dbfs"], room_at_target=room_t)))
         if onset < 60:
             o = dict(region=nr or a["quietest_second"], over_db=P["opening_over_db"], end=round(onset + 10, 1))
@@ -137,7 +307,10 @@ def recommend(a, prefs=None):
 
     # --- stereo ---
     corr = a["lr_correlation"]
-    if corr > P["widen_corr_above"]:
+    if corr > P["widen_corr_above"] and not P["widen_db"]:
+        R.append(rec("widen", "widen_db", 0, f"L/R correlation {corr} (near mono), but your preferences add no width.",
+                     dict(corr=corr), "info"))
+    elif corr > P["widen_corr_above"]:
         R.append(rec("widen", "widen_db", P["widen_db"],
                      f"L/R correlation {corr} (near mono): add {P['widen_db']} dB side above 150 Hz.", dict(corr=corr)))
     else:
@@ -145,9 +318,20 @@ def recommend(a, prefs=None):
                      dict(corr=corr), "info"))
 
     # --- tone, space, dynamics ---
-    R.append(rec("reverb", "reverb_wet_db", P["reverb_wet_db"],
-                 f"Synthetic hall at {P['reverb_wet_db']} dB wet (RT60 2.1 s; nothing below 180 Hz feeds it)."))
-    R.append(rec("air", "air_db", P["air_db"], f"+{P['air_db']} dB high shelf at 10 kHz."))
+    if P["reverb_wet_db"] is None:
+        R.append(rec("reverb", "reverb_wet_db", None, "No synthetic hall: your preferences add no reverb.", level="info"))
+    else:
+        R.append(rec("reverb", "reverb_wet_db", P["reverb_wet_db"],
+                     f"Synthetic hall at {P['reverb_wet_db']:g} dB wet (RT60 2.1 s; nothing below 180 Hz feeds it)."))
+    if P["air_db"]:
+        R.append(rec("air", "air_db", P["air_db"], f"+{P['air_db']:g} dB high shelf at 10 kHz."))
+    else:
+        R.append(rec("air", "air_db", 0, "No air shelf: your preferences add none.", level="info"))
+    if P["ride"]:
+        R.append(rec("ride", "ride", dict(P["ride"]),
+                     f"Downward-only ride (threshold {P['ride']['thr_db']:g} dB RMS, ratio {P['ride']['ratio']:g}): the "
+                     "loudest passages come down slowly before the loudness gain, so the limiter works less and quiet "
+                     "parts keep their level."))
     if not P["compression"]:
         R.append(rec("compress", "compress", None, "No compression: it lifts room noise in quiet passages.", level="info"))
     R.append(rec("loudness", "target_lufs", P["target_lufs"],
@@ -197,6 +381,7 @@ def recommend(a, prefs=None):
         "music": [onset, end] if auto else [0.0, round(dur, 2)],
         "widen_db": next(r["value"] for r in R if r["id"] == "widen"),
         "reverb_wet_db": P["reverb_wet_db"], "air_db": P["air_db"], "compress": None,
+        "ride": dict(P["ride"]) if P["ride"] else None,
         "target_lufs": P["target_lufs"], "ceiling_db": P["ceiling_db"],
         "duck": duck, "fade_out": fade_out, "repairs": [],
     }
