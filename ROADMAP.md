@@ -35,6 +35,7 @@
 - [x] CLI: serve / analyze / render
 
 ## Next
+- [ ] Choose which profiles Compare profiles renders, remembered per project (many projects only need a few)
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls)
 - [ ] Performer credits for the showcase clips
 - [ ] A spectrogram lane under the waveform
