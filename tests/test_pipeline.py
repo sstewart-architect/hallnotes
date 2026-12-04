@@ -533,3 +533,25 @@ def test_recording_streams_with_range_requests(raw):
     r = client.get(f"/api/recording?path={name}", headers={"Range": "bytes=1000-1999"})
     assert r.status_code == 206 and len(r.content) == 1000 and r.headers["content-type"] == "audio/wav"
     assert client.get("/api/recording?path=../../etc/passwd").status_code in (400, 403, 404)
+
+
+def test_remove_variants_only_touches_this_recordings_variants(raw):
+    """Remove variants: deletes the named variant files, drops excerpt folders left empty, ignores anything outside."""
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from hallnotes import project, server
+    server.STATE["root"] = Path(raw).parent.resolve()
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    d1, d2 = project.excerpt_dir(raw, 1.0, 2.0), project.excerpt_dir(raw, 3.0, 4.0)
+    for d in (d1, d2):
+        d.mkdir(parents=True, exist_ok=True)
+        for name in ("O.wav", "A.wav", "B.wav"):
+            (d / name).write_bytes(b"RIFF")
+    outside = Path(raw).parent / "keep.wav"
+    outside.write_bytes(b"RIFF")
+    rel = lambda p: project.rel(raw, p)
+    files = [rel(d1 / "B.wav"), rel(d2 / "O.wav"), rel(d2 / "A.wav"), rel(d2 / "B.wav"), "../keep.wav", "../" + Path(raw).name]
+    r = client.post("/api/variants/delete", json={"path": Path(raw).name, "files": files})
+    assert r.status_code == 200 and r.json()["removed"] == 4
+    assert (d1 / "A.wav").is_file() and not (d1 / "B.wav").exists() and not d2.exists()
+    assert outside.is_file() and Path(raw).is_file()

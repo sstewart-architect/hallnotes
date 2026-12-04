@@ -178,6 +178,24 @@ def remove_variants(src):
     return n
 
 
+def remove_variant_files(src, rels):
+    """Delete preview variants' audio: paths relative to the hallnotes folder, as the project stores them. Only .wav
+    files inside this recording's own variants/ folder are touched; excerpt folders left empty go too. Returns how many
+    files were removed."""
+    base = (work_dir(src) / "variants").resolve()
+    n = 0
+    for r in rels:
+        p = (folder(src) / str(r)).resolve()
+        if base in p.parents and p.suffix.lower() == ".wav" and p.is_file():
+            p.unlink()
+            n += 1
+    if base.is_dir():
+        for d in base.glob("excerpt-*"):
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+    return n
+
+
 def archive(src):
     """Start fresh: move the project file into history/ as archived-<last saved>, kept for good.
     Exports stay where they are. Returns the archived path, or None if there was no project."""

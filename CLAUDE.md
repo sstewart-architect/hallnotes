@@ -43,6 +43,9 @@ hallnotes serve --root ~/Documents/recordings/my_compositions --prefs private/pr
 ```
 
 ## Conventions
+- Before starting a change, ask the questions whose answers would change what you build: who it's for, how it
+  should behave in edge cases, what it should be called, what existing work it touches. Ask them together, up front,
+  with a recommended answer for each. Don't ask about things you can find out from the code or decide by convention.
 - Measure loudness only through `measure.lufs` (temp file per call, safe in parallel).
 - Max 2 concurrent full renders (memory). The server enforces it with a semaphore.
 - Recommendations must cite the measurement behind them; targets/thresholds belong in prefs, not in rule code.

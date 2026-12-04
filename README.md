@@ -236,8 +236,9 @@ past it. **Use this sound** on a variant switches the piece to that profile.
 the Sound profile box. Each value has an **i** button explaining it and a suggestion under it. **Save as my
 defaults** changes what new pieces start with and what the recommendations suggest. Pieces already started keep
 their settings; a piece that uses My defaults offers **Update** to take the new values. **Save as profile…** keeps
-the values under a name (a profile needs one) instead, for the Profile menu and Compare profiles. Select a profile in
-**Start from** to load it, change it and save it again, or delete it.
+the values under a name (a profile needs one) instead, for the Profile menu and Compare profiles. To start from
+another profile, or to change one of yours, choose it in **Load values from**: its values fill the fields (nothing is
+saved yet), and it asks first if that would replace changes you haven't saved.
 
 My defaults are saved in `~/Library/Application Support/Hallnotes/preferences.json` (on Linux,
 `~/.config/hallnotes/preferences.json`), shared by the Mac app, `hallnotes serve` and `hallnotes analyze`. Only

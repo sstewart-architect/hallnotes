@@ -140,6 +140,11 @@ class PathReq(BaseModel):
     path: str
 
 
+class FilesReq(BaseModel):
+    path: str
+    files: list[str] = []
+
+
 class CfgReq(BaseModel):
     path: str
     config: dict = {}
@@ -483,6 +488,12 @@ def api_save_project(req: ProjectReq):
         raise HTTPException(409, {"message": str(c), "current_modified": c.current_modified})
     saved = json.loads(pf.read_text())
     return {"saved": _rel_root(pf), "modified": saved["modified"], "revision": saved["revision"]}
+
+
+@app.post("/api/variants/delete")
+def api_delete_variants(req: FilesReq):
+    """Remove preview variants (their audio in the recording's variants folder). The project itself is saved by the page."""
+    return {"removed": project.remove_variant_files(_safe(req.path), req.files)}
 
 
 @app.post("/api/project/start-fresh")

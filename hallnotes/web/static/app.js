@@ -187,13 +187,14 @@ function saveOnLeave() {
 const when = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
 // variants as stored in the project file <-> as shown
 function fromStored(v) {
-  return { label: v.label, original: !!v.original, url: v.url, file: v.file, missing: !!v.missing, cfg: v.settings,
+  return { label: v.label, original: !!v.original, url: v.url, file: v.file, missing: !!v.missing, cfg: v.settings, set: v.set,
     sum: v.summary, met: v.metrics, report: v.report, rendered: v.rendered,
     title: v.original ? "" : "Measured on this excerpt; the loudness gain comes from the whole piece." };
 }
 function toStored(v) {
   const o = { label: v.label, file: v.file, summary: v.sum, rendered: v.rendered };
   if (v.original) o.original = true; else Object.assign(o, { settings: v.cfg, metrics: v.met, report: v.report });
+  if (v.set) o.set = v.set;   // a Compare profiles variant: "use this sound" switches to that profile
   return o;
 }
 // Saves from this window run one after another, so an autosave and a click can't race into a false conflict.
@@ -946,7 +947,8 @@ function syncSound() {
 }
 function setPickerRow() {
   const s = S.sound || { set: "custom" }, isCustom = s.set === "custom";
-  const sel = h("select", { id: "set-pick", "aria-label": "Sound profile", onchange: (e) => useSound(e.target.value) },
+  // after a choice the menu lets go of the keyboard: in Safari, arrow keys or a letter on a focused menu choose again
+  const sel = h("select", { id: "set-pick", "aria-label": "Sound profile", onchange: (e) => { e.target.blur(); useSound(e.target.value); } },
     s.custom || isCustom ? h("option", { value: "custom", selected: isCustom }, "Custom (your own values)") : null,
     ...setOptions(isCustom ? null : s.set));
   const customize = !isCustom && !s.custom
@@ -965,12 +967,13 @@ function setPickerRow() {
 // Use a preset, your set or Custom. Custom is kept while a set is used, so nothing is lost and nothing is asked.
 async function useSound(id) {
   if (!S.sound) return;
+  const was = S.sound.set;
   keepOpening();
   if (id === "custom") {
     const next = withSet(S.cfg, S.sound.custom || soundOf(S.cfg));
     S.sound.set = "custom";
     for (const k of SET_KEYS) S.cfg[k] = next[k];
-    refresh(); status("Using your Custom sound settings.");
+    refresh(); status("Using your Custom sound settings."); undoSound(was);
     return true;
   }
   const p = S.prefs.presets[id], sets = await busy(`Working out "${p.label}" for this recording…`, setsForPiece);
@@ -979,8 +982,13 @@ async function useSound(id) {
   for (const k of SET_KEYS) S.cfg[k] = next[k];
   Object.assign(S.sound, { set: id, applied: soundOf(S.cfg) });
   refresh();
-  status(`Using "${p.label}".` + (S.sound.custom ? " Your Custom settings are kept: choose Custom to go back to them." : ""));
+  status(`Using "${p.label}".` + (S.sound.custom ? " Your Custom settings are kept." : "")); undoSound(was);
   return true;
+}
+// An Undo after the status line, back to the profile the piece used before (Custom values are kept, so nothing is lost).
+function undoSound(was) {
+  if (!was || was === S.sound.set) return;
+  $("#status").append(" ", h("button", { class: "small", onclick: (e) => { e.currentTarget.remove(); useSound(was); } }, "Undo"));
 }
 function customizeSound() {
   Object.assign(S.sound, { set: "custom", custom: soundOf(S.cfg), applied: null });
@@ -1065,16 +1073,26 @@ function prefNum(P, key, step, opts = {}) {
 }
 function openPrefs() {
   const info = S.prefs, P = clone(info.prefs);
+  S.prefsPreset = "defaults";   // the fields open with My defaults
+  let loaded = clone(P);        // the values last loaded, to tell whether the fields have unsaved changes
   const dlg = $("#prefs-dlg");
   const unit = (t) => h("span", { class: "muted" }, t);
   const pf = (label, ...kids) => infoField(label, PREF_HELP[label], PREF_NOTE[label], kids);
   function body() {
     const rv = P.reverb_wet_db == null ? "off" : P.reverb_wet_db === -12 ? "more" : P.reverb_wet_db === -17 ? "slight" : "custom";
     if (!info.presets[S.prefsPreset]) S.prefsPreset = "defaults";
-    const presetSel = h("select", { "aria-label": "Profile to start from" }, ...setOptions(S.prefsPreset));
-    const aboutOf = (k) => info.presets[k].about || (info.presets[k].builtin ? "" : "Your profile. Fill in to load it, change what you like, then Save as profile with the same name to update it.");
+    const presetSel = h("select", { "aria-label": "Load values from" }, ...setOptions(S.prefsPreset));
+    const aboutOf = (k) => info.presets[k].about || (info.presets[k].builtin ? "" : "Your profile. Change what you like, then Save as profile with the same name to update it.");
     const about = h("p", { class: "note" }, aboutOf(presetSel.value));
-    presetSel.onchange = () => { S.prefsPreset = presetSel.value; redraw(); };
+    // Choosing loads that profile's values into the fields below; nothing is saved until you click a Save button.
+    presetSel.onchange = () => {
+      const p = info.presets[presetSel.value];
+      if (!same(P, loaded) && !confirm(`Load "${p.label}" into the fields below? The changes you've made there, not saved yet, are replaced.`)) {
+        presetSel.value = S.prefsPreset; return;
+      }
+      Object.assign(P, clone(p.prefs)); loaded = clone(P); S.prefsPreset = presetSel.value; redraw();
+      $("#prefs-status").textContent = `Loaded "${p.label}". Change what you like, then save it below.`;
+    };
     const mine = !info.presets[presetSel.value].builtin && !info.presets[presetSel.value].defaults;
     return [
       h("div", { class: "prefs-head" }, h("button", { type: "button", class: "dlg-close", "aria-label": "Close defaults",
@@ -1082,11 +1100,8 @@ function openPrefs() {
         h("p", { class: "muted" }, "My defaults are what new pieces start with, and what the recommendations suggest. " +
           "Save as profile keeps these values under a name instead, to choose for a piece in Settings. Pieces you've already " +
           "started keep their own settings.")),
-      h("div", { class: "field preset-pick" }, h("label", {}, "Start from"),
-        h("div", { class: "inline" }, presetSel, h("button", { type: "button", class: "small", onclick: () => {
-          Object.assign(P, clone(info.presets[presetSel.value].prefs)); redraw();
-          $("#prefs-status").textContent = `Filled in "${info.presets[presetSel.value].label}". Save as my defaults, or Save as profile.`;
-        } }, "Fill in"),
+      h("div", { class: "field preset-pick" }, h("label", {}, "Load values from"),
+        h("div", { class: "inline" }, presetSel,
           mine ? h("button", { type: "button", class: "quiet small", onclick: async () => {
             const name = info.presets[presetSel.value].label;
             if (!confirm(`Delete the profile "${name}"? This can't be undone.`)) return;
@@ -1139,7 +1154,8 @@ function openPrefs() {
         h("span", { id: "prefs-status", class: "muted", role: "status", "aria-live": "polite" }),
         h("button", { type: "button", onclick: () => dlg.close() }, "Cancel"),
         h("button", { type: "button", title: "Keep these values as a named profile, to choose for pieces or start from later",
-          onclick: () => { saveAs = { name: "" }; redraw(); $("#set-name").focus(); } }, "Save as profile…"),
+          onclick: () => { const cur = info.presets[S.prefsPreset];   // editing one of your profiles: offer its name
+            saveAs = { name: cur && !cur.builtin && !cur.defaults ? cur.label : "" }; redraw(); $("#set-name").focus(); } }, "Save as profile…"),
         h("button", { type: "button", class: "primary", title: "Use these values for new projects and the recommendations",
           onclick: savePrefs }, "Save as my defaults")),
     ];
@@ -1151,7 +1167,7 @@ function openPrefs() {
     if (info.presets["u:" + name] && !confirm(`Replace your profile "${name}" with these values?`)) return;
     try {
       const r = await api("/api/pref-sets", { name, values: P });
-      info.presets = r.presets; S.prefsPreset = r.id; saveAs = null; S.setCache = null; redraw();
+      info.presets = r.presets; S.prefsPreset = r.id; loaded = clone(P); saveAs = null; S.setCache = null; redraw();
       $("#prefs-status").textContent = `Saved the profile "${name}". It's in the menus here and in Settings.`;
       renderSettings();
     } catch (e) { $("#prefs-status").textContent = e.message; }
@@ -1376,7 +1392,12 @@ function renderVariants() {
       ? h("label", { class: "muted" }, "Excerpt ", h("select", { onchange: (e) => { showExcerpt(+e.target.value); selectExcerpt(); renderVariants(); } },
           ...S.excerpts.map((e, i) => h("option", { value: i, selected: i === cur }, label(e)))))
       : h("span", { class: "muted" }, `Excerpt ${fmt(S.excerpt[0])} – ${fmt(S.excerpt[1])}.`),
-    h("span", { class: "muted" }, "Play any row; switching keeps your place (keys 1–9, space to pause).")));
+    h("span", { class: "variant-clear" },
+      h("button", { class: "quiet small", title: "Delete this excerpt's variants and its level-matched original. The piece's settings don't change.",
+        onclick: () => removeVariants([S.excerpts[cur]]) }, "Remove these"),
+      S.excerpts.length > 1 ? h("button", { class: "quiet small", title: "Delete every excerpt's variants. The piece's settings don't change.",
+        onclick: () => removeVariants(S.excerpts.slice()) }, "Remove all") : null)),
+    h("p", { class: "muted variant-hint" }, "Play any row; switching keeps your place (keys 1–9, space to pause)."));
   S.variants.forEach((v, i) => {
     const on = i === S.active, now = on && playing;
     el.append(h("div", { class: `variant ${on ? "on" : ""} ${now ? "playing" : ""} ${v.missing ? "missing" : ""}`, onclick: (e) => playVariant(i, e.shiftKey), title: "Click: switch here at the same moment. Shift-click: play from the start." },
@@ -1387,8 +1408,41 @@ function renderVariants() {
       h("div", {}, h("div", {}, v.sum), v.cfg ? h("a", { href: "#", class: "sum", title: v.set ? "Use this variant's sound (the Sound box) for the piece; times, repairs and tags stay as they are now."
         : "Go back to every setting this variant was rendered with, repairs and times included.",
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); useVariant(v); } }, v.set ? "use this sound" : "use all its settings") : null),
-      h("div", { class: "met", title: v.title || "" }, v.met || "")));
+      h("div", { class: "met", title: v.title || "" }, v.met || ""),
+      v.original ? h("span") : h("button", { class: "quiet small variant-x", "aria-label": `Remove variant ${v.label}`, title: `Remove variant ${v.label}`,
+        onclick: (e) => { e.stopPropagation(); removeVariants([S.excerpts[cur]], v); } }, "×")));
   });
+}
+// Remove variants: one (only), or every variant of the given excerpts. Their audio is deleted; the settings stay.
+// An excerpt left with no variants goes, with its level-matched original.
+async function removeVariants(excerpts, only = null) {
+  excerpts = excerpts.filter(Boolean);
+  const span = (e) => `${fmt(e.excerpt[0])} – ${fmt(e.excerpt[1])}`;
+  const count = (e) => e.items.filter((v) => !v.original).length;
+  const total = excerpts.reduce((n, e) => n + count(e), 0);
+  const msg = only ? `Remove variant ${only.label}${only.sum ? ` (${only.sum.slice(0, 80)})` : ""}?`
+    : excerpts.length === 1 ? `Remove the ${total} variant${total === 1 ? "" : "s"} of ${span(excerpts[0])}?`
+    : `Remove all ${total} variants, in ${excerpts.length} excerpts?`;
+  if (!confirm(msg + "\n\nTheir audio files are deleted. The piece's settings don't change.")) return;
+  const files = [], drop = new Set();
+  for (const e of excerpts) {
+    const gone = only ? [only] : e.items.filter((v) => !v.original);
+    const left = e.items.filter((v) => !v.original && !gone.includes(v));
+    if (!left.length) { drop.add(e); files.push(...e.items.map((v) => v.file)); }
+    else files.push(...gone.map((v) => v.file));
+    if (left.length) e.items.splice(0, e.items.length, ...e.items.filter((v) => !gone.includes(v)));
+  }
+  const pl = $("#player");
+  if (S.active >= 0) { pl.pause(); pl.removeAttribute("src"); }   // it may be playing a file about to go
+  S.active = -1;
+  try {
+    const r = await api("/api/variants/delete", { path: S.path, files: files.filter(Boolean) });
+    S.excerpts = S.excerpts.filter((e) => !drop.has(e));
+    if (S.excerpts.length) { if (!S.excerpts.some((e) => e.items === S.variants)) showExcerpt(S.excerpts.length - 1); }
+    else { S.variants = []; S.excerpt = null; }
+    renderVariants(); await saveProject(true);
+    status(`Removed ${only ? `variant ${only.label}` : `${total} variant${total === 1 ? "" : "s"}`} (${r.removed} audio file${r.removed === 1 ? "" : "s"} deleted).`);
+  } catch (e) { status("Variants not removed: " + e.message); }
 }
 // A Compare profiles variant gives the piece only its sound settings (the profile box; the opening keeps its current
 // times). Any other variant is a snapshot of the whole piece, so going back to it replaces everything, after asking.
