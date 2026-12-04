@@ -12,6 +12,15 @@
 #
 # The build goes to ~/Library/Caches/hallnotes-build (or $HALLNOTES_BUILD_DIR), outside iCloud: iCloud's
 # Desktop & Documents sync adds file attributes that stop macOS signing the app, and would upload ~400 MB.
+#
+# Signing: by default the app gets an ad-hoc signature (it runs on the Mac that built it; elsewhere macOS asks to
+# allow it in Privacy & Security). To sign for distribution, set
+#   HALLNOTES_SIGN_IDENTITY    "Developer ID Application: Your Name (TEAMID)" (or its SHA-1) from your keychain
+# and, to notarize too (needs --dmg), an App Store Connect API key:
+#   HALLNOTES_NOTARY_KEY       path to AuthKey_XXXXXXXXXX.p8
+#   HALLNOTES_NOTARY_KEY_ID    its Key ID
+#   HALLNOTES_NOTARY_ISSUER    the Issuer ID
+# The release workflow sets these from the repository's secrets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -61,9 +70,64 @@ export HALLNOTES_FFMPEG_SRC="$FFMPEG" HALLNOTES_FFMPEG_NOTICE="$NOTICE" HALLNOTE
 APP="$OUT/dist/Hallnotes.app"
 rm -rf "$OUT/dist/Hallnotes"          # the unbundled copy; the .app has everything
 xattr -cr "$APP"                      # signing refuses files with Finder/iCloud attributes
-codesign --force --deep --sign - "$APP"   # ad-hoc: runs on this Mac; sharing needs a Developer ID
+IDENTITY="${HALLNOTES_SIGN_IDENTITY:-}"
+NOTARIZE=0
+if [ -n "${HALLNOTES_NOTARY_KEY:-}" ]; then
+  [ -n "$IDENTITY" ] || { echo "notarizing needs HALLNOTES_SIGN_IDENTITY (a Developer ID)"; exit 1; }
+  [ "$DMG" = 1 ] || { echo "notarizing needs --dmg"; exit 1; }
+  NOTARIZE=1
+fi
+
+machos() {   # every compiled program and library inside the app (not the links to them)
+  find "$APP/Contents" -type f -print0 | xargs -0 file --no-pad | grep -E ': +Mach-O' | sed -E 's/: +Mach-O.*$//'
+}
+if [ -z "$IDENTITY" ]; then
+  codesign --force --deep --sign - "$APP"   # ad-hoc: runs on this Mac
+  SIGNED="ad hoc"
+else
+  # Developer ID, inside out: every library and program in the app, the Python framework, then the app itself,
+  # with the hardened runtime and a secure timestamp (both required for notarization). Entitlements go only on
+  # the app's main program.
+  SIGN=(codesign --force --timestamp --options runtime --sign "$IDENTITY")
+  machos | grep -v -x "$APP/Contents/MacOS/Hallnotes" | tr '\n' '\0' \
+    | xargs -0 -n 20 -P 4 "${SIGN[@]}" 2>"$OUT/sign.log" || { cat "$OUT/sign.log"; exit 1; }
+  find "$APP/Contents/Frameworks" -type d -name '*.framework' -prune -print0 | xargs -0 -n 1 "${SIGN[@]}"
+  "${SIGN[@]}" --entitlements packaging/entitlements.plist "$APP"
+  TEAM="$(codesign -dv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  # PyInstaller signs the libraries ad hoc, so check each one now carries this team's signature
+  wrong="$(machos | while read -r f; do
+             codesign -dv "$f" 2>&1 | grep -x "TeamIdentifier=$TEAM" >/dev/null || echo "$f"; done)"
+  [ -z "$wrong" ] || { echo "not signed with the Developer ID:"; echo "$wrong"; exit 1; }
+  SIGNED="with the Developer ID of team $TEAM"
+fi
 codesign --verify --deep --strict "$APP"
-echo "Built $APP ($(du -sh "$APP" | cut -f1), $ARCH)."
+echo "Built $APP ($(du -sh "$APP" | cut -f1), $ARCH, signed $SIGNED)."
+
+notarize() {   # submit a zip or DMG to Apple's notary service and wait; on rejection, print Apple's log
+  local result id status
+  result="$(xcrun notarytool submit "$1" --key "$HALLNOTES_NOTARY_KEY" --key-id "$HALLNOTES_NOTARY_KEY_ID" \
+              --issuer "$HALLNOTES_NOTARY_ISSUER" --wait --timeout 1h --output-format json)" || true
+  id="$(python -c 'import json,sys; print(json.loads(sys.argv[1]).get("id",""))' "$result" 2>/dev/null || true)"
+  status="$(python -c 'import json,sys; print(json.loads(sys.argv[1]).get("status",""))' "$result" 2>/dev/null || true)"
+  echo "notarization of $(basename "$1"): ${status:-no answer} ${id:+(submission $id)}"
+  if [ "$status" != Accepted ]; then
+    echo "$result"
+    [ -n "$id" ] && xcrun notarytool log "$id" --key "$HALLNOTES_NOTARY_KEY" --key-id "$HALLNOTES_NOTARY_KEY_ID" \
+                      --issuer "$HALLNOTES_NOTARY_ISSUER"
+    exit 1
+  fi
+}
+
+if [ "$NOTARIZE" = 1 ]; then
+  # the app first, so its ticket can be stapled to it: then it opens without asking even when offline or once
+  # copied out of the DMG
+  ZIP="$OUT/Hallnotes-notarize.zip"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  notarize "$ZIP"
+  rm -f "$ZIP"
+  xcrun stapler staple -q "$APP"
+  spctl --assess --type execute -vv "$APP"
+fi
 
 if [ "$DMG" = 1 ]; then
   LABEL="$([ "$ARCH" = arm64 ] && echo apple-silicon || echo intel)"
@@ -80,7 +144,13 @@ if [ "$DMG" = 1 ]; then
     sleep 5
   done
   rm -rf "$STAGE"
-  echo "Built $DMGFILE ($(du -h "$DMGFILE" | cut -f1))."
+  if [ -n "$IDENTITY" ]; then codesign --force --timestamp --sign "$IDENTITY" "$DMGFILE"; fi
+  if [ "$NOTARIZE" = 1 ]; then
+    notarize "$DMGFILE"
+    xcrun stapler staple -q "$DMGFILE"
+    spctl --assess --type open --context context:primary-signature -vv "$DMGFILE"
+  fi
+  echo "Built $DMGFILE ($(du -h "$DMGFILE" | cut -f1)$([ "$NOTARIZE" = 1 ] && echo ', notarized'))."
 else
   echo "Drag it into Applications:  open \"$OUT/dist\""
 fi

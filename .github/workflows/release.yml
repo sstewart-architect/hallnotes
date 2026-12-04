@@ -6,6 +6,12 @@
 # from, for the LGPL) to that tag's release, creating a draft release if there is none yet. Run it by hand
 # (Actions > Release DMGs > Run workflow), or push a ci/** branch, to build the DMGs as workflow artifacts only.
 #
+# Signing: with the repository secrets MACOS_CERT_P12 (base64 of the Developer ID Application certificate exported
+# as .p12), MACOS_CERT_PASSWORD, NOTARY_KEY_P8 (base64 of the App Store Connect API key), NOTARY_KEY_ID and
+# NOTARY_ISSUER_ID, the app and DMG are signed with the Developer ID and notarized, so they open without warnings.
+# A tag refuses to build without them; other runs (ci/** branches, forks) fall back to an ad-hoc signature.
+# The certificate lives only in a temporary keychain for the length of the job.
+#
 # The Intel runner (macos-15-intel) is the last Intel image GitHub offers; it goes when macOS 15 retires (fall 2027).
 # After that, build the Intel DMG on an Intel Mac with packaging/build_mac.sh --dmg and upload it to the release.
 name: Release DMGs
@@ -32,6 +38,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       HALLNOTES_BUILD_DIR: ${{ github.workspace }}/build
+      HAS_SIGNING: ${{ secrets.MACOS_CERT_P12 != '' && secrets.NOTARY_KEY_P8 != '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -65,20 +72,73 @@ jobs:
       - name: ffmpeg measures loudness like the reference build
         run: python tools/ffmpeg_check.py "$HALLNOTES_BUILD_DIR/ffmpeg/ffmpeg"
 
+      - name: Signing certificate and notary key
+        if: env.HAS_SIGNING == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KCPASS="$(uuidgen)"
+          security create-keychain -p "$KCPASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN"
+          security unlock-keychain -p "$KCPASS" "$KEYCHAIN"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERT_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN" || true   # the intermediate, if missing
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/ {print $2; exit}')"
+          [ -n "$IDENTITY" ] || { echo "no valid Developer ID Application identity in MACOS_CERT_P12"; exit 1; }
+          printf '%s' "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "HALLNOTES_SIGN_IDENTITY=$IDENTITY"
+            echo "HALLNOTES_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+            echo "HALLNOTES_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "HALLNOTES_NOTARY_ISSUER=$NOTARY_ISSUER_ID"
+            echo "SIGNING_KEYCHAIN=$KEYCHAIN"
+          } >> "$GITHUB_ENV"
+
+      - name: A release must be signed
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_SIGNING != 'true'
+        run: |
+          echo "The signing secrets are missing; a release would be unsigned. See the top of this workflow."
+          exit 1
+
       - name: Build the app and DMG
+        timeout-minutes: 90
         run: packaging/build_mac.sh --dmg
 
-      - name: The DMG holds the signed app, its ffmpeg and an Applications link
+      - name: The app in the DMG is signed and runs (self-test)
         run: |
           DMG="$(ls "$HALLNOTES_BUILD_DIR"/dist/Hallnotes-*-${{ matrix.label }}.dmg)"
           MNT="$(mktemp -d)"
           hdiutil attach -nobrowse -readonly -mountpoint "$MNT" "$DMG"
           test -L "$MNT/Applications"
-          BIN="$MNT/Hallnotes.app/Contents/MacOS/Hallnotes"
-          "$MNT/Hallnotes.app/Contents/Frameworks/ffmpeg" -hide_banner -version | head -1
-          codesign --verify --deep --strict "$MNT/Hallnotes.app"
-          lipo -archs "$BIN"
+          APP="$MNT/Hallnotes.app"
+          lipo -archs "$APP/Contents/MacOS/Hallnotes"
+          codesign --verify --deep --strict "$APP"
+          if [ "$HAS_SIGNING" = true ]; then
+            spctl --assess --type execute -vv "$APP"         # what Gatekeeper decides on someone else's Mac
+            spctl --assess --type open --context context:primary-signature -vv "$DMG"
+            xcrun stapler validate "$APP"
+            xcrun stapler validate "$DMG"
+          fi
+          # starts the server, loads the page, measures loudness with the bundled ffmpeg, loads the window
+          # library: all under the hardened runtime when signed. A wrong signature can hang it, hence the alarm.
+          perl -e 'alarm 120; exec @ARGV' "$APP/Contents/MacOS/Hallnotes" --self-test
           hdiutil detach "$MNT"
+
+      - name: Remove the signing keychain and notary key
+        if: always()
+        run: |
+          [ -n "${SIGNING_KEYCHAIN:-}" ] && security delete-keychain "$SIGNING_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"
 
       - uses: actions/upload-artifact@v7
         with:

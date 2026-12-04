@@ -55,7 +55,28 @@ def start_server(port):
     raise RuntimeError("the Hallnotes server didn't start")
 
 
+def self_test():
+    """Check the built app works, without opening a window: the server serves the page, the bundled ffmpeg measures
+    loudness, and the window library loads. The release workflow runs it on the signed app (Hallnotes --self-test),
+    where the hardened runtime would stop anything the signature doesn't allow."""
+    import urllib.request
+    import numpy as np
+    from . import __version__, measure
+    port = free_port()
+    start_server(port)
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10) as r:
+        assert r.status == 200 and b"hallnotes" in r.read().lower(), "the page didn't load"
+    t = np.arange(48000 * 5) / 48000
+    lufs, peak, _ = measure.lufs(np.stack([0.1 * np.sin(2 * np.pi * 440 * t)] * 2, 1), 48000)
+    assert -30 < lufs < -15, f"unexpected loudness {lufs}"
+    import webview  # noqa: F401  (PyObjC and WebKit load under the hardened runtime)
+    print(f"Hallnotes {__version__} self-test ok: page served, ffmpeg {measure.ffmpeg()} measured {lufs} LUFS")
+
+
 def main():
+    if "--self-test" in sys.argv:
+        self_test()
+        return
     import webview
     from webview.menu import Menu, MenuAction
     from . import __version__
