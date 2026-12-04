@@ -113,8 +113,10 @@ put it at `~/Library/Application Support/Hallnotes/preferences.json`.
 **Download:** each [release](https://github.com/sstewart-architect/hallnotes/releases) has two DMGs, built by
 GitHub Actions from the tagged source: `Hallnotes-<version>-apple-silicon.dmg` for M1 and later Macs, and
 `Hallnotes-<version>-intel.dmg` for Intel Macs. Open the DMG and drag Hallnotes into Applications, then open it as
-any other app. From 0.3.2 the app and the DMG are signed with an Apple Developer ID and notarized by Apple, so
-macOS opens them without a warning.
+any other app. From 0.3.2 the app and the DMG are signed with an Apple Developer ID and notarized by Apple. The
+first time you open it, macOS asks once to confirm: "Hallnotes is an app downloaded from the Internet. Are you
+sure you want to open it?", noting that Apple checked it for malicious software and found none. Click **Open**;
+macOS doesn't ask again for that copy. (Every app downloaded outside the App Store gets this question.)
 
 (0.3.1 and earlier aren't signed: macOS says it "could not verify" Hallnotes. Close that message, open **System
 Settings > Privacy & Security**, scroll down to "Hallnotes was blocked" and click **Open Anyway**.)
