@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hallnotes"
-version = "0.3.2"
+version = "0.4.0"
 description = "Clean up and master live acoustic recordings in a local web app, with data-based recommendations."
 readme = "README.md"
 license = "GPL-3.0-or-later"
