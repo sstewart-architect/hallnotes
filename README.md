@@ -112,8 +112,12 @@ put it at `~/Library/Application Support/Hallnotes/preferences.json`.
 
 **Download:** each [release](https://github.com/sstewart-architect/hallnotes/releases) has two DMGs, built by
 GitHub Actions from the tagged source: `Hallnotes-<version>-apple-silicon.dmg` for M1 and later Macs, and
-`Hallnotes-<version>-intel.dmg` for Intel Macs. Open the DMG and drag Hallnotes into Applications. The app isn't
-signed with an Apple Developer ID yet, so the first time you open it, right-click it and choose **Open**.
+`Hallnotes-<version>-intel.dmg` for Intel Macs. Open the DMG and drag Hallnotes into Applications.
+
+The app isn't signed with an Apple Developer ID yet, so the first time you open it, macOS says it "could not verify"
+Hallnotes. Close that message, open **System Settings > Privacy & Security**, scroll down to "Hallnotes was blocked"
+and click **Open Anyway**. macOS asks once per installed copy. Or, in Terminal:
+`xattr -dr com.apple.quarantine /Applications/Hallnotes.app`. (Right-click > Open no longer works since macOS 15.)
 
 **Build it yourself:**
 
