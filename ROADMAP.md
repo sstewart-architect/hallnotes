@@ -47,6 +47,6 @@
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
 - [ ] An app icon
-- [ ] Mac app, for sharing: a Developer ID signature and notarization (Apple Developer Program)
+- [x] Mac app, for sharing: a Developer ID signature and notarization, in the release workflow (0.3.2)
 - [ ] Packaging: `pipx install hallnotes`, a Homebrew formula
 - [ ] Optional: an "ask Claude" button that sends a short excerpt + measurements for a second opinion on odd cases

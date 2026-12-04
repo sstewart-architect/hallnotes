@@ -112,12 +112,12 @@ put it at `~/Library/Application Support/Hallnotes/preferences.json`.
 
 **Download:** each [release](https://github.com/sstewart-architect/hallnotes/releases) has two DMGs, built by
 GitHub Actions from the tagged source: `Hallnotes-<version>-apple-silicon.dmg` for M1 and later Macs, and
-`Hallnotes-<version>-intel.dmg` for Intel Macs. Open the DMG and drag Hallnotes into Applications.
+`Hallnotes-<version>-intel.dmg` for Intel Macs. Open the DMG and drag Hallnotes into Applications, then open it as
+any other app. From 0.3.2 the app and the DMG are signed with an Apple Developer ID and notarized by Apple, so
+macOS opens them without a warning.
 
-The app isn't signed with an Apple Developer ID yet, so the first time you open it, macOS says it "could not verify"
-Hallnotes. Close that message, open **System Settings > Privacy & Security**, scroll down to "Hallnotes was blocked"
-and click **Open Anyway**. macOS asks once per installed copy. Or, in Terminal:
-`xattr -dr com.apple.quarantine /Applications/Hallnotes.app`. (Right-click > Open no longer works since macOS 15.)
+(0.3.1 and earlier aren't signed: macOS says it "could not verify" Hallnotes. Close that message, open **System
+Settings > Privacy & Security**, scroll down to "Hallnotes was blocked" and click **Open Anyway**.)
 
 **Build it yourself:**
 
@@ -136,8 +136,11 @@ checks that an ffmpeg measures loudness exactly like the reference build, so mas
 the window without building, run `python -m hallnotes.desktop`.
 
 To release, push a version tag (`git push origin v0.4.0`): [.github/workflows/release.yml](.github/workflows/release.yml)
-runs the tests on both processors, builds both DMGs and attaches them to the tag's release, with the ffmpeg and
-LAME sources.
+runs the tests on both processors, builds both DMGs, signs and notarizes them (with the repository's signing
+secrets; see the top of the workflow), checks that the signed app runs (`Hallnotes --self-test`) and attaches the
+DMGs to the tag's release, with the ffmpeg and LAME sources. A build you make yourself is signed ad hoc unless you
+set `HALLNOTES_SIGN_IDENTITY` (see `packaging/build_mac.sh`). The tests also run on Linux on every push to main
+([.github/workflows/tests.yml](.github/workflows/tests.yml)).
 
 ## What it does
 

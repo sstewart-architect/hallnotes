@@ -17,8 +17,9 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
 - `hallnotes/desktop.py` + `packaging/` the Mac app: server on a thread + pywebview window; `packaging/build_mac.sh`
   bundles a self-contained ffmpeg with PyInstaller (build output in ~/Library/Caches/hallnotes-build, outside
   iCloud); `packaging/build_ffmpeg.sh` builds that ffmpeg (LGPL, only the parts we use); `--dmg` makes the DMG.
-  `.github/workflows/release.yml` builds Intel + Apple Silicon DMGs on each `v*` tag and attaches them to the
-  release. Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy; `tools/ffmpeg_check.py`
+  `.github/workflows/release.yml` builds Intel + Apple Silicon DMGs on each `v*` tag (and on `ci/**` branches, as
+  artifacts), signs them with the Developer ID and notarizes them (repository secrets), runs `Hallnotes --self-test`
+  on the signed app and attaches them to the release. `tests.yml` runs pytest on Linux on every push to main. Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy; `tools/ffmpeg_check.py`
   checks a new ffmpeg against the reference loudness numbers.
 - `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
 - `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo.
