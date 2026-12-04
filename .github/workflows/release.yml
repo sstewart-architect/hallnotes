@@ -119,4 +119,4 @@ jobs:
               --notes "Release notes to follow. Hallnotes-${TAG#v}-apple-silicon.dmg is for Macs with Apple Silicon (M1 and later), Hallnotes-${TAG#v}-intel.dmg for Intel Macs."
           fi
           mv files/SOURCES.txt files/ffmpeg-SOURCES.txt
-          gh release upload "$TAG" --clobber files/*.dmg files/*.tar.* files/ffmpeg-SOURCES.txt
+          gh release upload "$TAG" --clobber files/*.dmg files/sources/*.tar.* files/ffmpeg-SOURCES.txt
