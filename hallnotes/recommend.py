@@ -184,9 +184,9 @@ def load_sets(path):
 def save_set(path, name, values):
     name = " ".join(str(name).split())
     if not name or len(name) > 40:
-        raise ValueError("a set needs a name of 1 to 40 characters")
-    if name.casefold() in {p["label"].casefold() for p in SOUND_PRESETS.values()}:
-        raise ValueError(f"'{name}' is a built-in preset's name; choose another")
+        raise ValueError("a profile needs a name of 1 to 40 characters")
+    if name.casefold() in {p["label"].casefold() for p in SOUND_PRESETS.values()} | {"my defaults"}:
+        raise ValueError(f"'{name}' is a built-in profile's name; choose another")
     sets = load_sets(path)
     sets[name] = dict(DEFAULT_PREFS, **check_prefs(values))
     _write_json(path, sets)
@@ -196,7 +196,7 @@ def save_set(path, name, values):
 def delete_set(path, name):
     sets = load_sets(path)
     if name not in sets:
-        raise ValueError(f"there is no set called '{name}'")
+        raise ValueError(f"there is no profile called '{name}'")
     del sets[name]
     _write_json(path, sets)
     return sets

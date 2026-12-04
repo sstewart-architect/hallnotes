@@ -23,6 +23,7 @@ coll = COLLECT(exe, a.binaries, a.datas, name="Hallnotes")
 app = BUNDLE(
     coll,
     name="Hallnotes.app",
+    icon=os.path.join(SPECPATH, "hallnotes.icns"),   # the tab icon's bronze H: tools/make_icon.py
     bundle_identifier="io.github.sstewart-architect.hallnotes",
     version=hallnotes.__version__,
     info_plist={

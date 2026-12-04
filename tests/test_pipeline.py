@@ -478,7 +478,7 @@ def test_server_prefs_and_sound_preset(raw, own_prefs_file):
     client = TestClient(server.app, base_url="http://127.0.0.1")
     name = Path(raw).name
     j = client.get("/api/prefs").json()
-    assert j["prefs"]["target_lufs"] == -19.0 and set(j["presets"]) == {"concert_hall", "intimate", "natural", "streaming"}
+    assert j["prefs"]["target_lufs"] == -19.0 and set(j["presets"]) == {"defaults", "concert_hall", "intimate", "natural", "streaming"}
     assert client.put("/api/prefs", json={"values": {"target_lufs": -99}}).status_code == 400
     assert client.put("/api/prefs", json={"values": {"made_up": 1}}).status_code == 400
     assert client.put("/api/prefs", json={"values": {"ride": {"thr_db": -26}}}).status_code == 400
@@ -507,12 +507,19 @@ def test_named_preference_sets(raw, own_prefs_file):
     assert r.status_code == 200 and r.json()["id"] == "u:Small church"
     sets = client.get("/api/prefs").json()["presets"]
     assert sets["u:Small church"]["prefs"]["reverb_wet_db"] == -15 and not sets["u:Small church"]["builtin"]
-    assert list(sets)[:4] == ["concert_hall", "intimate", "natural", "streaming"]   # built-ins first
+    assert list(sets)[:5] == ["defaults", "concert_hall", "intimate", "natural", "streaming"]   # My defaults, built-ins
+    assert client.post("/api/pref-sets", json={"name": "my  Defaults", "values": vals}).status_code == 400   # reserved
     assert own_prefs_file.with_name("preference-sets.json").is_file() and not own_prefs_file.exists()
     s = client.post("/api/sound-preset", json={"path": Path(raw).name, "preset": "u:Small church"}).json()["settings"]
     assert s["reverb_wet_db"] == -15 and s["air_db"] == 2.0
     assert client.post("/api/pref-sets/delete", json={"path": "Small church"}).status_code == 200
     assert "u:Small church" not in client.get("/api/prefs").json()["presets"]
+    # My defaults follows Save as my defaults, and a new piece's suggestions are exactly that set's values
+    r = client.put("/api/prefs", json={"values": {"air_db": 0.5, "reverb_wet_db": -17}}).json()
+    assert r["presets"]["defaults"]["prefs"]["air_db"] == 0.5
+    d = client.post("/api/sound-preset", json={"path": Path(raw).name, "preset": "defaults"}).json()["settings"]
+    sug = client.post("/api/recommend", json={"path": Path(raw).name}).json()["suggested"]
+    assert d["air_db"] == 0.5 and d["reverb_wet_db"] == -17 and all(sug.get(k) == v for k, v in d.items())
 
 
 def test_recording_streams_with_range_requests(raw):

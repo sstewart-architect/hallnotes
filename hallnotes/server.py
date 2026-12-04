@@ -207,8 +207,11 @@ def _sets_path():
 
 
 def _all_sets():
-    """Built-in presets first, then your named sets: {id: {label, about, prefs, builtin}}. Your sets' ids start with 'u:'."""
-    out = {k: {"label": v["label"], "about": v["about"], "prefs": v["prefs"], "builtin": True} for k, v in SOUND_PRESETS.items()}
+    """My defaults (the saved preferences: what new pieces start with), the built-in presets, then your named sets:
+    {id: {label, about, prefs, builtin}}. Your sets' ids start with 'u:'; My defaults is 'defaults'."""
+    out = {"defaults": {"label": "My defaults", "about": "What new pieces start with: the values saved with Save as my defaults.",
+                        "prefs": load_prefs(_prefs_path()), "builtin": False, "defaults": True}}
+    out |= {k: {"label": v["label"], "about": v["about"], "prefs": v["prefs"], "builtin": True} for k, v in SOUND_PRESETS.items()}
     for name, values in load_sets(_sets_path()).items():
         out["u:" + name] = {"label": name, "about": "", "prefs": values, "builtin": False}
     return out
@@ -240,7 +243,7 @@ def api_save_set(req: SetReq):
     try:
         name, _ = save_set(_sets_path(), req.name, req.values)
     except ValueError as e:
-        raise HTTPException(400, f"Set not saved: {e}.")
+        raise HTTPException(400, f"Profile not saved: {e}.")
     return {"id": "u:" + name, "presets": _all_sets()}
 
 
@@ -249,7 +252,7 @@ def api_delete_set(req: PathReq):   # path: the set's name
     try:
         delete_set(_sets_path(), req.path)
     except ValueError as e:
-        raise HTTPException(400, f"Set not deleted: {e}.")
+        raise HTTPException(400, f"Profile not deleted: {e}.")
     return {"presets": _all_sets()}
 
 
@@ -259,8 +262,8 @@ def api_save_prefs(req: PrefsReq):
     try:
         prefs = save_prefs(dict(load_prefs(path), **req.values), path)
     except ValueError as e:
-        raise HTTPException(400, f"Preferences not saved: {e}.")
-    return {"prefs": prefs, "path": str(path)}
+        raise HTTPException(400, f"Defaults not saved: {e}.")
+    return {"prefs": prefs, "path": str(path), "presets": _all_sets()}
 
 
 @app.post("/api/recommend")
@@ -274,7 +277,7 @@ def api_recommend(req: PathReq):
 def api_sound_preset(req: SoundPresetReq):
     sets = _all_sets()
     if req.preset not in sets:
-        raise HTTPException(400, f"Unknown preference set {req.preset!r}.")
+        raise HTTPException(400, f"Unknown sound profile {req.preset!r}.")
     return _np({"settings": preset_settings(_analysis(_safe(req.path)), load_prefs(_prefs_path()), sets[req.preset]["prefs"])})
 
 

@@ -255,7 +255,9 @@ tr.hl td { background: var(--accent-wash); }
 }
 
 /* ---------- preferences ---------- */
-.header-prefs { margin-left: auto; }
+.sound-head .sound-edit { margin-left: auto; align-self: center; white-space: nowrap; border: 0; background: none; padding: 2px 0; font-size: 12px;
+  color: var(--muted); text-decoration: underline dotted; text-underline-offset: 3px; }
+.sound-head .sound-edit:hover { color: var(--text); }
 dialog.prefs {
   width: min(760px, 94vw); max-height: 88vh; overflow: auto; padding: 22px 26px 18px;
   background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
@@ -276,11 +278,11 @@ dialog.prefs .field { grid-template-columns: 160px 1fr; }
 .save-as label { color: var(--text); font-size: 13px; }
 .save-as input { flex: 1; min-width: 200px; }
 
-/* Settings: the box a preference set controls, then this piece's own settings */
+/* Settings: the box a sound profile controls, then this piece's own settings */
 .sound-box { margin: 4px 0 18px; padding: 4px 14px 10px; border: 1px solid var(--accent-dim); border-radius: 6px;
   background: var(--accent-wash); }
 .sound-head { display: flex; gap: 10px; align-items: baseline; }
-.sound-head h3 { margin: 10px 0 4px; }
+.sound-head h3 { margin: 10px 0 4px; white-space: nowrap; }
 .sound-head .muted { font-size: 12.5px; }
 #tab-settings .piece-head { margin-top: 6px; }
 #tab-settings h3.sub { font: 500 13px/1.3 var(--sans); letter-spacing: 0; color: var(--muted); margin: 16px 0 4px; }
@@ -289,3 +291,7 @@ dialog.prefs input[type=number] { width: 84px; }
 .dlg-close { position: absolute; top: -6px; right: -10px; width: 32px; height: 32px; padding: 0; border-radius: 6px;
   font: 300 24px/1 var(--sans); color: var(--muted); background: transparent; border: 1px solid transparent; }
 .dlg-close:hover, .dlg-close:focus-visible { color: var(--text); border-color: var(--line); }
+/* a sound profile is read-only in Settings: its fields are locked until Customize / Custom */
+.sound-box.locked input:disabled, .sound-box.locked select:disabled { opacity: .5; cursor: not-allowed; }
+.sound-box.locked label.chk:has(input:disabled) { opacity: .6; cursor: not-allowed; }
+.rec p.set-note { font-size: 12px; color: var(--accent-hover); }
