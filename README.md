@@ -146,7 +146,8 @@ right-click it and choose **Open**. To try the window without building, run `pyt
   seconds, so it plays at once. **Verify** shows band envelopes before and after: bands the noise hit should
   fall back within their surroundings, and the other bands should be unchanged.
 - **A/B variants.** Render the same excerpt with different settings and switch between them during playback
-  (keys 1, 2, 3…; space to play or pause). A level-matched original is included. The loudness gain is
+  (keys 1, 2, 3…; space to play or pause). Switching keeps your place; Shift-click a variant, or press Shift
+  with its number, to play it from the start. A level-matched original is included. The loudness gain is
   measured on the whole piece and only the excerpt is limited, so a preview sounds exactly like the same
   moment of the full master.
 - **Deliverables.** A 24-bit master at the recording's sample rate, a 16-bit 44.1 kHz CD WAV (TPDF dither),

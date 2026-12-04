@@ -974,10 +974,10 @@ function renderVariants() {
     h("span", { class: "muted" }, "Play any row; switching keeps your place (keys 1–9, space to pause).")));
   S.variants.forEach((v, i) => {
     const on = i === S.active, now = on && playing;
-    el.append(h("div", { class: `variant ${on ? "on" : ""} ${now ? "playing" : ""} ${v.missing ? "missing" : ""}`, onclick: () => playVariant(i) },
+    el.append(h("div", { class: `variant ${on ? "on" : ""} ${now ? "playing" : ""} ${v.missing ? "missing" : ""}`, onclick: (e) => playVariant(i, e.shiftKey), title: "Click: switch here at the same moment. Shift-click: play from the start." },
       h("button", { class: "play", disabled: v.missing, title: v.missing ? `The file ${v.file} is no longer in the hallnotes folder.` : "",
         "aria-label": `${now ? "Pause" : "Play"} ${v.original ? "the original" : `variant ${v.label}`}`,
-        onclick: (e) => { e.stopPropagation(); playVariant(i); } }, v.missing ? "Missing" : now ? "Pause" : "Play"),
+        onclick: (e) => { e.stopPropagation(); playVariant(i, e.shiftKey); } }, v.missing ? "Missing" : now ? "Pause" : "Play"),
       h("div", { class: "tag" }, v.label),
       h("div", {}, h("div", {}, v.sum), v.cfg ? h("a", { href: "#", class: "sum", onclick: (e) => { e.preventDefault(); e.stopPropagation(); S.cfg = clone(v.cfg); refresh(); status(`Loaded variant ${v.label} settings.`); } }, "use these settings") : null),
       h("div", { class: "met", title: v.title || "" }, v.met || "")));
@@ -1000,11 +1000,13 @@ function selectExcerpt() {
   }
   updateSel(); drawWave();
 }
-function playVariant(i) {
+// Switching keeps your place, so A and B are heard at the same moment; fromStart (Shift) plays from the top.
+function playVariant(i, fromStart = false) {
   const pl = $("#player");
   if (!S.variants[i] || S.variants[i].missing) return;
+  if (fromStart && i === S.active && pl.src) { S.codeSeek = Date.now(); pl.currentTime = 0; play(pl); renderVariants(); return; }
   if (i === S.active && pl.src) { pl.paused ? play(pl) : pl.pause(); return; }
-  selectVariant(i, false, true);
+  selectVariant(i, fromStart, true);
 }
 function play(pl) {
   // Browsers may block playback that doesn't follow a click (e.g. after a long render): then wait for Play.
@@ -1027,8 +1029,8 @@ function selectVariant(i, fromStart = false, forcePlay = false) {
 window.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && S.a) { e.preventDefault(); selectAll(); return; }
-  const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= S.variants.length) playVariant(n - 1);
+  const n = /^Digit[1-9]$/.test(e.code) ? parseInt(e.code.slice(5), 10) : NaN;   // Shift+1 types "!", so use the key's code
+  if (n >= 1 && n <= S.variants.length && !e.metaKey && !e.ctrlKey && !e.altKey) playVariant(n - 1, e.shiftKey);
   if (e.key === " " && $("#player").getAttribute("src")) { e.preventDefault(); const pl = $("#player"); pl.paused ? pl.play() : pl.pause(); }
   if (S.a && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const k = { s: "start", e: "end", d: "duck" }[e.key.toLowerCase()];
