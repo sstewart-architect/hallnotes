@@ -19,6 +19,7 @@ import soundfile as sf
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from . import pipeline, measure, project, __version__
@@ -30,6 +31,10 @@ AUDIO_EXT = project.AUDIO_EXT
 STATIC = Path(__file__).parent / "web" / "static"
 
 app = FastAPI(title="Hallnotes", version=__version__)
+# Only requests addressed to this machine by name. The server listens on 127.0.0.1 only, but a web page can
+# point its own domain at 127.0.0.1 (DNS rebinding) and would then be treated as the same site; its requests
+# carry its own host name, so they are refused here.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 STATE = {"root": Path(os.environ.get("HALLNOTES_ROOT", Path.cwd())).resolve(),
          "prefs": os.environ.get("HALLNOTES_PREFS")}
 _ANALYSIS = {}

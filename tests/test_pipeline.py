@@ -180,7 +180,7 @@ def test_server_project_flow(raw):
     from hallnotes import server
     root = Path(raw).parent.resolve()
     server.STATE["root"] = root
-    client = TestClient(server.app)
+    client = TestClient(server.app, base_url="http://127.0.0.1")
     name = Path(raw).name
     r = client.post("/api/preview", json={"path": name, "config": {}, "excerpt": [14.0, 17.0], "label": "A/../../x"})
     assert r.status_code == 200, r.text
@@ -243,7 +243,7 @@ def test_open_repairs_excerpt_before_zero(raw):
     from hallnotes import project, server
     root = Path(raw).parent.resolve()
     server.STATE["root"] = root
-    client = TestClient(server.app)
+    client = TestClient(server.app, base_url="http://127.0.0.1")
     name = Path(raw).name
     r = client.post("/api/preview", json={"path": name, "config": {}, "excerpt": [0.0, 3.0], "label": "A"})
     if r.status_code != 200:
@@ -295,7 +295,7 @@ def test_preview_partly_in_trimmed_head_matches_original(raw):
     from hallnotes import server
     root = Path(raw).parent.resolve()
     server.STATE["root"] = root
-    client = TestClient(server.app)
+    client = TestClient(server.app, base_url="http://127.0.0.1")
     r = client.post("/api/preview", json={"path": Path(raw).name, "config": {"trim": [5.0, None]},
                                           "excerpt": [3.0, 8.0], "label": "A"})
     assert r.status_code == 200, r.text
@@ -437,3 +437,13 @@ def test_ffmpeg_lookup(monkeypatch, tmp_path):
     monkeypatch.setenv("HALLNOTES_FFMPEG", "/opt/x/ffmpeg")
     assert measure.ffmpeg() == "/opt/x/ffmpeg"
     measure.ffmpeg.cache_clear()
+
+
+def test_server_refuses_other_host_names():
+    """DNS rebinding: a page that points its own domain at 127.0.0.1 sends its own host name and is refused."""
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    for host in ("127.0.0.1", "localhost"):
+        assert TestClient(server.app, base_url=f"http://{host}:8765").get("/api/files").status_code == 200
+    bad = TestClient(server.app, base_url="http://evil.example:8765").get("/api/files")
+    assert bad.status_code == 400
