@@ -43,7 +43,10 @@
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not)
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Batch: apply one settings file to several recordings from the same concert
-- [ ] **Soon:** an installable DMG for the Mac app (drag to Applications), with an app icon
-- [ ] Mac app, later: a Developer ID signature and notarization for sharing, a trimmed ffmpeg, an Apple Silicon build
+- [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
+- [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
+      (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
+- [ ] An app icon
+- [ ] Mac app, for sharing: a Developer ID signature and notarization (Apple Developer Program)
 - [ ] Packaging: `pipx install hallnotes`, a Homebrew formula
 - [ ] Optional: an "ask Claude" button that sends a short excerpt + measurements for a second opinion on odd cases

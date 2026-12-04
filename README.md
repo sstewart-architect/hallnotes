@@ -110,19 +110,30 @@ it runs on needs nothing installed first. It opens in its own window, asks for y
 time, and remembers it (change it with **Hallnotes > Choose Recordings Folder…**). To use a preferences file,
 put it at `~/Library/Application Support/Hallnotes/preferences.json`.
 
-To build it you need a self-contained ffmpeg, such as a static build from [evermeet.cx](https://evermeet.cx/ffmpeg/).
-Homebrew's ffmpeg depends on other Homebrew libraries, so it won't work inside the app.
+**Download:** each [release](https://github.com/sstewart-architect/hallnotes/releases) has two DMGs, built by
+GitHub Actions from the tagged source: `Hallnotes-<version>-apple-silicon.dmg` for M1 and later Macs, and
+`Hallnotes-<version>-intel.dmg` for Intel Macs. Open the DMG and drag Hallnotes into Applications. The app isn't
+signed with an Apple Developer ID yet, so the first time you open it, right-click it and choose **Open**.
+
+**Build it yourself:**
 
 ```bash
 python3 -m venv ~/.venvs/hallnotes-build
 source ~/.venvs/hallnotes-build/bin/activate
 pip install ".[app]"
-packaging/build_mac.sh /path/to/ffmpeg     # or leave the path out to use the ffmpeg on your PATH
+packaging/build_ffmpeg.sh          # once: a small ffmpeg with only what Hallnotes uses, from pinned sources
+packaging/build_mac.sh --dmg       # leave out --dmg for just the app
 ```
 
-The app (about 200 MB) is built for your Mac's processor in `~/Library/Caches/hallnotes-build/dist/`, outside
-iCloud. Drag it into Applications. It isn't signed with an Apple Developer ID, so the first time you open it,
-right-click it and choose **Open**. To try the window without building, run `python -m hallnotes.desktop`.
+The app (about 120 MB, a 60 MB DMG) is built for your Mac's processor in `~/Library/Caches/hallnotes-build/dist/`,
+outside iCloud. `build_mac.sh` also takes the path of another ffmpeg, but it must be self-contained: Homebrew's
+depends on other Homebrew libraries and won't work inside the app. `python tools/ffmpeg_check.py path/to/ffmpeg`
+checks that an ffmpeg measures loudness exactly like the reference build, so masters come out the same. To try
+the window without building, run `python -m hallnotes.desktop`.
+
+To release, push a version tag (`git push origin v0.4.0`): [.github/workflows/release.yml](.github/workflows/release.yml)
+runs the tests on both processors, builds both DMGs and attaches them to the tag's release, with the ffmpeg and
+LAME sources.
 
 ## What it does
 

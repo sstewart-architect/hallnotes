@@ -16,7 +16,10 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   Exports default there (pipeline.output_paths), so nothing next to the RAW, including approved masters, is written.
 - `hallnotes/desktop.py` + `packaging/` the Mac app: server on a thread + pywebview window; `packaging/build_mac.sh`
   bundles a self-contained ffmpeg with PyInstaller (build output in ~/Library/Caches/hallnotes-build, outside
-  iCloud). Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy.
+  iCloud); `packaging/build_ffmpeg.sh` builds that ffmpeg (LGPL, only the parts we use); `--dmg` makes the DMG.
+  `.github/workflows/release.yml` builds Intel + Apple Silicon DMGs on each `v*` tag and attaches them to the
+  release. Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy; `tools/ffmpeg_check.py`
+  checks a new ffmpeg against the reference loudness numbers.
 - `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
 - `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo.
 - `tools/noise_eval.py` scores the noise detector against known noises (the repairs in private configs plus
