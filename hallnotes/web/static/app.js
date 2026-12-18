@@ -164,6 +164,7 @@ async function analyze() {
     showTab(p && p.tab && document.getElementById("tab-" + p.tab) ? p.tab : "recs");   // a new piece starts on Recommendations
     S.savedPlace = p && !p.imported_from ? placeKey() : null; S.autosavePaused = false;
     markProject(path, !!(p && !p.imported_from));   // keep the list and button in step with the disk
+    loadOriginal();
     updateSel(); renderVariants(); renderProjectInfo(); renderExports();
   });
 }
@@ -346,14 +347,25 @@ function zoomAll() {
   if (!S.a) return;
   S.view = [0, S.a.duration]; drawWave();
 }
+const recordingUrl = () => `/api/recording?path=${encodeURIComponent(S.path)}`;
+// A recording just opened: the player holds all of it, so Play (or Space) plays it from the start. A format the
+// browser can't stream leaves the player empty; double-click still plays a minute of it (see playFrom).
+function loadOriginal() {
+  const pl = $("#player");
+  pl.pause(); S.ab = null; S.active = -1; S.clip = { a: 0, b: S.a.duration };
+  S.preloading = recordingUrl();
+  pl.addEventListener("loadedmetadata", () => { S.preloading = null; }, { once: true });
+  pl.src = S.preloading;
+}
 // Double-click on the waveform: the original plays from there to the end (streamed, so a long recording doesn't
 // fill memory), also while a variant was playing.
 function playFrom(t) {
   const pl = $("#player");
   S.ab = null; S.active = -1; renderVariants();
   S.clip = { a: 0, b: S.a.duration };   // the playhead and markers use RAW time = currentTime
-  const url = `/api/recording?path=${encodeURIComponent(S.path)}`;
-  const go = () => { pl.currentTime = t; play(pl); };
+  const url = recordingUrl();
+  S.preloading = null;
+  const go = () => { if (pl.getAttribute("src") !== url) return; pl.currentTime = t; play(pl); };   // not the clip played instead
   if (pl.getAttribute("src") === url && pl.readyState >= 1) go();
   else {
     pl.addEventListener("loadedmetadata", go, { once: true });
@@ -419,6 +431,7 @@ function setupWave() {
   pl.addEventListener("play", renderVariants); pl.addEventListener("pause", renderVariants);
   pl.addEventListener("error", () => {   // say so instead of failing silently
     if (!pl.getAttribute("src")) return;
+    if (S.preloading && pl.getAttribute("src") === S.preloading) { S.preloading = null; pl.removeAttribute("src"); renderVariants(); return; }
     const what = S.active >= 0 && S.variants[S.active] ? (S.variants[S.active].original ? "the original" : `variant ${S.variants[S.active].label}`) : "this clip";
     status(`Couldn't load ${what} (the server returned an error). If you just updated Hallnotes, restart hallnotes serve and reload the page.`);
   });
@@ -431,7 +444,7 @@ function updateSel() {
   ["#mk-start", "#mk-end", "#mk-duck"].forEach((b) => $(b).disabled = !S.a);
   $("#selinfo").classList.toggle("nums", on);
   $("#selinfo").textContent = on ? `Selection ${fmt(S.sel[0])} – ${fmt(S.sel[1])} (${(S.sel[1] - S.sel[0]).toFixed(2)} s, RAW time)`
-    : "Drag to select. Double-click to play from there. Click a marker to hear a noise candidate. Scroll to zoom, Shift+scroll or drag the bar below to move; Zoom out (or double-click the bar) to see it all.";
+    : "Press Play below to hear the whole recording, or double-click the waveform to play from that point. Drag to select. Click a marker to hear a noise candidate. Scroll to zoom, Shift+scroll or drag the bar below to move; Zoom out (or double-click the bar) to see it all.";
 }
 function drawWave() {
   const cv = W.cv, ctx = W.ctx, dpr = window.devicePixelRatio || 1;
@@ -1405,8 +1418,26 @@ async function renderPreview() {
     await saveProject(true);
   }, { where: "#sel-status", button: "#btn-preview" });
 }
+// The whole original, first in the list: what the player holds when a recording opens, and the way back to it. It has
+// no letter: O is the excerpt's original, level-matched to the variants. This one plays at its own level.
+const holdsWhole = () => S.active < 0 && $("#player").getAttribute("src") === recordingUrl();
+function playWhole(fromStart) {
+  const pl = $("#player");
+  if (holdsWhole() && !fromStart) { pl.paused ? play(pl) : pl.pause(); return; }
+  playFrom(fromStart || pl.ended ? 0 : rawPlayTime() || 0);   // from a variant, carry on at the same moment
+}
+function wholeRow() {
+  const on = holdsWhole(), now = on && !$("#player").paused;
+  return h("div", { class: `variant ${on ? "on" : ""} ${now ? "playing" : ""}`, onclick: (e) => playWhole(e.shiftKey),
+      title: "The recording as it is. Shift-click: play from the start." },
+    h("button", { class: "play", "aria-label": `${now ? "Pause" : "Play"} the whole original recording`,
+      onclick: (e) => { e.stopPropagation(); playWhole(e.shiftKey); } }, now ? "Pause" : "Play"),
+    h("div", { class: "tag" }), h("div", {}, `Whole original recording, 0:00 – ${fmt(S.a.duration).replace(/\.\d+$/, "")}`),
+    h("div", { class: "met" }, S.variants.length ? "not level-matched" : ""), h("span"));
+}
 function renderVariants() {
   const el = $("#variants"); el.innerHTML = "";
+  if (S.a) el.append(wholeRow());
   if (!S.variants.length) { el.append(h("p", { class: "muted" }, "Select a passage on the waveform and click Render preview of selection. The original, level-matched, is added so you can compare.")); return; }
   const pl = $("#player"), playing = !pl.paused && S.active >= 0;
   const cur = S.excerpts.findIndex((e) => e.items === S.variants);

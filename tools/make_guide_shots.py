@@ -52,7 +52,7 @@ def main():
             page.locator(".right").screenshot(path=OUT / "noises.png")
             page.evaluate("S.sel = [12, 20]; updateSel(); drawWave()")
             page.click("#btn-preview")
-            page.wait_for_selector(".variant >> nth=1", timeout=60000)
+            page.wait_for_selector(".variant >> nth=2", timeout=60000)
             page.evaluate("document.querySelector('#player').pause()")
             page.wait_for_timeout(300)
             page.locator(".left .panel >> nth=1").screenshot(path=OUT / "variants.png")

@@ -51,6 +51,7 @@ pictures, what to listen for, what to try when something sounds wrong, and what 
    the music starts and ends and the applause starts, applied only when you choose; **Notes** explain what
    was measured. If you change a value yourself (in Settings, with a marker, or by loading a variant's
    settings), its card shows your value next to the suggested one, with **Use suggested** to switch back.
+   **Whole original recording**, under **Variants**, plays all of it as it is.
 3. Check the **Noises** tab: **Play** a candidate to hear 3 seconds at master level, and choose a preset
    from **repair as…** for the ones you want removed.
 4. Check where the music starts and ends and where the applause starts. Zoom in until you can see the
