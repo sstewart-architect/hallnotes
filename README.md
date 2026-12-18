@@ -7,6 +7,10 @@ That means a room you can hear, a cough in the quiet opening, and a hall that ma
 like. It runs on your own computer and reads your files where they are (concert files can be over a
 gigabyte). Nothing is uploaded.
 
+It's made for composers, performers and anyone who records live performances and wants those recordings to sound
+better when they share them. It isn't meant to replace a mastering engineer: for a commercial release, or a recording
+that needs an expert ear, work with one.
+
 **Hear it:** [before / after clips](docs/samples/SAMPLES.md) from real concerts: a sneeze in a quiet viola
 passage, a cough, a meow over held notes, a low thud, and room noise in a quiet opening. Each *after* is the
 same moment from the finished master, and each *before* is level-matched to it.
