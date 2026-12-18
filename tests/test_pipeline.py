@@ -555,3 +555,13 @@ def test_remove_variants_only_touches_this_recordings_variants(raw):
     assert r.status_code == 200 and r.json()["removed"] == 4
     assert (d1 / "A.wav").is_file() and not (d1 / "B.wav").exists() and not d2.exists()
     assert outside.is_file() and Path(raw).is_file()
+
+
+def test_compare_profiles_round_trip(raw):
+    """compare_profiles saved in a project is preserved on reload."""
+    from hallnotes import project
+    proj = project.new(raw)
+    proj["compare_profiles"] = ["custom", "defaults", "warm"]
+    project.save(raw, proj)
+    loaded = project.load(raw)
+    assert loaded["compare_profiles"] == ["custom", "defaults", "warm"]
