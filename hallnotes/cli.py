@@ -26,6 +26,13 @@ def main(argv=None):
     r.add_argument("--web", action="store_true", help="also write the -19 LUFS website MP3")
     args = ap.parse_args(argv)
 
+    from .measure import require_ffmpeg
+    try:
+        require_ffmpeg()
+    except RuntimeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
     if args.cmd == "serve":
         from .server import run
         run(args.root, args.port, args.prefs, not args.no_browser)

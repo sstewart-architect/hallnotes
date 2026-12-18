@@ -555,3 +555,12 @@ def test_remove_variants_only_touches_this_recordings_variants(raw):
     assert r.status_code == 200 and r.json()["removed"] == 4
     assert (d1 / "A.wav").is_file() and not (d1 / "B.wav").exists() and not d2.exists()
     assert outside.is_file() and Path(raw).is_file()
+
+
+def test_require_ffmpeg_gives_install_instructions(monkeypatch):
+    from hallnotes import measure
+    measure.ffmpeg.cache_clear()
+    monkeypatch.delenv("HALLNOTES_FFMPEG", raising=False)
+    monkeypatch.setattr(measure.shutil, "which", lambda _name: None)
+    with pytest.raises(RuntimeError, match="brew install ffmpeg"):
+        measure.require_ffmpeg()

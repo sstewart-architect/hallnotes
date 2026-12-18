@@ -26,6 +26,14 @@ On macOS, the built-in `python3` is 3.9, which is too old. Install both with [Ho
 brew install python ffmpeg
 ```
 
+Install the command-line tool and local web app with [pipx](https://pipx.pypa.io/):
+
+```bash
+pipx install hallnotes
+```
+
+Then run `hallnotes serve --root ~/Recordings` (or `hallnotes serve` inside your recordings folder). Or, to run from a git checkout instead:
+
 Then install Hallnotes and start it:
 
 ```bash

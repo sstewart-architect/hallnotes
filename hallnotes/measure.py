@@ -4,6 +4,7 @@
 """Measurements (EBU R128 via ffmpeg) and export of deliverables."""
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,25 @@ def ffmpeg():
         if bundled.exists():
             return str(bundled)
     return "ffmpeg"
+
+
+def require_ffmpeg():
+    """Return the ffmpeg command if available, otherwise raise RuntimeError with install instructions."""
+    exe = ffmpeg()
+    if os.path.sep in exe or (os.path.altsep and os.path.altsep in exe):
+        found = os.path.isfile(exe)
+    else:
+        found = shutil.which(exe) is not None
+    if not found:
+        raise RuntimeError(
+            "ffmpeg was not found on your PATH. Hallnotes needs ffmpeg for loudness measurement and MP3 export.\n"
+            "Install it with:\n"
+            "  macOS:   brew install ffmpeg\n"
+            "  Linux:   sudo apt install ffmpeg   (or your distro's package manager)\n"
+            "  Windows: winget install Gyan.FFmpeg\n"
+            "Or set HALLNOTES_FFMPEG to the ffmpeg executable path."
+        )
+    return exe
 
 
 def lufs(x, sr):
