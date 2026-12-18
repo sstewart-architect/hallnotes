@@ -251,4 +251,4 @@ def recording_from(project_path):
 
 def rel(src, path):
     """A path inside the hallnotes folder, relative to it (how the project file stores paths)."""
-    return str(Path(path).resolve().relative_to(folder(src).resolve()))
+    return Path(path).resolve().relative_to(folder(src).resolve()).as_posix()

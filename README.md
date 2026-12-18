@@ -18,7 +18,7 @@ same moment from the finished master, and each *before* is level-matched to it.
 ## Quick start
 
 You need **Python 3.10 or newer** and **[ffmpeg](https://ffmpeg.org)** on your PATH. Hallnotes is developed
-and tested on macOS; Linux should work, and Windows is untested.
+on macOS, and CI tests Linux (Python 3.10 and 3.13) and Windows (Python 3.13).
 
 On macOS, the built-in `python3` is 3.9, which is too old. Install both with [Homebrew](https://brew.sh):
 

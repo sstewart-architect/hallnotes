@@ -78,7 +78,7 @@ def _full_cfg(rel, cfg):
 
 
 def _rel_root(p):
-    return str(Path(p).resolve().relative_to(STATE["root"]))
+    return Path(p).resolve().relative_to(STATE["root"]).as_posix()
 
 
 def _file_url(p):

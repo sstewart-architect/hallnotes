@@ -9,6 +9,7 @@ preferences dict (DEFAULT_PREFS, overridable by a JSON file), so the rules encod
 and the preferences encode *taste*.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -103,6 +104,9 @@ def user_prefs_path():
     """Where the Preferences dialog saves: shared by the Mac app and `hallnotes serve` (unless --prefs names another)."""
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Hallnotes" / "preferences.json"
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA")
+        return (Path(base) if base else Path.home() / "AppData" / "Roaming") / "Hallnotes" / "preferences.json"
     return Path.home() / ".config" / "hallnotes" / "preferences.json"
 
 

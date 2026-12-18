@@ -1,6 +1,6 @@
-# Run the tests on every push to main and on pull requests: a quick check on Linux (about 2 minutes), so a broken
-# dependency or a regression shows up the day it happens rather than when a release is built. No app, no signing:
-# release.yml does that, on version tags.
+# Run the tests on every push to main and on pull requests: Linux (Python 3.10 & 3.13) and Windows (Python 3.13),
+# so a broken dependency, Python-version incompatibility, or Windows path regression shows up the day it happens
+# rather than when a release is built. No app, no signing: release.yml does that, on version tags.
 name: Tests
 
 on:
@@ -14,18 +14,33 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: windows-latest
+            python-version: "3.13"
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: ffmpeg (loudness measurement and the MP3 export)
+      - name: ffmpeg (loudness measurement and the MP3 export) on Linux
+        if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+
+      - name: ffmpeg (loudness measurement and the MP3 export) on Windows
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y
 
       - name: Install
         run: pip install ".[dev]"
