@@ -1,6 +1,13 @@
 # Roadmap
 
-## 0.3 (this version)
+Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## 0.4 (this version)
+- [x] Sound profiles per piece: My defaults, built-in presets, your own profiles and Custom, with Compare profiles
+- [x] Preferences edited in the app
+- [x] An app icon: the tab icon's bronze Georgia H on the app's dark tile (tools/make_icon.py)
+
+## 0.3
 - [x] Mac app: `Hallnotes.app` with Python, the libraries and ffmpeg inside, in its own window
       (`packaging/build_mac.sh`, `python -m hallnotes.desktop`)
 - [x] Recommendation cards follow Settings (applied / your value / not applied)
@@ -29,7 +36,6 @@
 - [x] Analysis: loudness, peaks, correlation, clipping, room level, noise floor, render / decoded-MP3 checks,
       structure (music, entrance/end applause), noise candidates
 - [x] Rule-based recommendations with evidence and editable preferences
-- [x] Sound profiles per piece: My defaults, built-in presets, your own profiles and Custom, with Compare profiles
 - [x] Web app: waveform with overlays, selection, A/B variants with a level-matched original, settings,
       repairs with measurement checks and spectrograms, noise candidate audition, export
 - [x] CLI: serve / analyze / render
@@ -48,7 +54,6 @@
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
-- [x] An app icon: the tab icon's bronze Georgia H on the app's dark tile (tools/make_icon.py)
 - [x] Mac app, for sharing: a Developer ID signature and notarization, in the release workflow (0.3.2)
 - [ ] Packaging: `pipx install hallnotes`, a Homebrew formula
 - [ ] Optional: an "ask Claude" button that sends a short excerpt + measurements for a second opinion on odd cases

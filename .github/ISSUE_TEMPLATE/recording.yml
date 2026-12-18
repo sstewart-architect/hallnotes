@@ -1,0 +1,48 @@
+name: Recording report
+description: Hallnotes got something wrong on a recording (music times, applause, noises, a repair, a suggestion).
+title: "Recording: "
+body:
+  - type: markdown
+    attributes:
+      value: You don't need to share any audio. Everything you post here is public.
+  - type: checkboxes
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - label: Music start or end in the wrong place
+        - label: Applause missed, or found where there is none
+        - label: A noise was missed
+        - label: Music was listed as a noise
+        - label: A repair left the noise audible, or damaged the music
+        - label: A recommendation didn't suit the recording
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What Hallnotes found, what is really there, and the times in the recording.
+      placeholder: "Music start detected at 0:42, but the cello begins very quietly at 0:31."
+    validations:
+      required: true
+  - type: input
+    id: music
+    attributes:
+      label: Instruments and room
+      placeholder: "String quartet, small stone church, audience present"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hallnotes version
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: analysis
+    attributes:
+      label: Measurements
+      description: |
+        Very helpful if you use the command line: the output of `hallnotes analyze your-recording.wav`.
+        With `--json` there is more detail, but it includes the file's path, so remove that first.
+      render: text

@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in Hallnotes fails or behaves wrongly.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Include any error message.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hallnotes version
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Mac app (DMG)
+        - Installed with pip
+        - From a git checkout
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: "macOS 26 on Apple Silicon, or Ubuntu 24.04 with Python 3.13"
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The recording, if it matters
+      description: Format, sample rate, bit depth, channels and length.
+      placeholder: "WAV, 96 kHz, 24-bit, stereo, 14 minutes"
+  - type: textarea
+    id: log
+    attributes:
+      label: Terminal output
+      description: If you run Hallnotes from a terminal. Remove names and folder paths you don't want public.
+      render: text

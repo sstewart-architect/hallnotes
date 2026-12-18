@@ -278,8 +278,17 @@ is in an iCloud-synced folder. If you keep the venv outside the repo, activate i
 
 ## Status
 
-Early (0.3). The DSP has been used on real concert masters; the app around it is new. See
-[ROADMAP.md](ROADMAP.md). Issues and pull requests are welcome.
+Early (0.4). The DSP has been used on real concert masters; the app around it is new. See
+[ROADMAP.md](ROADMAP.md) for what's planned.
+
+## Contributing
+
+Musicians, recording engineers and developers are all welcome. The most useful help right now is trying Hallnotes on
+your own live recordings and reporting what it gets wrong; you don't need to share any audio. To work on the code,
+start with an issue labelled
+[good first issue](https://github.com/sstewart-architect/hallnotes/labels/good%20first%20issue).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers both, and questions go in
+[Discussions](https://github.com/sstewart-architect/hallnotes/discussions).
 
 ## License
 
