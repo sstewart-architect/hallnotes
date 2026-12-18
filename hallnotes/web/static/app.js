@@ -621,20 +621,31 @@ const REC_GROUPS = [
   ["warn", "Check first", "Problems found in the file. Look into these before mastering."],
   ["suggest", "Suggested settings", "From the measurements, and applied to a new project. Turn off any you don't want."],
   ["option", "Detected times to check", "Where the analysis thinks the music starts and ends and the applause starts. " +
-    "Not applied until you choose: zoom in, listen, then apply, or set them yourself under the waveform."],
+    "Not applied until you choose: play them, then apply, or set them yourself under the waveform."],
   ["info", "Notes", "What was measured, and why something isn't suggested."],
 ];
 function zoomAround(a, b = a) {
   const pad = Math.max(3, (b - a) * 0.25);
   setView(Math.max(0, a - pad), Math.min(S.a.duration, b + pad));
 }
-// Buttons that show a detected time on the waveform.
-function zoomButtons(r) {
-  const v = r.value, zb = (label, a, b) => h("button", { class: "small quiet", title: "Show it on the waveform", onclick: () => zoomAround(a, b) }, label);
+// Play a few seconds around a detected time, with the time before and after it. One level for every card: master
+// level, or as near as the file's loudest peak allows, so quiet first notes are heard and applause doesn't clip.
+function playAround(t, before, after, what) {
+  const a = Math.max(0, t - before), b = Math.min(S.a.duration, t + after);
+  playClip(a, b, Math.min(gainToMaster(), -(S.a.peak_dbfs ?? 0)));
+  status(`Playing ${fmt(a)} – ${fmt(b)}. The detected ${what} is ${(t - a).toFixed(1)} s in, at ${fmt(t)}.`, false, $("#sel-status"));
+}
+// Buttons that play a detected time or show it on the waveform.
+function timeButtons(r) {
+  const v = r.value, D = S.a.duration;
   if (!Array.isArray(v)) return [];
-  if (r.setting === "music") return [zb("Zoom start", v[0]), zb("Zoom end", v[1])];
-  if (r.setting === "duck") return [zb("Zoom", v[1])];
-  if (r.setting === "fade_out") return [zb("Zoom", v[0], v[1] ?? S.a.duration)];
+  const zb = (label, a, b) => h("button", { class: "small quiet", title: "Show it on the waveform", onclick: () => zoomAround(a, b) }, label);
+  const pb = (label, t, before, after, what) => h("button", { class: "small", title: `Play the original from ${before} s before the ${what} to ${after} s after it`,
+    onclick: () => playAround(t, before, after, what) }, label);
+  if (r.setting === "music") return [pb("Play start", v[0], 1, 3, "music start"), zb("Zoom start", v[0]),
+    pb("Play end", v[1] ?? D, 3, 1.5, "music end"), zb("Zoom end", v[1] ?? D)];
+  if (r.setting === "duck") return [pb("Play", v[1], 2, 2, "applause start"), zb("Zoom", v[1])];
+  if (r.setting === "fade_out") return [zb("Zoom", v[0], v[1] ?? D)];
   return [];
 }
 // A card's state comes from Settings, not from what was clicked: "applied" when Settings has the
@@ -664,7 +675,6 @@ function recCard(r) {
         h("span", { class: "yours-val" }, `you: ${valStr(S.cfg[r.setting] ?? null, r.setting)}`));
     } else acts.push(h("span", { class: "val" }, valStr(r.value, r.setting)));
     if (applied) acts.push(h("span", { class: "state" }, "Applied"));
-    if (r.level === "option") acts.push(...zoomButtons(r));
     if (r.setting === "target_lufs" && st !== "yours") acts.push(h("span", { class: "muted small-note" }, "always on; change the target in Settings"));
     else if (st === "yours") acts.push(h("button", { class: "small", title: "Replace your value with the suggested one",
       onclick: () => { apply(r); refresh(); } }, "Use suggested"));
@@ -676,9 +686,10 @@ function recCard(r) {
     }
   }
   const title = r.setting ? NAMES[r.setting] || r.setting : r.level === "warn" ? "Check" : "Note";
+  const times = r.level === "info" ? [] : timeButtons(r);
   return h("div", { class: `rec ${r.level} ${applied ? "applied" : st === "yours" ? "yours" : ""}` },
     h("div", { class: "head" }, h("span", { class: "what" }, title), acts.length ? h("span", { class: "acts" }, ...acts) : null),
-    h("p", {}, r.reason), setNote(r, st));
+    h("p", {}, r.reason), times.length ? h("div", { class: "row times" }, ...times) : null, setNote(r, st));
 }
 // On a card whose button would change a setting the piece's sound profile controls: say that it switches to Custom.
 function setNote(r, st) {
@@ -1612,8 +1623,6 @@ const STEPS = [
   ["Analyze", "Choose a recording at the top and measure it.", () => (S.tab !== "recs" && showTab("recs"), point("#tab-recs"))],
   ["Check start and end", "Listen to where the music starts and ends. Apply the detected times or set your own.", () => {
     showTab("recs");
-    const t = (S.cfg.music || [0])[0] || S.a.music_start || 0, [a, b] = S.view;   // your marker, else the detected start
-    if (t < a || t > b || b - a >= S.a.duration * 0.999) zoomAround(t);   // keep your own zoom when the start is in it
     // the detected times while any is waiting for a choice, else the buttons that set them by hand
     point(S.recs.some((r) => r.level === "option" && recState(r) === "off") ? ".rec-group.option" : ".mark-actions");
   }],

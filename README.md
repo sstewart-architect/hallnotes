@@ -54,8 +54,10 @@ pictures, what to listen for, what to try when something sounds wrong, and what 
    **Whole original recording**, under **Variants**, plays all of it as it is.
 3. Check the **Noises** tab: **Play** a candidate to hear 3 seconds at master level, and choose a preset
    from **repair as…** for the ones you want removed.
-4. Check where the music starts and ends and where the applause starts. Zoom in until you can see the
-   moment (the time under the mouse is shown), or click there, **Play original**, and pause on what you hear.
+4. Check where the music starts and ends and where the applause starts. The cards under **Detected times to
+   check** have buttons that play a few seconds around each time; click **Apply** if it's right. To set one
+   yourself, zoom in until you can see the moment (the time under the mouse is shown), or click there,
+   **Play original**, and pause on what you hear.
    Then click **Music start**, **Music end** or **Applause duck start** (keys S, E, D): each is set at the
    playhead, or at the selection if nothing is playing.
 5. Select a passage on the waveform and click **Render preview of selection**. Change a setting and render

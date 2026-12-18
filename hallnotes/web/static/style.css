@@ -214,6 +214,7 @@ audio { width: 100%; margin-top: 12px; color-scheme: dark; }
 .rec-group:first-of-type h3 { margin-top: 4px; }
 .rec-about, .rec-group-row { margin: 0 0 8px; font-size: 13px; }
 .rec-group-row { justify-content: space-between; }
+.rec .times { margin-top: 8px; }
 .rec .small-note { font-size: 12px; }
 .rec.option:not(.applied):not(.yours) { border-left-style: dashed; }
 
