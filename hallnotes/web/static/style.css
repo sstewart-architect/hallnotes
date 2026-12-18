@@ -314,6 +314,7 @@ dialog.prefs input[type=number] { width: 84px; }
 .step-name { color: var(--accent-hover); font-weight: 500; }
 .step-about { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .pointed { outline: 2px solid var(--accent-hover); outline-offset: 4px; border-radius: 4px; }
+.rec-group { scroll-margin: 56px 0 12px; }   /* clear of the tabs, which stay at the top */
 .legend span { white-space: nowrap; }
 .welcome { max-width: 640px; margin: 9vh auto 0; padding: 0 24px 40px; }
 .welcome h1 { font: 300 38px/1.15 var(--serif); margin: 0 0 16px; }

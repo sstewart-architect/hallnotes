@@ -240,14 +240,14 @@ async function saveNow(quiet, force) {
   renderProjectInfo();
 }
 const defaultTitle = (path) => path.split("/").pop().replace(/\.[^.]+$/, "").replace(/[-_]RAW$/i, "");
-// Move the project (or imported 0.1 settings) aside and start a new project from the recommendations.
+// Move the project (or imported 0.1 settings) aside, analyze again and start a new project from the new recommendations.
 async function startFresh() {
   if (!S.path || !S.a) return false;
   const hasProject = S.project && !S.project.imported_from;
-  const msg = (hasProject ? "Move this project to its history folder and start a new one from the recommendations?"
-    : S.project && S.project.imported_from ? "Start a new project from the recommendations instead of the settings saved earlier?"
-    : "Start over from the recommendations?") +
-    "\n\nThe recording is analyzed again, your settings and applied recommendations are replaced, and the preview variants (A, B, C…) are deleted. Exports stay on disk" +
+  const msg = (hasProject ? "Move this project to its history folder and start a new one?"
+    : S.project && S.project.imported_from ? "Start a new project instead of using the settings saved earlier?"
+    : "Start over?") +
+    "\n\nThe recording is analyzed again and gets new recommendations, based on your current defaults. They replace this piece's settings, repairs and times. The preview variants (A, B, C…) are deleted. Exports stay on disk" +
     (hasProject ? ", and the old project file is kept in history." : ".");
   if (!confirm(msg)) return false;
   const pl = $("#player"); pl.pause(); pl.removeAttribute("src");   // stop playing a variant about to be deleted
@@ -261,7 +261,7 @@ async function startFresh() {
   if (S.project) return false;      // shouldn't happen: the project was just moved aside
   await saveProject(true);          // the new project replaces any 0.1 settings for good
   const gone = removed ? ` Deleted ${removed} preview file${removed === 1 ? "" : "s"}.` : "";
-  status((archived ? `Analyzed again and started fresh. The old project is in ${archived}.` : "Analyzed again and started fresh from the recommendations.") + gone);
+  status((archived ? `Analyzed again and started fresh with new recommendations. The old project is in ${archived}.` : "Analyzed again and started fresh with new recommendations.") + gone);
   return true;
 }
 function renderProjectInfo() {
@@ -703,7 +703,7 @@ function renderRecs() {
         off.length ? h("button", { class: "small", title: "Applies the suggested settings you turned off. Values you changed yourself and detected times aren't touched.",
           onclick: () => { off.forEach(apply); refresh(); } }, `Reapply suggested settings (${off.length})`) : null));
     } else head.push(h("p", { class: "muted rec-about" }, about));
-    el.append(h("section", { class: "rec-group" }, ...head, ...rs.map(recCard)));
+    el.append(h("section", { class: `rec-group ${level}` }, ...head, ...rs.map(recCard)));
   }
 }
 // What each setting is when its effect is switched off. Loudness has no off state.
@@ -1610,11 +1610,12 @@ async function exportFull() {
 // The steps are a reference: each goes to its part of the page. Nothing is ticked or tracked.
 const STEPS = [
   ["Analyze", "Choose a recording at the top and measure it.", () => (S.tab !== "recs" && showTab("recs"), point("#tab-recs"))],
-  ["Check start and end", "Listen to where the music starts and ends, and correct the markers.", () => {
+  ["Check start and end", "Listen to where the music starts and ends. Apply the detected times or set your own.", () => {
     showTab("recs");
     const t = (S.cfg.music || [0])[0] || S.a.music_start || 0, [a, b] = S.view;   // your marker, else the detected start
     if (t < a || t > b || b - a >= S.a.duration * 0.999) zoomAround(t);   // keep your own zoom when the start is in it
-    point(".mark-actions");
+    // the detected times while any is waiting for a choice, else the buttons that set them by hand
+    point(S.recs.some((r) => r.level === "option" && recState(r) === "off") ? ".rec-group.option" : ".mark-actions");
   }],
   ["Fix noises", "Optional. Play the likely coughs and clicks, and repair what bothers you.", () => { showTab("noises"); point("#tab-noises"); }],
   ["Preview", "Select a passage, render it and compare it with the original.", () => point("#btn-preview")],

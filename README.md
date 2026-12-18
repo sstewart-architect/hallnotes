@@ -96,7 +96,8 @@ replaces in `hallnotes/<recording>/history/` (the last 30), so a save you regret
 one back. Variants are never overwritten either: each new one gets the next free letter. The Analyze button
 reads **Open project** for recordings that already have one, and the list marks them.
 
-To begin again from the recommendations, click **Start fresh** in the Finish panel. The project moves to
+To begin again, click **Start fresh** in the Finish panel. The recording is analyzed again and gets new
+recommendations, based on your current defaults. The old project moves to
 `history/` as `archived-…`, where it is kept for good, and its preview variants are deleted. Exports stay
 where they are.
 
