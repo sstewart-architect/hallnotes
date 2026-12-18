@@ -1,0 +1,130 @@
+<!-- Hallnotes - mastering live acoustic recordings
+     Copyright (C) 2026 Scott Allen Stewart
+     SPDX-License-Identifier: GPL-3.0-or-later
+     The guide, shown in a dialog by openHelp() in app.js. Pictures: tools/make_guide_shots.py. -->
+<div class="prefs-head">
+  <button type="button" class="dlg-close" aria-label="Close the guide" title="Close (Esc)">×</button>
+  <h2>Hallnotes guide</h2>
+  <p class="muted">For a first master, read the five steps. The rest is there when you need it.</p>
+</div>
+<div class="guide-toc">
+  <a href="#g-steps">The five steps</a>
+  <a href="#g-listen">What to listen for</a>
+  <a href="#g-problems">If something sounds wrong</a>
+  <a href="#g-terms">What the terms mean</a>
+  <a href="#g-keys">Keys</a>
+  <button type="button" id="guide-steps" class="quiet small"></button>
+</div>
+
+<h3 id="g-steps">The five steps</h3>
+<p>Mastering is the last stage before you share a recording: reducing distracting noise, setting the loudness, and
+tidying the start and end. Hallnotes suggests a starting point. You can keep the suggestions, check the start and
+end, listen to a preview and export. Everything else is optional.</p>
+<p>You can't damage anything. Your recording is never changed, and your work saves itself as you go.</p>
+
+<h4>1. Analyze</h4>
+<p>Choose a recording at the top and click <b>Analyze</b>. The <b>Recommendations</b> tab then shows what was
+measured and what Hallnotes suggests:</p>
+<ul>
+  <li><b>Check first</b>: possible problems in the file. Read these before going on.</li>
+  <li><b>Suggested settings</b>: already applied to a new piece. Turn off any you don't want.</li>
+  <li><b>Detected times to check</b>: where the music and applause seem to start and end. You check these in step 2.</li>
+  <li><b>Notes</b>: what was measured. There is nothing to do here.</li>
+</ul>
+<img class="narrow" src="guide/recommendations.png" alt="The Recommendations tab, with suggested settings marked Applied and a button to turn each one off">
+
+<h4>2. Check start and end</h4>
+<p>Hallnotes can mistake a page turn or a tuning note for the music, so use your ears here.</p>
+<ul>
+  <li>Scroll on the waveform to zoom in near the start. Double-click just before the first note to play from there.</li>
+  <li>Pause at the first note and click <b>Music start</b>. Do the same at the end with <b>Music end</b>, after the last
+    note has died away.</li>
+  <li>If there is applause after the music, pause where it begins and click <b>Applause duck start</b>. The applause is
+    turned down from there and faded out.</li>
+</ul>
+<p>If a detected time is already right, click <b>Apply</b> on its card instead.</p>
+<img src="guide/waveform.png" alt="The waveform with the music and applause marked, and the buttons that set the music start and end below it">
+
+<h4>3. Fix noises (optional)</h4>
+<p>The <b>Noises</b> tab lists sounds that may be coughs, clicks or knocks. Many will be part of the music, so click
+<b>Play</b> before deciding. To remove one, choose the closest match under <b>repair as…</b>. The <b>Repairs</b> tab
+then lets you switch between <b>Before</b> and <b>After</b>.</p>
+<p>Repair only what distracts you. A quiet cough in a loud passage is often best left alone.</p>
+<img class="narrow" src="guide/noises.png" alt="The Noises tab, a table of possible noises with a Play button and a repair menu for each">
+
+<h4>4. Preview</h4>
+<p>Drag across 20 to 30 seconds of the waveform and click <b>Render preview of selection</b>. The result appears under
+<b>Variants</b> next to the original, set to the same loudness so that neither wins by being louder. Switch between
+them while they play.</p>
+<p>Try a quiet passage first, where room noise is easiest to hear, then the loudest one. To try another sound, select a
+passage and click <b>Compare profiles</b>, or change something in <b>Settings</b> and render again.</p>
+<img src="guide/variants.png" alt="The Variants panel with the original and one rendered version, each with a Play button">
+
+<h4>5. Export</h4>
+<p>Under <b>Finish</b>, tick the files you want and click <b>Render full piece and export</b>.</p>
+<ul>
+  <li><b>24-bit master WAV</b>: the best quality. Keep this one, and make any later copies from it.</li>
+  <li><b>CD WAV</b>: for burning an audio CD.</li>
+  <li><b>MP3</b>: a small file for sending to people.</li>
+  <li><b>Website MP3</b>: for a player on your website, at a loudness that suits acoustic music.</li>
+</ul>
+<p>The files go in the <b>hallnotes</b> folder next to your recording, under your piece's name, in <b>exports</b>.
+Listen to the whole master once before you share it, ideally on headphones and on ordinary speakers.</p>
+
+<h3 id="g-listen">What to listen for</h3>
+<ul>
+  <li><b>The quietest passage.</b> The room should be calmer than in the original, and soft notes should keep their
+    beginnings and endings.</li>
+  <li><b>The loudest passage.</b> It should still feel louder than the rest, without sounding squashed or harsh.</li>
+  <li><b>The first two seconds.</b> Room sound should fade in before the first note, and the note should be complete.</li>
+  <li><b>The last note.</b> It should ring until it is gone.</li>
+  <li><b>Each repair.</b> You shouldn't hear a hole or a change in the room where the noise was.</li>
+</ul>
+<p>Keep the volume the same while you compare, and take breaks. If you can't hear a difference, choose the simpler setting.</p>
+
+<h3 id="g-problems">If something sounds wrong</h3>
+<p>The sound settings are locked while a profile is in use. To change them, click
+<b>Customize</b> in <b>Settings</b>, or choose <b>Custom</b> if you have customized this piece before.</p>
+<h4>There is still too much hiss or rumble</h4>
+<p>Set <b>Reduction</b> to stronger. If the noise is mainly in a quiet opening, turn on extra reduction under <b>Opening</b>.
+You can also select a second or more of room sound with no music in it and click <b>Use as noise region</b>.</p>
+<h4>Soft notes sound dull or fade too soon</h4>
+<p>Set <b>Reduction</b> to light or off. In a quiet opening, lower the extra reduction from 3 to 1.5 dB.</p>
+<h4>It sounds too distant or too echoing</h4>
+<p>Set <b>Reverb</b> to slight or off. Hallnotes can add hall sound, but it can't remove what the room added.</p>
+<h4>The loud passages sound squashed</h4>
+<p>Lower the <b>Target</b> loudness by 1 or 2 LUFS, for example from -19 to -21.</p>
+<h4>A repair left some of the noise</h4>
+<p>Check that its times cover the whole noise, as coughs last longer than they look. Then try another preset, or tick
+<b>aggressive</b>.</p>
+<h4>A repair damaged a note</h4>
+<p>Shorten its times so they stay clear of the note, untick <b>aggressive</b>, or remove the repair.</p>
+<h4>I want to start again</h4>
+<p>Click <b>Start fresh</b> under <b>Finish</b>. Your exports are kept, and the old project moves to a history folder.
+Its previews are deleted.</p>
+
+<h3 id="g-terms">What the terms mean</h3>
+<dl>
+  <dt>Applause duck</dt><dd>Turning the applause down after the last note.</dd>
+  <dt>Candidate</dt><dd>A sound that might be a noise. You decide.</dd>
+  <dt>dB (decibel)</dt><dd>A step in level. 1 dB is barely noticeable, and 10 dB sounds about twice as loud.</dd>
+  <dt>dBTP and ceiling</dt><dd>The highest level any peak may reach. Staying a little below 0 avoids distortion on players and in MP3s.</dd>
+  <dt>Limiter</dt><dd>Turns down brief peaks that would go over the ceiling.</dd>
+  <dt>LUFS</dt><dd>Average loudness as people hear it. The numbers are negative, and closer to 0 is louder: -16 is louder than -19.</dd>
+  <dt>Music span</dt><dd>From the first note to the end of the last. Loudness is measured only here.</dd>
+  <dt>Noise region, or noise sample</dt><dd>A stretch of room sound only, from which Hallnotes learns what to reduce.</dd>
+  <dt>RAW</dt><dd>Your original recording. Times in the app are positions in this file, not in the finished master.</dd>
+  <dt>Reverb</dt><dd>The sound of a hall around the music. It helps a dry recording.</dd>
+  <dt>Room reduction</dt><dd>Lowering steady background sound, such as hiss or ventilation, between and under quiet notes.</dd>
+  <dt>Sound profile</dt><dd>A named set of sound settings, adjusted to each recording.</dd>
+  <dt>Variant</dt><dd>One preview of a passage, with the settings it was made with.</dd>
+</dl>
+<p>For any other setting, click the <b>i</b> next to its name.</p>
+
+<h3 id="g-keys">Keys</h3>
+<ul>
+  <li><kbd>Space</kbd> plays or pauses.</li>
+  <li><kbd>1</kbd> to <kbd>9</kbd> switch between variants. With <kbd>Shift</kbd>, they start from the beginning.</li>
+  <li><kbd>S</kbd>, <kbd>E</kbd> and <kbd>D</kbd> set the music start, the music end and the applause duck start.</li>
+  <li><kbd>⌘ A</kbd> or <kbd>Ctrl A</kbd> selects the whole recording.</li>
+</ul>

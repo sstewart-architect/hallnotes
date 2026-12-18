@@ -112,7 +112,11 @@ def main():
             settings["root"] = str(STATE["root"])
             save_settings(settings)
 
-    menu = [Menu("Hallnotes", [MenuAction("Choose Recordings Folder…", choose_folder)])]
+    def open_help():
+        window.evaluate_js("openHelp()")   # in app.js
+
+    menu = [Menu("Hallnotes", [MenuAction("Choose Recordings Folder…", choose_folder)]),
+            Menu("Help", [MenuAction("Hallnotes Guide", open_help)])]
     print(f"Hallnotes {__version__}: {url}  (root: {STATE['root']})", file=sys.stderr)
     webview.start(on_start, menu=menu)
 

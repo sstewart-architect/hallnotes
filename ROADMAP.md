@@ -2,6 +2,10 @@
 
 Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Unreleased
+- [x] For people new to mastering: the five steps at the top, a first screen that says how to start, a guide in the
+      app (Help), and a colour key with only what's on the waveform
+
 ## 0.4 (this version)
 - [x] Sound profiles per piece: My defaults, built-in presets, your own profiles and Custom, with Compare profiles
 - [x] Preferences edited in the app

@@ -152,6 +152,24 @@ def save_prefs(values, path):
     return load_prefs(p)
 
 
+UI_DEFAULTS = {"hide_steps": False}
+
+
+def load_ui(path):
+    """What the interface remembers for every recording. A missing or damaged file gives the defaults."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    return {k: d[k] if isinstance(d.get(k), bool) else v for k, v in UI_DEFAULTS.items()}
+
+
+def save_ui(values, path):
+    _write_json(Path(path), values)
+    return load_ui(path)
+
+
 def ts(t):
     """A time in the recording as the app shows it: m:ss.xx."""
     m, s = divmod(max(0.0, float(t)), 60)

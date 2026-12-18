@@ -12,6 +12,11 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   ALL times are RAW-file seconds (the old master_piece.py used the trimmed timeline for fades/duck/music).
 - `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions.
 - `hallnotes/server.py` API; `hallnotes/web/static/` UI (index.html, app.js, style.css).
+- `hallnotes/web/static/guide.html` the in-app guide (Help button, Mac Help menu), written for people new to mastering:
+  keep its button names in step with the UI. Its pictures come from `tools/make_guide_shots.py` (synthetic recording,
+  needs playwright and Chrome); retake them when the interface changes. The steps strip is `STEPS` in app.js; what the
+  interface remembers for every recording (steps hidden) is `interface.json` next to the preferences, because the Mac
+  app's port changes at each launch and browser storage would be lost.
 - `hallnotes/project.py` per-recording `hallnotes/` folder: `<stem>.hallnotes-project.json` + `<stem>/variants|exports/`.
   Exports default there (pipeline.output_paths), so nothing next to the RAW, including approved masters, is written.
 - `hallnotes/desktop.py` + `packaging/` the Mac app: server on a thread + pywebview window; `packaging/build_mac.sh`

@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from . import pipeline, measure, project, __version__
 from .analysis import analyze
 from .recommend import (recommend, load_prefs, save_prefs, preset_settings, user_prefs_path, DEFAULT_PREFS,
-                        SOUND_PRESETS, load_sets, save_set, delete_set)
+                        SOUND_PRESETS, load_sets, save_set, delete_set, load_ui, save_ui)
 from .dsp.repair import PRESETS as REPAIR_PRESETS, apply_repair
 
 AUDIO_EXT = project.AUDIO_EXT
@@ -174,7 +174,8 @@ class VerifyReq(BaseModel):
 def info():
     return {"version": __version__, "root": str(STATE["root"]),
             "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
-            "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"}}
+            "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"},
+            "ui": load_ui(_ui_path())}
 
 
 @app.get("/api/files")
@@ -220,6 +221,16 @@ def _all_sets():
     for name, values in load_sets(_sets_path()).items():
         out["u:" + name] = {"label": name, "about": "", "prefs": values, "builtin": False}
     return out
+
+
+def _ui_path():
+    """What the interface remembers (the steps hidden), next to the preferences file. Kept here, not in browser
+    storage: the Mac app uses a new port each time it opens, and the browser would treat that as a new site."""
+    return _prefs_path().with_name("interface.json")
+
+
+class UiReq(BaseModel):
+    hide_steps: bool
 
 
 class PrefsReq(BaseModel):
@@ -269,6 +280,11 @@ def api_save_prefs(req: PrefsReq):
     except ValueError as e:
         raise HTTPException(400, f"Defaults not saved: {e}.")
     return {"prefs": prefs, "path": str(path), "presets": _all_sets()}
+
+
+@app.put("/api/ui")
+def api_save_ui(req: UiReq):
+    return save_ui(req.model_dump(), _ui_path())
 
 
 @app.post("/api/recommend")

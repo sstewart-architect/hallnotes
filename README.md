@@ -41,7 +41,9 @@ hallnotes serve --root ~/Music/recordings
 Your browser opens at http://127.0.0.1:8765. The server listens only on your own machine and only reads
 and writes inside the `--root` folder. To update later, run `git pull`, then `pip install .` again.
 
-In the app:
+In the app, a strip at the top lists the five steps (analyze, check the start and end, fix noises, preview, export);
+click one to go there, or **Hide** it for good. **Help** opens a guide for people new to mastering: the steps with
+pictures, what to listen for, what to try when something sounds wrong, and what the terms mean. In more detail:
 
 1. Choose a recording from the list and click **Analyze**.
 2. Read the **Recommendations**. **Check first** lists problems in the file; **Suggested settings** are

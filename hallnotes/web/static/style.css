@@ -301,3 +301,35 @@ dialog.prefs input[type=number] { width: 84px; }
 .variant .variant-x { padding: 0 4px; font-size: 15px; line-height: 1; opacity: 0; color: var(--muted); }
 .variant:hover .variant-x, .variant .variant-x:focus-visible { opacity: 1; }
 .variant .variant-x:hover { color: var(--text); }
+
+/* ---------- steps, first screen and guide ---------- */
+[hidden] { display: none !important; }
+#status { flex: 1; min-width: 0; }
+.steps { display: flex; gap: 14px; align-items: flex-start; padding: 12px 24px 0; }
+.steps ol { flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.steps li { display: flex; }
+.steps li button { flex: 1; padding: 6px 10px; text-align: left; background: transparent; border-color: transparent; }
+.steps li button:hover { border-color: var(--accent-dim); background: var(--surface); }
+.step-name, .step-about { display: block; }
+.step-name { color: var(--accent-hover); font-weight: 500; }
+.step-about { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.pointed { outline: 2px solid var(--accent-hover); outline-offset: 4px; border-radius: 4px; }
+.legend span { white-space: nowrap; }
+.welcome { max-width: 640px; margin: 9vh auto 0; padding: 0 24px 40px; }
+.welcome h1 { font: 300 38px/1.15 var(--serif); margin: 0 0 16px; }
+.welcome p { margin: 0 0 12px; font-size: 15px; line-height: 1.6; }
+.welcome p.muted { font-size: 13.5px; }
+.welcome .row { margin-top: 22px; }
+dialog.guide { width: min(860px, 94vw); font-size: 14.5px; line-height: 1.6; }
+dialog.guide h3 { margin: 30px 0 8px; font-size: 23px; scroll-margin-top: 12px; }
+dialog.guide h4 { margin: 20px 0 4px; font: 500 15px/1.4 var(--sans); }
+dialog.guide p, dialog.guide li { max-width: 70ch; }
+dialog.guide p { margin: 0 0 10px; }
+dialog.guide ul { margin: 0 0 10px; padding-left: 20px; }
+dialog.guide img { display: block; width: 100%; height: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 4px; }
+dialog.guide img.narrow { max-width: 460px; }
+dialog.guide dt { margin-top: 12px; font-weight: 500; }
+dialog.guide dd { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }
+.guide-toc { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; }
+kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-alt); font: 12.5px var(--sans); }
+@media (max-width: 800px) { .steps ol { grid-template-columns: 1fr; gap: 0; } }

@@ -77,14 +77,18 @@ async function init() {
   S.prefs = await api("/api/prefs");   // {prefs, defaults, path, presets}: the Preferences dialog and Sound preset
   HELP["Profile"] = HELP["Profile"].replace("PRESET_ABOUTS",
     presetList().filter(([, p]) => p.builtin).map(([, p]) => `${p.label}: ${p.about}`).join("\n\n"));
+  S.ui = info.ui || {};
+  $("#btn-help").onclick = () => openHelp();
+  renderSteps();
   const f = await api("/api/files");
   const sel = $("#file");
   sel.innerHTML = "";
   S.root = f.root;
-  sel.append(h("option", { value: "" }, `— ${f.files.length} recordings in ${f.root} —`));
+  sel.append(h("option", { value: "" }, `— ${f.files.length} recording${f.files.length === 1 ? "" : "s"} in ${f.root} —`));
   S.withProject = new Set(f.projects || []);
   for (const p of f.files) sel.append(h("option", { value: p }, S.withProject.has(p) ? `${p}  (project)` : p));
   sel.onchange = analyzeLabel; analyzeLabel();
+  renderWelcome(f.files.length);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   $("#analyze").onclick = analyze;
   setupWave();
@@ -131,6 +135,7 @@ async function analyze() {
   await busy(opening ? "Opening the project (measuring the recording)…" : "Analyzing (loudness, structure, noises)…", async () => {
     const r = await api("/api/analyze", { path });
     S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
+    showWork();   // before drawing: the waveform needs its width
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
     S.excerpts = []; S.exports = []; S.notNoise = []; S.project = r.project; S.projectFile = r.project_file; S.savedAt = null;
     showFormats();   // all four, unless the project says otherwise
@@ -435,6 +440,7 @@ function drawWave() {
   ctx.clearRect(0, 0, w, H);
   updateScroll();
   if (!S.a) return;
+  renderLegend();
   const [v0, v1] = S.view, t2x = (t) => ((t - v0) / (v1 - v0)) * w;
   const band = (a, b, col, y0 = 0, y1 = H) => { const x0 = t2x(a), x1 = t2x(b); if (x1 < 0 || x0 > w) return; ctx.fillStyle = col; ctx.fillRect(x0, y0, Math.max(1, x1 - x0), y1 - y0); };
   const c = S.cfg, A = S.a;
@@ -485,6 +491,24 @@ function drawWave() {
   ctx.fillStyle = C.muted; ctx.font = `10px ${C.sans}`;
   const span = v1 - v0, ticks = [1, 2, 5, 10, 15, 30, 60, 120].find((s) => span / s < 12) || 300;
   for (let t = Math.ceil(v0 / ticks) * ticks; t < v1; t += ticks) { const x = t2x(t); ctx.fillRect(x, H - 4, 1, 4); ctx.fillText(fmt(t).replace(/\.\d+$/, ""), x + 3, H - 5); }
+}
+
+// The colour key, with only what this recording's waveform has.
+const LEGEND = [
+  ["music", "music", (c) => c.music], ["app", "applause", (c, A) => (A.applause || []).length],
+  ["noise", "noise region", (c) => c.noise_region], ["rep", "repair", (c) => (c.repairs || []).length],
+  ["cand", "candidate", (c, A) => (A.noise_candidates || []).some((n) => !isFalse(n) && !hasRepair(n))],
+  ["fixed", "repair added", (c, A) => (A.noise_candidates || []).some((n) => !isFalse(n) && hasRepair(n))],
+  ["false", "false positive", (c, A) => (A.noise_candidates || []).some(isFalse)],
+  ["trim", "cut", (c) => effTrim(c)], ["line open", "opening ends", (c) => c.opening],
+  ["line duck", "applause duck", (c) => c.duck], ["line fade", "fade-out", (c) => c.fade_out],
+];
+function renderLegend() {
+  const on = LEGEND.filter(([, , has]) => has(S.cfg, S.a)), key = on.map(([k]) => k).join();
+  const el = $("#legend");
+  if (el.dataset.key === key) return;   // drawWave runs on every frame while playing
+  el.dataset.key = key;
+  el.replaceChildren(...on.map(([k, label]) => h("span", {}, h("i", { class: `lg ${k}` }), label)));
 }
 
 // Detailed waveform for a zoomed-in view: the overview has 4000 points for the whole file, too coarse to see
@@ -1505,6 +1529,7 @@ function selectVariant(i, fromStart = false, forcePlay = false) {
   renderVariants();
 }
 window.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]")) return;   // reading the guide: S, E and D must not move the markers
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && S.a) { e.preventDefault(); selectAll(); return; }
   const n = /^Digit[1-9]$/.test(e.code) ? parseInt(e.code.slice(5), 10) : NaN;   // Shift+1 types "!", so use the key's code
@@ -1548,6 +1573,89 @@ async function exportFull() {
     await saveProject(true);
     status("Exported to the hallnotes folder; nothing next to the recording was changed.", false, $("#export-status"));
   }, { where: "#export-status", button: "#btn-export" });
+}
+
+// ---------- steps, first screen and guide ----------
+// The steps are a reference: each goes to its part of the page. Nothing is ticked or tracked.
+const STEPS = [
+  ["Analyze", "Choose a recording at the top and measure it.", () => (S.tab !== "recs" && showTab("recs"), point("#tab-recs"))],
+  ["Check start and end", "Listen to where the music starts and ends, and correct the markers.", () => {
+    showTab("recs");
+    const t = (S.cfg.music || [0])[0] || S.a.music_start || 0, [a, b] = S.view;   // your marker, else the detected start
+    if (t < a || t > b || b - a >= S.a.duration * 0.999) zoomAround(t);   // keep your own zoom when the start is in it
+    point(".mark-actions");
+  }],
+  ["Fix noises", "Optional. Play the likely coughs and clicks, and repair what bothers you.", () => { showTab("noises"); point("#tab-noises"); }],
+  ["Preview", "Select a passage, render it and compare it with the original.", () => point("#btn-preview")],
+  ["Export", "Choose the files you want and render the whole piece.", () => point(".formats")],
+];
+// Bring a part of the page into view and outline it for a moment.
+function point(sel) {
+  const el = $(sel);
+  el.scrollIntoView({ block: "nearest" });
+  el.classList.remove("pointed"); void el.offsetWidth; el.classList.add("pointed");   // restart the outline
+  setTimeout(() => el.classList.remove("pointed"), 1600);
+}
+function goStep(go) {
+  if (S.a) return go();
+  point($("#file").value ? "#analyze" : "#file");
+  $($("#file").value ? "#analyze" : "#file").focus();
+  status($("#file").value ? "Click Analyze first." : "Choose a recording first, then click Analyze.");
+}
+function renderSteps() {
+  const el = $("#steps");
+  el.hidden = !!S.ui.hide_steps;
+  el.replaceChildren(
+    h("ol", {}, ...STEPS.map(([name, about, go], i) => h("li", {}, h("button", { type: "button", onclick: () => goStep(go) },
+      h("span", { class: "step-name" }, `${i + 1}. ${name}`), h("span", { class: "step-about" }, about))))),
+    h("button", { type: "button", class: "quiet small", title: "Hide the steps for every recording. Help can show them again.",
+      onclick: () => setSteps(false) }, "Hide"));
+}
+async function setSteps(show) {
+  S.ui.hide_steps = !show; renderSteps();
+  try {
+    S.ui = await api("/api/ui", { hide_steps: !show }, "PUT");
+    status(show ? "The steps are shown again." : "Steps hidden. To show them again, open Help.");
+  } catch (e) { status("Couldn't remember that for next time: " + e.message); }
+}
+// Before a recording is open: a short welcome instead of empty panels.
+function renderWelcome(count) {
+  const el = $("#welcome");
+  el.replaceChildren(
+    h("h1", {}, "Clean up and master a live recording"),
+    h("p", {}, "Hallnotes measures your recording and suggests settings for it. You listen, change what you like, and export finished files. " +
+      "You don't need to have mastered anything before."),
+    count ? h("p", {}, "To start, choose a recording at the top and click Analyze.")
+      : h("p", {}, `There are no recordings in ${S.root} yet. Add a WAV, FLAC, AIFF, MP3 or OGG file there and reload, or use another folder: ` +
+          "in the Mac app, choose Hallnotes > Choose Recordings Folder…; from the command line, start Hallnotes with --root."),
+    h("p", { class: "muted" }, "Your recording is never changed or uploaded. Everything Hallnotes makes goes in a hallnotes folder next to it."),
+    h("div", { class: "row" },
+      count ? h("button", { class: "primary", onclick: () => {
+        $("#file").focus();
+        try { $("#file").showPicker(); } catch (e) { point("#file"); }   // older WebKit can't open a menu from a script
+      } }, "Choose a recording") : null,
+      h("button", { onclick: () => openHelp() }, "Read the guide")));
+  el.hidden = !!S.a;
+}
+function showWork() { $("#welcome").hidden = true; $("main").hidden = false; }
+// The guide (guide.html) in a dialog over the page. Also opened from the Mac app's Help menu (desktop.py).
+async function openHelp() {
+  const dlg = $("#help-dlg");
+  if (dlg.open || document.querySelector("dialog[open]")) return;   // don't cover unsaved values in Defaults
+  if (!dlg.childElementCount) {
+    try {
+      const r = await fetch("guide.html");
+      if (!r.ok) throw new Error(r.statusText);
+      dlg.innerHTML = await r.text();
+    } catch (e) { status("Couldn't open the guide: " + e.message); return; }
+    dlg.querySelector(".dlg-close").onclick = () => dlg.close();
+    dlg.querySelector("#guide-steps").onclick = () => { dlg.close(); setSteps(!!S.ui.hide_steps); };
+    dlg.querySelectorAll("a[href^='#']").forEach((a) => a.onclick = (e) => {
+      e.preventDefault(); dlg.querySelector(a.getAttribute("href")).scrollIntoView();
+    });
+  }
+  dlg.querySelector("#guide-steps").textContent = S.ui.hide_steps ? "Show the steps at the top" : "Hide the steps at the top";
+  if (!dlg.open) dlg.showModal();
 }
 
 init().catch((e) => status("Could not start: " + e.message));
