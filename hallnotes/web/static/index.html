@@ -97,6 +97,11 @@
     <div id="tab-analysis" class="tab"></div>
   </section>
 </main>
+<!-- Plain scripts sharing one scope, in this order: app.js starts the page, so it comes last. -->
+<script src="wave-view.js"></script>
+<script src="wave-draw.js"></script>
+<script src="wave-mouse.js"></script>
+<script src="playback.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

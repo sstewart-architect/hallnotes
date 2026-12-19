@@ -11,7 +11,8 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
 - `hallnotes/pipeline.py` cached stages: repair -> clean (room reduction + opening) -> finish. Config = JSON dict,
   ALL times are RAW-file seconds (the old master_piece.py used the trimmed timeline for fades/duck/music).
 - `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions.
-- `hallnotes/server.py` API; `hallnotes/web/static/` UI (index.html, app.js, style.css).
+- `hallnotes/server.py` API; `hallnotes/web/static/` UI (index.html, style.css, and plain scripts sharing one
+  scope: wave-view.js, wave-draw.js (LAYERS), wave-mouse.js, playback.js, then app.js, which starts the page).
 - `hallnotes/web/static/guide.html` the in-app guide (Help button, Mac Help menu), written for people new to mastering:
   keep its button names in step with the UI. Its pictures come from `tools/make_guide_shots.py` (synthetic recording,
   needs playwright and Chrome); retake them when the interface changes. The steps strip is `STEPS` in app.js; what the

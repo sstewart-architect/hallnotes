@@ -599,3 +599,18 @@ def test_guide_is_served_with_its_pictures():
     assert pictures and all(client.get("/" + p).status_code == 200 for p in pictures)
     ids = set(re.findall(r'id="([^"]+)"', page))
     assert set(re.findall(r'href="#([^"]+)"', page)) <= ids
+
+
+def test_page_files_are_never_stale():
+    """Every script the page loads is served, and the browser checks for a newer one each time."""
+    import re
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    scripts = re.findall(r'<script src="([^"]+)"', client.get("/").text)
+    assert scripts[-1] == "app.js"                      # it starts the page, so it comes last
+    for f in ["", *scripts]:
+        r = client.get("/" + f)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+        again = client.get("/" + f, headers={"If-None-Match": r.headers["etag"]})
+        assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"

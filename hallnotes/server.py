@@ -578,7 +578,16 @@ def api_file(path: str):
     return FileResponse(p, media_type=types[p.suffix.lower()])
 
 
-app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+class PageFiles(StaticFiles):
+    """The interface's files. The browser must ask whether its copy is current each time: after an update, a new page
+    with an old script kept from before wouldn't start."""
+    def file_response(self, *args, **kwargs):
+        r = super().file_response(*args, **kwargs)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/", PageFiles(directory=STATIC, html=True), name="static")
 
 
 def run(root=None, port=8765, prefs=None, open_browser=True):

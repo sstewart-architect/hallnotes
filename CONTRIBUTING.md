@@ -63,6 +63,22 @@ see [Troubleshooting](README.md#troubleshooting).
 | `packaging/` | The Mac app |
 | `tests/` | The tests and the synthetic recording |
 
+In `hallnotes/web/static/`, each script starts with a comment saying how it works:
+
+| File | What it does |
+|---|---|
+| `index.html`, `style.css` | The page and its looks. Colours, including the waveform's, are at the top of `style.css` |
+| `wave-view.js` | The visible part of the recording: zooming, scrolling, and converting between seconds and pixels |
+| `wave-draw.js` | Drawing the waveform, one small function per layer |
+| `wave-mouse.js` | The mouse on the waveform: selecting, clicking, dragging the edges of regions |
+| `playback.js` | Playing the original, and the playhead |
+| `app.js` | Everything else: startup, projects, the tabs on the right, sound profiles, variants, export, the steps |
+| `guide.html` | The guide the **Help** button opens |
+
+They are plain scripts that share one scope, so any of them can use the state in `S` (top of `app.js`). Every time in
+it is in seconds in the RAW file. After changing `S`, call `drawWave()` if only the waveform shows it, or `refresh()` if
+a setting changed: that redraws the tabs too and saves the project.
+
 [docs/TECHNIQUES.md](docs/TECHNIQUES.md) explains why the processing works the way it does, including what was tried
 and dropped. Read it before changing the DSP.
 
