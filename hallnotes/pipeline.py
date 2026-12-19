@@ -3,15 +3,38 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The processing chain, as cached stages.
 
+In plain words: this is the order of work. First take out the coughs, then quieten the room, then finish: ends, hall, tone,
+loudness. Each step is kept, so when you change the reverb, the slow first steps don't have to be done again. The RAW
+recording is only ever read.
+
     RAW --[1 repairs]--> repaired --[2 room reduction + opening]--> cleaned
         --[3 trim, fades/duck, reverb, compression, air, width, loudness, limiter]--> master
 
 Stages 1 and 2 are slow and cached (memory + disk), keyed by the settings they depend on, so
 changing reverb or loudness only re-runs stage 3.
 
+Why this order: repairs need the untouched room to compare a noise with, so they come before room reduction. Reverb comes
+after both, because it would smear a noise into a 2-second tail. Loudness is measured on the finished sound, so it comes
+near the end, and the limiter last, because every earlier step can create a new peak.
+
+How it fits together:
+  normalize              fill in the settings that aren't given
+  stage_repair, stage_clean      stages 1 and 2, cached
+  _prelimit              stage 3 up to the loudness gain, always on the whole piece
+  render                 the whole master, with its measurements
+  render_excerpt         a passage of it, for the previews
+  master_and_export, web_version     the files
+The processing itself is in dsp/; this file decides what runs, when, and with which settings.
+
+Known limits, for anyone looking for something to improve:
+  - The cache knows the recording and the settings, but not the code. After changing dsp/repair.py or dsp/denoise.py, clear
+    it (clear_cache) or set HALLNOTES_CACHE to an empty folder, or you will hear the old result.
+  - The whole piece is held in memory as 64-bit numbers, several times over: hence at most 2 full renders at once.
+  - Only the first two channels of a recording are used.
+
 ALL times in a project config are RAW-file seconds (the time shown on the waveform), including
 fades, duck and the music span. The pipeline converts them after trimming. (The older
-master_piece.py used the trimmed timeline for fades; see config.from_master_piece.)
+master_piece.py used the trimmed timeline for fades.)
 """
 import copy
 import hashlib
@@ -29,6 +52,7 @@ from .dsp.denoise import dehiss_mb, PRESETS as DENOISE_PRESETS
 from .dsp.repair import apply_repair
 from . import measure, project
 
+# Every setting of a piece, with the value used when it isn't given. JSON's null is None here.
 DEFAULTS = {
     "src": None,              # RAW file path
     "stem": None,             # output name stem (default: RAW stem without -RAW)
@@ -55,6 +79,7 @@ DEFAULTS = {
     "ceiling_db": -1.3,
 }
 
+# The cache: the last _MEM_MAX results in memory, and all of them on disk until clear_cache().
 _CACHE_DIR = Path(os.environ.get("HALLNOTES_CACHE", Path.home() / ".cache" / "hallnotes"))
 _MEM = OrderedDict()
 _MEM_MAX = 6
@@ -62,6 +87,9 @@ _LOCK = threading.Lock()
 
 
 def normalize(cfg):
+    """The settings with every gap filled in from DEFAULTS, as a copy. Everything below expects settings like this.
+
+    pre_roll, if given, decides where the master starts, and replaces the start and end in `trim`."""
     c = copy.deepcopy(DEFAULTS)
     c.update(copy.deepcopy(cfg or {}))
     if c["pre_roll"] is not None:   # the master starts pre_roll s before the music; the fade-out decides the end
@@ -71,10 +99,16 @@ def normalize(cfg):
 
 
 def _key(*parts):
+    """A short name for a result, made from everything it depends on: the same parts always give the same name."""
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _cached(key, fn):
+    """The result called `key`: from memory, from disk, or else made by fn() and kept in both.
+
+    Technically: the disk copy is 32-bit float, so a result read back can differ from a new one by rounding: less
+    than the last bit of a 24-bit file. Callers must not change the array they get, since it is shared.
+    """
     with _LOCK:
         if key in _MEM:
             _MEM.move_to_end(key)
@@ -94,6 +128,7 @@ def _cached(key, fn):
 
 
 def clear_cache():
+    """Forget every result, in memory and on disk."""
     with _LOCK:
         _MEM.clear()
     for p in _CACHE_DIR.glob("*.npy"):
@@ -101,6 +136,7 @@ def clear_cache():
 
 
 def load(path):
+    """Read a recording as (samples, 2) and its sample rate. Mono is copied to both sides."""
     x, sr = sf.read(path, dtype="float64", always_2d=True)
     if x.shape[1] == 1:
         x = np.repeat(x, 2, axis=1)
@@ -108,11 +144,14 @@ def load(path):
 
 
 def _src_id(path):
+    """What identifies a recording for the cache: where it is, its size, and when it was last changed."""
     st = os.stat(path)
     return [os.path.abspath(path), st.st_size, int(st.st_mtime)]
 
 
+# ---------- stages 1 and 2 ----------
 def stage_repair(c):
+    """Stage 1: the recording with its repairs, one after another (see dsp/repair.py). Returns (samples, cache key)."""
     sid = _src_id(c["src"])
     k = _key("repair", sid, c["repairs"])
 
@@ -126,6 +165,7 @@ def stage_repair(c):
 
 
 def _denoise_kwargs(d):
+    """The room reduction setting as arguments for dehiss_mb: a preset's name, your own values, or None for off."""
     if d in (None, "off", False):
         return None
     if isinstance(d, str):
@@ -134,6 +174,16 @@ def _denoise_kwargs(d):
 
 
 def stage_clean(c, sr):
+    """Stage 2: room reduction, and more of it for a quiet opening. Returns (samples, cache key).
+
+    In plain words: learns the sound of the room from the moment you chose, or from the quietest moments, and turns it down
+    throughout. At a quiet opening the room is easiest to hear, so there it works harder, and slides back to normal as the
+    music grows.
+
+    Technically: dehiss_mb for each channel. With no noise_region, the noise is the 3rd percentile of the level. The
+    opening is processed again from the repaired sound, with its own noise sample raised by over_db, 3 dB more maximum cut
+    and slower gains (80 ms attack, 0.8 s release), and crossfaded to the normal version over the 2 s after opening.end.
+    """
     x, k1 = stage_repair(c)
     dk = _denoise_kwargs(c["denoise"])
     k = _key("clean", k1, dk, c["noise_region"], c["opening"])
@@ -162,10 +212,19 @@ def stage_clean(c, sr):
     return _cached(k, run), k
 
 
+# ---------- stage 3 ----------
 def _prelimit(c):
     """Everything up to and including the loudness gain, on the whole piece: the gain depends on the
     integrated loudness of the processed music span, so it cannot be measured on an excerpt.
-    `c` must be normalized. Returns (y, sr, ctx) with y in the output timeline."""
+    `c` must be normalized. Returns (y, sr, ctx) with y in the output timeline.
+
+    In plain words: everything except the safety net for peaks. A piece is made louder or softer as a whole, by one amount,
+    so the balance between its loud and soft passages stays as it was played.
+
+    Technically: the output timeline starts at the cut: output time = RAW time - head. ctx holds head, the music span
+    (seconds, and samples a to b), the largest reductions by compress and ride, and the loudness gain in dB, which is
+    target_lufs minus the integrated loudness of the music span.
+    """
     sr = sf.info(c["src"]).samplerate
     y, _ = stage_clean(c, sr)
     y = y.copy()
@@ -205,7 +264,14 @@ def _prelimit(c):
 
 def render(cfg, verbose=False):
     """Run the whole chain. Returns (master, sr, report). report times are in the OUTPUT timeline;
-    report['offset'] is the RAW time of output 0 (= trim head)."""
+    report['offset'] is the RAW time of output 0 (= trim head).
+
+    In plain words: makes the finished master in memory, and measures it. Nothing is written.
+
+    Technically, in the report: loudness (lufs), true peak and loudness range (lra) are measured again after limiting, on the
+    music. limiter_active_s is how long the limiter turned the music down by more than 0.1 dB, limiter_max_db the most it
+    did, and limiter_moments where, so that you can listen there.
+    """
     c = normalize(cfg)
     y, sr, ctx = _prelimit(c)
     head, music, a, b = ctx["head"], ctx["music"], ctx["a"], ctx["b"]
@@ -258,7 +324,11 @@ def render_excerpt(cfg, a, b):
 
 
 def _moments(idx, sr, t0, gap=0.3):
-    """Group limiter-active samples into moments (output-timeline seconds)."""
+    """Group limiter-active samples into moments (output-timeline seconds).
+
+    Technically: idx are sample numbers counted from t0. Samples at most `gap` seconds apart belong together. Returns the
+    first 20 as [start, end].
+    """
     if not len(idx):
         return []
     t = idx / sr + t0
@@ -272,7 +342,9 @@ def _moments(idx, sr, t0, gap=0.3):
     return out[:20]
 
 
+# ---------- files ----------
 def output_paths(cfg):
+    """Where the files go, and how their names begin: (folder, stem). The stem is the recording's name without "RAW"."""
     c = normalize(cfg)
     src = Path(c["src"])
     stem = c["stem"] or src.stem.replace("-RAW", "").replace("_RAW", "")
@@ -310,7 +382,13 @@ def master_and_export(cfg, formats=EXPORT_FORMATS):
 
 def web_version(cfg, target_lufs=-19.0, pre_ceiling=-1.6):
     """Website copy: from the master, optional downward ride, gain to target, limit to -1.6 before encoding
-    (MP3 encoding adds a few tenths of a dB to the peaks)."""
+    (MP3 encoding adds a few tenths of a dB to the peaks).
+
+    In plain words: on a web page, every piece should play about equally loud, so nobody has to reach for the volume.
+
+    Technically: a new render from the same settings with this loudness and ceiling, then a 320 kbps MP3 at 44.1 kHz.
+    Returns the MP3's path.
+    """
     c = normalize(cfg)
     y, sr, _ = render(dict(c, target_lufs=target_lufs, ceiling_db=pre_ceiling))
     out_dir, stem = output_paths(c)
