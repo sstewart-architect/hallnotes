@@ -28,7 +28,8 @@ The processing itself is in dsp/; this file decides what runs, when, and with wh
 
 Known limits, for anyone looking for something to improve:
   - The cache knows the recording and the settings, but not the code. After changing dsp/repair.py or dsp/denoise.py, clear
-    it (clear_cache) or set HALLNOTES_CACHE to an empty folder, or you will hear the old result.
+    it (clear_cache) or set HALLNOTES_CACHE to an empty folder, or you will hear the old result. If a change to
+    dsp/denoise.py alters its output, also raise CLEAN_VERSION, so that nobody else does.
   - The whole piece is held in memory as 64-bit numbers, several times over: hence at most 2 full renders at once.
   - Only the first two channels of a recording are used.
 
@@ -150,6 +151,9 @@ def _src_id(path):
 
 
 # ---------- stages 1 and 2 ----------
+CLEAN_VERSION = 2   # part of stage 2's cache key. 2: high sample rates and digital silence (issue 26)
+
+
 def stage_repair(c):
     """Stage 1: the recording with its repairs, one after another (see dsp/repair.py). Returns (samples, cache key)."""
     sid = _src_id(c["src"])
@@ -186,7 +190,7 @@ def stage_clean(c, sr):
     """
     x, k1 = stage_repair(c)
     dk = _denoise_kwargs(c["denoise"])
-    k = _key("clean", k1, dk, c["noise_region"], c["opening"])
+    k = _key("clean", CLEAN_VERSION, k1, dk, c["noise_region"], c["opening"])
     if dk is None:
         return x, k
 

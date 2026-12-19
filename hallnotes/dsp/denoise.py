@@ -23,9 +23,8 @@ Known limits, for anyone looking for something to improve:
   - The noise is assumed to stay the same. A fan that starts halfway is not followed.
   - The room sits right at the noise estimate, so a larger maximum cut changes little. Raising the estimate does more:
     that is what over_db does for a quiet opening (see pipeline.stage_clean).
-  - The frame length is fixed in samples (n=2048: 43 ms at 48 kHz). At higher sample rates the bins are further apart,
-    and a low band can end up with none. At 176.4 and 192 kHz this happens with "stronger", and the result is invalid
-    (NaN). Rates up to 96 kHz work.
+  - At 88.2 and 96 kHz the frames are half as long in time as at 44.1 and 48 kHz, with bins twice as far apart, so the
+    low bands are followed less precisely (see _frame_length).
   - The channels are processed separately, so the stereo image of the room can move a little while gains change.
 
 Changing this file? If the sound is meant to stay the same, run the null test (see CLAUDE.md). If it is meant to change,
@@ -44,7 +43,19 @@ PRESETS = {
 }
 
 
-def dehiss_mb(x, sr, noise, depth_db=6, noise_pctl=None, n=2048, f_lo=900, f_full=2500, cmin=600,
+def _frame_length(sr):
+    """The STFT frame length in samples for a sample rate.
+
+    In plain words: a short slice of sound can't tell low pitches apart. The higher the sample rate, the more samples a
+    slice needs to last equally long.
+
+    Technically: 2048 up to 96 kHz, the length the presets were made with. Above that, 2048 times the power of two nearest
+    to sr / 48000, so that 176.4 and 192 kHz get 8192: the same 43-46 ms, and bins 22-23 Hz apart, as at 44.1 and 48 kHz.
+    """
+    return 2048 if sr <= 96000 else 2048 * 2 ** int(round(np.log2(sr / 48000)))
+
+
+def dehiss_mb(x, sr, noise, depth_db=6, noise_pctl=None, n=None, f_lo=900, f_full=2500, cmin=600,
               depth_low_db=None, att=0.03, rel=0.30, chunk_s=60):
     """Turn the room down in one channel `x`, band by band, where the music doesn't cover it.
 
@@ -63,15 +74,17 @@ def dehiss_mb(x, sr, noise, depth_db=6, noise_pctl=None, n=2048, f_lo=900, f_ful
     noise      : a room-only excerpt of the same channel, or None with noise_pctl set.
     noise_pctl : estimate the noise from the quietest moments (percentile x 1.5, which is
                  +1.8 dB, because the quietest moments lie below the average noise). Do not use on a
-                 source with no room noise: the quietest moments are then music.
+                 source with no room noise: the quietest moments are then music. Digital silence (samples that
+                 are exactly 0, such as padding added by an editor) is left out: it isn't the room.
     depth_db   : maximum cut; depth_low_db applies below 900 Hz.
     f_lo/f_full: processing fades in from f_lo to full strength at f_full.
     cmin       : the lowest band is the first one centred above this, in Hz.
-    n          : STFT frame length in samples; frames are a quarter of it apart.
+    n          : STFT frame length in samples, or None to choose it from the sample rate (_frame_length); frames are a quarter of it apart.
     chunk_s    : the piece is processed in chunks of this many seconds to save memory. Each also reads 2 s either side, so
                  that the follower has settled by the time its part of the chunk starts.
     """
     # 1. the bands
+    n = n or _frame_length(sr)
     hop = n // 4
     f = np.fft.rfftfreq(n, 1 / sr)
     gmin = 10 ** (-depth_db / 20)
@@ -85,6 +98,8 @@ def dehiss_mb(x, sr, noise, depth_db=6, noise_pctl=None, n=2048, f_lo=900, f_ful
         W[i] = np.clip(np.minimum((lf - lo) / (c - lo), (hi - lf) / (hi - c)), 0, 1)
     W[0, f < centers[0]] = 1
     W[-1, f > centers[-1]] = 1
+    used = W.any(1)  # a band too narrow to hold a bin measures nothing: leave it out (only with your own n or cmin)
+    W, centers = W[used], np.array(centers)[used]
     W /= np.maximum(W.sum(0), 1e-9)
     # 2. the room's power in each band
     if noise_pctl is None:
@@ -93,7 +108,9 @@ def dehiss_mb(x, sr, noise, depth_db=6, noise_pctl=None, n=2048, f_lo=900, f_ful
     else:  # minimum-statistics estimate from the whole signal
         _, _, Zx = stft(x, sr, nperseg=n, noverlap=n - hop)
         Bp = uniform_filter1d(W @ (np.abs(Zx) ** 2), int(0.5 * sr / hop), axis=1)
-        Nb = np.percentile(Bp, noise_pctl, axis=1) * 1.5
+        sound = Zx.any(0)  # the frames that aren't digital silence
+        Nb = np.percentile(Bp[:, sound] if sound.any() else Bp, noise_pctl, axis=1) * 1.5
+    Nb = np.maximum(Nb, 1e-30)  # no noise at all (a silent channel or room sample): never divide by 0
     # how much of the old value the follower keeps at each frame, when the level rises and when it falls
     a_att = np.exp(-hop / sr / att)
     a_rel = np.exp(-hop / sr / rel)
@@ -106,7 +123,7 @@ def dehiss_mb(x, sr, noise, depth_db=6, noise_pctl=None, n=2048, f_lo=900, f_ful
     # the lowest gain allowed in each band
     gm = np.full(len(centers), gmin)
     if depth_low_db is not None:
-        gm[np.array(centers) < 900] = 10 ** (-depth_low_db / 20)
+        gm[centers < 900] = 10 ** (-depth_low_db / 20)
     for s in range(0, L, C):
         a = max(0, s - P)
         b = min(L, s + C + P)

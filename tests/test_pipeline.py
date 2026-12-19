@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import os
 
+import numpy as np
 import pytest
 
 from hallnotes import pipeline, measure
@@ -645,3 +646,37 @@ def test_page_files_are_never_stale():
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
         again = client.get("/" + f, headers={"If-None-Match": r.headers["etag"]})
         assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize("sr", [48000, 96000, 176400, 192000])
+@pytest.mark.parametrize("preset", ["light", "stronger"])
+def test_room_reduction_at_every_sample_rate(sr, preset):
+    """Valid audio at high sample rates too (issue 26), with the room turned down and a loud note left alone."""
+    from hallnotes.dsp.denoise import PRESETS, dehiss_mb
+    t = np.arange(4 * sr) / sr
+    x = np.random.default_rng(0).standard_normal(len(t)) * 1e-3
+    note = t >= 2
+    x[note] += 0.3 * np.sin(2 * np.pi * 440 * t[note])
+    y = dehiss_mb(x, sr, x[:sr], **PRESETS[preset])
+    assert np.isfinite(y).all() and len(y) == len(x)
+    db = lambda s: 20 * np.log10(np.sqrt((s ** 2).mean()))
+    room, loud = slice(sr // 2, int(1.5 * sr)), slice(int(2.5 * sr), int(3.5 * sr))
+    assert db(y[room]) < db(x[room]) - 3
+    assert abs(db(y[loud]) - db(x[loud])) < 0.1
+
+
+@pytest.mark.parametrize("preset", ["light", "stronger"])
+def test_room_reduction_with_digital_silence(preset):
+    """Samples that are exactly 0 gave invalid audio. Silence added by an editor must not count as the room either."""
+    from hallnotes.dsp.denoise import PRESETS, dehiss_mb
+    sr, kw = 48000, PRESETS[preset]
+    room = np.random.default_rng(0).standard_normal(6 * sr) * 1e-3
+    silence = np.zeros(sr)
+    plain = dehiss_mb(room, sr, None, noise_pctl=3, **kw)
+    for x, part in ((np.r_[silence, room], slice(sr, None)), (np.r_[room, silence], slice(0, 6 * sr))):
+        y = dehiss_mb(x, sr, None, noise_pctl=3, **kw)
+        assert np.isfinite(y).all()
+        mid = slice(2 * sr, 4 * sr)   # reduced as much as without the silence
+        assert abs(20 * np.log10(y[part][mid].std() / plain[mid].std())) < 0.5
+    assert not dehiss_mb(np.zeros(2 * sr), sr, None, noise_pctl=3, **kw).any()           # a silent channel
+    assert np.allclose(dehiss_mb(room, sr, silence, **kw), room, atol=1e-9)              # a silent room sample: no change
