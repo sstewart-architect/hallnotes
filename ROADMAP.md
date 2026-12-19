@@ -2,7 +2,14 @@
 
 Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## 0.5 (this version)
+## 0.6 (this version)
+- [x] Drag the edges of repairs and of the noise sample on the waveform
+- [x] Choose which profiles Compare profiles renders, remembered per project
+- [x] Install with pipx from GitHub, and a clear message when ffmpeg is missing
+- [x] Tests on Linux, Windows and Python 3.10, and browser tests of the interface
+- [x] The audio, analysis, recommendation and waveform code split up and explained for contributors
+
+## 0.5
 - [x] For people new to mastering: the five steps at the top, a first screen that says how to start, a guide in the
       app (Help), and a colour key with only what's on the waveform
 - [x] The whole original is ready to play when a recording opens, and has its own row under Variants
@@ -47,11 +54,10 @@ Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [x] CLI: serve / analyze / render
 
 ## Next
-- [ ] Choose which profiles Compare profiles renders, remembered per project (many projects only need a few)
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls)
 - [ ] Performer credits for the showcase clips
 - [ ] A spectrogram lane under the waveform
-- [ ] Drag handles to edit regions (trim, noise sample, repairs) directly on the waveform
+- [ ] Drag handles for the trim on the waveform, as for repairs and the noise sample
 - [ ] Undo/redo for settings; "difference" listening (variant minus original)
 - [ ] Progress reporting for long renders (server-sent events)
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not)
@@ -61,5 +67,5 @@ Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
 - [x] Mac app, for sharing: a Developer ID signature and notarization, in the release workflow (0.3.2)
-- [ ] Packaging: `pipx install hallnotes`, a Homebrew formula
+- [ ] Packaging: `pipx install hallnotes` (from PyPI), a Homebrew formula
 - [ ] Optional: an "ask Claude" button that sends a short excerpt + measurements for a second opinion on odd cases

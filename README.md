@@ -301,7 +301,7 @@ is in an iCloud-synced folder. If you keep the venv outside the repo, activate i
 
 ## Status
 
-Early (0.5). The DSP has been used on real concert masters; the app around it is new. See
+Early (0.6). The DSP has been used on real concert masters; the app around it is new. See
 [ROADMAP.md](ROADMAP.md) for what's planned.
 
 ## Contributing
