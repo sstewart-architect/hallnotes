@@ -54,7 +54,8 @@ see [Troubleshooting](README.md#troubleshooting).
 | Path | What it does |
 |---|---|
 | `hallnotes/analysis.py` | Measurements, music and applause detection, noise candidates |
-| `hallnotes/recommend.py` | The rules that turn measurements into suggestions; preferences and sound profiles |
+| `hallnotes/recommend.py` | The rules that turn measurements into suggestions |
+| `hallnotes/preferences.py` | The targets and limits the rules use, sound profiles, and where they are saved |
 | `hallnotes/dsp/` | Repairs, room reduction, reverb, width, limiter |
 | `hallnotes/pipeline.py` | The processing stages, caching and export |
 | `hallnotes/project.py` | Project files, history and the `hallnotes` folder |

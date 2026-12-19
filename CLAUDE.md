@@ -10,7 +10,8 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   when refactoring (see "Null test").
 - `hallnotes/pipeline.py` cached stages: repair -> clean (room reduction + opening) -> finish. Config = JSON dict,
   ALL times are RAW-file seconds (the old master_piece.py used the trimmed timeline for fades/duck/music).
-- `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions.
+- `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions;
+  `hallnotes/preferences.py` the targets and limits they use, sound profiles, and their files.
 - `hallnotes/server.py` API; `hallnotes/web/static/` UI (index.html, style.css, and plain scripts sharing one
   scope: wave-view.js, wave-draw.js (LAYERS), wave-mouse.js, playback.js, then app.js, which starts the page).
 - `hallnotes/web/static/guide.html` the in-app guide (Help button, Mac Help menu), written for people new to mastering:
@@ -57,6 +58,14 @@ hallnotes serve --root ~/Documents/recordings/my_compositions --prefs private/pr
 - Max 2 concurrent full renders (memory). The server enforces it with a semaphore.
 - Recommendations must cite the measurement behind them; targets/thresholds belong in prefs, not in rule code.
 - Keep the UI dependency-free (no CDN, no bundler) so it works offline.
+- Comments are for two readers: musicians new to code, and audio engineers or mathematicians who want to improve it.
+  `dsp/repair.py` is the model.
+  - A file opens with what it does, how its parts fit together, and, for the audio code, its known limits.
+  - A step with audio or maths in it is explained twice: "In plain words:" (no jargon; what it does for the sound and
+    why), then "Technically:" (the method, formulas, units, thresholds, and what is returned).
+  - Other functions get a sentence or two on what they do and why, in plain words. Skip what the code already says.
+  - Give a reason only if it is known (measured, in the playbook, or from Scott); otherwise say what the code does.
+    Check numbers against the code, and update the comment in the same change as the code.
 
 ## First tasks (suggested order)
 1. **Null test against approved masters.** Render each `private/configs/*.hallnotes.json` and compare with the

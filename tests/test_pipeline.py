@@ -443,7 +443,8 @@ def test_server_refuses_other_host_names():
 
 def test_sound_presets_shape_the_recommendations(analysis):
     """Each sound preset is valid, and its 'off' values come out as off (with a note, not a suggestion)."""
-    from hallnotes.recommend import SOUND_PRESETS, PRESET_SETTINGS, check_prefs, preset_settings, DEFAULT_PREFS
+    from hallnotes.preferences import SOUND_PRESETS, check_prefs, DEFAULT_PREFS
+    from hallnotes.recommend import PRESET_SETTINGS, preset_settings
     for p in SOUND_PRESETS.values():
         check_prefs(p["prefs"])
         assert set(p["prefs"]) == set(SOUND_PRESETS["concert_hall"]["prefs"])   # switching never leaves a value behind

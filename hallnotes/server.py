@@ -6,6 +6,24 @@
 Files are read from disk where they are (no uploads), so large concert files work. The server only
 binds to 127.0.0.1 and only reads/writes inside --root. Everything it writes for a recording (project file,
 variants, exports) goes in the `hallnotes` folder next to that recording; see project.py.
+
+In plain words: the app is a web page, but it never leaves your computer. This file is the part behind the page. When you
+click something, the page asks this program for it ("analyze this file", "play these three seconds"), and it answers.
+The work on the sound is done elsewhere: analysis.py listens, recommend.py advises, pipeline.py masters.
+
+Technically: a FastAPI app served by uvicorn. Requests and answers are JSON, except audio and pictures. Each function
+under an @app line answers one address; app.js calls them with api(). A function that isn't `async` runs in a thread of
+its own, so a long render doesn't stop the page from asking for other things.
+
+How it fits together:
+  answers and file paths    what every request uses; _safe() keeps all of them inside --root
+  project helpers           originals to compare with, and links to play the previews
+  what a request holds      the shape of the data the page sends (...Req)
+  recordings, preferences, analysis    choosing a recording, your defaults and profiles, measuring and advising
+  previews, listening, export, projects, files    the rest, in the order you meet them in the app
+
+Every time is in seconds in the RAW recording. Errors are HTTPException(status, message), and the page shows the message,
+so write it for the person using the app.
 """
 import io
 import json
@@ -24,8 +42,9 @@ from pydantic import BaseModel
 
 from . import pipeline, measure, project, __version__
 from .analysis import analyze
-from .recommend import (recommend, load_prefs, save_prefs, preset_settings, user_prefs_path, DEFAULT_PREFS,
-                        SOUND_PRESETS, load_sets, save_set, delete_set, load_ui, save_ui)
+from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
+                          delete_set, load_ui, save_ui)
+from .recommend import recommend, preset_settings
 from .dsp.repair import PRESETS as REPAIR_PRESETS, apply_repair
 
 AUDIO_EXT = project.AUDIO_EXT
@@ -36,13 +55,16 @@ app = FastAPI(title="Hallnotes", version=__version__)
 # point its own domain at 127.0.0.1 (DNS rebinding) and would then be treated as the same site; its requests
 # carry its own host name, so they are refused here.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+# What the server was started with: the recordings folder and the preferences file (None = the usual one).
 STATE = {"root": Path(os.environ.get("HALLNOTES_ROOT", Path.cwd())).resolve(),
          "prefs": os.environ.get("HALLNOTES_PREFS")}
-_ANALYSIS = {}
+_ANALYSIS = {}   # measurements already made, by (file, time it was last changed), because analyzing takes a while
 _RENDER_SLOTS = threading.Semaphore(2)  # full renders are memory-hungry; at most 2 at once
 
 
+# ---------- answers and file paths ----------
 def _np(o):
+    """Turn numpy's numbers into ordinary ones, all the way down, because JSON can't hold numpy types."""
     if isinstance(o, dict):
         return {k: _np(v) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
@@ -57,6 +79,13 @@ def _np(o):
 
 
 def _safe(rel):
+    """The full path of a file the page asked for, if it may have it.
+
+    In plain words: the page can only reach files in your recordings folder, whatever it asks for.
+
+    Technically: resolves ".." and links first, then requires the result to be inside STATE["root"]. 400 if it is
+    outside, 404 if it doesn't exist. Every path that comes from the page must go through here.
+    """
     p = (STATE["root"] / rel).resolve()
     if STATE["root"] not in p.parents and p != STATE["root"]:
         raise HTTPException(400, "path outside root")
@@ -66,6 +95,8 @@ def _safe(rel):
 
 
 def _full_cfg(rel, cfg):
+    """The settings from the page, with the full path of the recording as "src". An output folder must be inside the
+    recordings folder too."""
     c = dict(cfg or {})
     c["src"] = str(_safe(rel))
     for k in ("out_dir",):
@@ -78,6 +109,7 @@ def _full_cfg(rel, cfg):
 
 
 def _rel_root(p):
+    """A path as the page knows it: relative to the recordings folder, with / on every system."""
     return Path(p).resolve().relative_to(STATE["root"]).as_posix()
 
 
@@ -87,8 +119,15 @@ def _file_url(p):
     return "/api/file?path=" + quote(_rel_root(p))
 
 
+# ---------- project helpers ----------
 def _write_original(src, a, b, of, target_lufs):
-    """The RAW excerpt a..b, level-matched to target_lufs (the processed excerpt's loudness), as 24-bit WAV."""
+    """The RAW excerpt a..b, level-matched to target_lufs (the processed excerpt's loudness), as 24-bit WAV.
+
+    In plain words: louder tends to sound better, so a fair comparison needs both versions equally loud.
+
+    Technically: one gain for the whole excerpt, from its integrated loudness. No gain if it is near silence (-70 LUFS or
+    less) or can't be measured. Samples that would go over full scale are clipped.
+    """
     x, sr = pipeline.load(str(src))
     orig = x[int(a * sr):int(b * sr)].copy()
     try:
@@ -136,6 +175,7 @@ def _with_urls(src, proj):
     return proj
 
 
+# ---------- what a request holds ----------
 class PathReq(BaseModel):
     path: str
 
@@ -170,8 +210,11 @@ class VerifyReq(BaseModel):
     event: list  # [a, b] RAW seconds
 
 
+# ---------- recordings ----------
 @app.get("/api/info")
 def info():
+    """What the page needs once, when it opens: the version, the repair presets, the default settings, and what the
+    interface remembers."""
     return {"version": __version__, "root": str(STATE["root"]),
             "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
             "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"},
@@ -180,6 +223,10 @@ def info():
 
 @app.get("/api/files")
 def files():
+    """The recordings to choose from, and which of them have a project.
+
+    Looks in every folder under the root, skipping hidden ones, anything Hallnotes made itself, and folders called
+    "samples". Stops at 2000."""
     out, projects = [], []
     for p in sorted(STATE["root"].rglob("*")):
         if p.suffix.lower() in AUDIO_EXT and not any(part.startswith(".") for part in p.parts):
@@ -195,12 +242,15 @@ def files():
     return {"root": str(STATE["root"]), "files": out, "projects": projects}
 
 
+# ---------- preferences and profiles ----------
 def _prefs_path():
     """The preferences file: --prefs (or $HALLNOTES_PREFS) if given, else the one the Preferences dialog saves to."""
     return Path(STATE["prefs"]) if STATE["prefs"] else user_prefs_path()
 
 
 def _analysis(src):
+    """The measurements of a recording, made once and kept until the file changes. Returns a copy, so that filling in a
+    value doesn't change what is kept."""
     key = (str(src), src.stat().st_mtime)
     if key not in _ANALYSIS:
         _ANALYSIS[key] = analyze(str(src))
@@ -249,6 +299,7 @@ class SoundPresetReq(BaseModel):
 
 @app.get("/api/prefs")
 def api_prefs():
+    """Everything the Defaults dialog and the Profile menu show."""
     path = _prefs_path()
     return {"prefs": load_prefs(path), "defaults": DEFAULT_PREFS, "path": str(path), "sets_path": str(_sets_path()),
             "presets": _all_sets()}
@@ -256,6 +307,7 @@ def api_prefs():
 
 @app.post("/api/pref-sets")
 def api_save_set(req: SetReq):
+    """Save the values in the dialog as a named profile."""
     try:
         name, _ = save_set(_sets_path(), req.name, req.values)
     except ValueError as e:
@@ -265,6 +317,7 @@ def api_save_set(req: SetReq):
 
 @app.post("/api/pref-sets/delete")
 def api_delete_set(req: PathReq):   # path: the set's name
+    """Delete one of your profiles. Built-in ones can't be deleted."""
     try:
         delete_set(_sets_path(), req.path)
     except ValueError as e:
@@ -274,6 +327,7 @@ def api_delete_set(req: PathReq):   # path: the set's name
 
 @app.put("/api/prefs")
 def api_save_prefs(req: PrefsReq):
+    """Save My defaults. Values the page doesn't send keep what they were."""
     path = _prefs_path()
     try:
         prefs = save_prefs(dict(load_prefs(path), **req.values), path)
@@ -284,9 +338,11 @@ def api_save_prefs(req: PrefsReq):
 
 @app.put("/api/ui")
 def api_save_ui(req: UiReq):
+    """Save what the interface remembers."""
     return save_ui(req.model_dump(), _ui_path())
 
 
+# ---------- analysis and advice ----------
 @app.post("/api/recommend")
 def api_recommend(req: PathReq):
     """The recommendations again (after the preferences changed), without touching the project."""
@@ -296,6 +352,8 @@ def api_recommend(req: PathReq):
 
 @app.post("/api/sound-preset")
 def api_sound_preset(req: SoundPresetReq):
+    """What a sound profile means for this recording: its values, after the rules have looked at the measurements (a
+    profile that widens leaves a recording alone if it is already wide)."""
     sets = _all_sets()
     if req.preset not in sets:
         raise HTTPException(400, f"Unknown sound profile {req.preset!r}.")
@@ -304,6 +362,7 @@ def api_sound_preset(req: SoundPresetReq):
 
 @app.post("/api/analyze")
 def api_analyze(req: PathReq):
+    """Open a recording: its measurements, the advice, the suggested settings, and its project if it has one."""
     src = _safe(req.path)
     a = _analysis(src)
     recs, suggested = recommend(a, load_prefs(_prefs_path()))
@@ -313,8 +372,19 @@ def api_analyze(req: PathReq):
                 "project_file": _rel_root(project.project_file(src)) if (STATE["root"] in src.parents) else None})
 
 
+# ---------- previews ----------
 @app.post("/api/preview")
 def api_preview(req: PreviewReq):
+    """Render the selection with the current settings: one variant (A, B, C...), and the original to compare it with.
+
+    In plain words: you hear exactly the passage as it will be in the finished master, without waiting for the whole
+    piece to be saved. The original is made equally loud, so you compare the sound and not the volume.
+
+    Technically: pipeline.render_excerpt measures the loudness gain on the whole piece, and runs the limiter only around
+    the excerpt. Both are written as 24-bit WAV in the variants folder. The original is matched to the excerpt's first
+    variant and then kept, so later variants with another loudness target play at their own level. Earlier variants are
+    never overwritten.
+    """
     cfg = _full_cfg(req.path, req.config)
     dur = sf.info(str(cfg["src"])).duration
     a, b = (min(max(float(t), 0.0), dur) for t in req.excerpt)   # a selection can't start before the recording
@@ -347,6 +417,7 @@ def api_preview(req: PreviewReq):
                 "excerpt": [a, b]})
 
 
+# ---------- listening ----------
 def _bytes_response(request, data, media_type):
     """In-memory audio that browsers can seek in: answers Range requests with 206 Partial Content. Without
     this, moving the player's position in a clip makes Chrome start it again from the beginning."""
@@ -371,7 +442,11 @@ _CLIPS = {}   # the last few clips, so the range requests of one playback don't 
 
 @app.get("/api/clip")
 def api_clip(request: Request, path: str, a: float, b: float, gain_db: float = 0.0):
-    """A raw excerpt, e.g. a 3 s noise candidate with the event in the middle, at a stated gain."""
+    """A raw excerpt, e.g. a 3 s noise candidate with the event in the middle, at a stated gain.
+
+    Technically: for a noise the page sends the gain to master level, so it is judged as loud as it will be. Samples over
+    full scale are clipped. Sent as 24-bit WAV from memory; nothing is written.
+    """
     src = _safe(path)
     key = (str(src), src.stat().st_mtime, a, b, gain_db)
     data = _CLIPS.get(key)
@@ -395,7 +470,11 @@ REPAIR_PAD_S = 3.0   # audio either side that a repair reads for its reference a
 def api_repair_clip(request: Request, path: str, repairs: str, a: float, b: float, gain_db: float = 0.0):
     """a..b of the RAW with the given repairs applied (a JSON list, in order; those that don't reach this
     span are skipped), at a stated gain: the "after" of a repair, without rendering a variant. Only the
-    repairs run, on a few seconds, so it plays back at once."""
+    repairs run, on a few seconds, so it plays back at once.
+
+    Technically: reads REPAIR_PAD_S more at each side, because a repair compares the noise with what is around it, and
+    moves the repairs' times to match. It can differ slightly from the full render if a repair reads further than that.
+    """
     src = _safe(path)
     key = ("repair", str(src), src.stat().st_mtime, repairs, a, b, gain_db)
     data = _CLIPS.get(key)
@@ -448,7 +527,19 @@ def api_peaks(path: str, a: float, b: float, n: int = 2000):
 @app.post("/api/verify")
 def api_verify(req: VerifyReq):
     """Band envelopes before/after the repairs around one event: the event's max per band should fall within
-    its surroundings' range, and bands the noise is not in should be unchanged."""
+    its surroundings' range, and bands the noise is not in should be unchanged.
+
+    In plain words: checks a repair with numbers. For each range of pitch it asks: was the noise here, is it gone, and if it
+    wasn't here, was the music left alone?
+
+    Technically: levels every 20 ms in six bands (measure.band_envelopes), for the event and 0.4 s at each side. The
+    frames next to the event are left out of the surroundings. For each band, with `hi` the loudest surrounding frame:
+      the event was at most 3 dB over hi    the noise wasn't in this band: "unchanged" if its maximum moved by 1.5 dB or
+                                            less, else "changed"
+      otherwise                             the noise was here: "fixed" if it is now at most 1.5 dB over hi, else
+                                            "still high"
+    It measures levels, not artifacts, so listen too.
+    """
     cfg = pipeline.normalize(_full_cfg(req.path, req.config))
     x, sr = pipeline.load(cfg["src"])
     r, _ = pipeline.stage_repair(cfg)
@@ -471,8 +562,13 @@ def api_verify(req: VerifyReq):
     return {"rows": rows, "all_ok": all(r["ok"] for r in rows)}
 
 
+# ---------- export ----------
 @app.post("/api/export")
 def api_export(req: CfgReq):
+    """Render the whole piece and write the files you ticked. Returns the final measurements and where the files are.
+
+    Waits for a free render slot first. The website MP3 is a render of its own, with its own loudness and ceiling.
+    """
     cfg = _full_cfg(req.path, req.config)
     formats = req.config.get("formats")
     if formats is None:   # older pages: everything, plus the website MP3 if asked
@@ -490,9 +586,12 @@ def api_export(req: CfgReq):
     return _np(rep)
 
 
+# ---------- projects ----------
 @app.post("/api/project")
 def api_save_project(req: ProjectReq):
-    """Save the recording's project file (hallnotes/<recording>.hallnotes-project.json)."""
+    """Save the recording's project file (hallnotes/<recording>.hallnotes-project.json).
+
+    409 if another window has saved since this one opened it (see project.save); the page then asks what to do."""
     src = _safe(req.path)
     proj = dict(req.project)
     for ex in proj.get("excerpts", []):          # URLs and flags are for the browser, not the file
@@ -525,8 +624,17 @@ def api_start_fresh(req: PathReq):
     return {"archived": _rel_root(dest) if dest else None, "variants_removed": removed}
 
 
+# ---------- pictures ----------
 @app.get("/api/spectrogram")
 def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: str = "{}", fmax: float = 12000):
+    """A picture of the sound from a to b, before or after the repairs (stage "raw" or "repaired").
+
+    In plain words: time from left to right, pitch from bottom to top, brighter is louder. Notes are thin horizontal
+    lines, a click is a vertical one, and a cough is a cloud.
+
+    Technically: matplotlib's specgram of the mono mix, 2048 samples per frame, 256 apart, colours from -140 dB up, shown
+    to fmax Hz. Returned as PNG.
+    """
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -555,6 +663,7 @@ def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: s
     return Response(buf.getvalue(), media_type="image/png")
 
 
+# ---------- files ----------
 @app.get("/api/recording")
 def api_recording(path: str):
     """The recording itself, so the page can play it from any point (double-click on the waveform). Served as a
@@ -591,6 +700,7 @@ app.mount("/", PageFiles(directory=STATIC, html=True), name="static")
 
 
 def run(root=None, port=8765, prefs=None, open_browser=True):
+    """Start the server and open the page: what `hallnotes serve` does. Runs until you stop it (Ctrl+C)."""
     import uvicorn
     if root:
         STATE["root"] = Path(root).expanduser().resolve()

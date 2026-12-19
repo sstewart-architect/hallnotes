@@ -38,7 +38,8 @@ def main(argv=None):
         run(args.root, args.port, args.prefs, not args.no_browser)
     elif args.cmd == "analyze":
         from .analysis import analyze
-        from .recommend import recommend, load_prefs, user_prefs_path
+        from .preferences import load_prefs, user_prefs_path
+        from .recommend import recommend
         res = analyze(args.file)
         recs, cfg = recommend(res, load_prefs(args.prefs or user_prefs_path()))
         if args.json:
