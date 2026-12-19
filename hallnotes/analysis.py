@@ -6,6 +6,42 @@
 Everything here is deterministic measurement: loudness, peaks, stereo correlation, clipping,
 room level, noise floor, a decoded-MP3 check, structure (room / applause / music / ring-out) and
 noise candidates. recommend.py turns these numbers into suggested settings.
+
+Most steps are explained twice: "In plain words" for anyone, "Technically" for audio engineers and mathematicians who
+want to check or improve them.
+
+In plain words: the recording is cut into moments of a hundredth of a second, and for each one we note how loud it is,
+how much of it is low, middle and high, and whether it sounds like a note or like noise. The rest follows from those
+notes. Music is where it sounds like notes for a while. Applause is loud, rough and irregular. A cough or a click is a
+short burst that isn't like what surrounds it.
+
+Technically: features are computed per 10 ms frame (HOP_S), and detection is thresholds on smoothed features. There is
+no trained model, so every result can be traced to a number. Names used throughout:
+  x, sr       the samples (two channels, from -1 to 1) and the sample rate
+  lv[k]       the level of frame k, in dBFS (level_db)
+  F[name][k]  the other features of frame k (frame_features)
+  hop         the length of a frame in seconds; k * hop is the time of frame k
+  floor       the level of the quietest moments, in dBFS
+Averages "over 0.5 s" are running means, centred on the frame unless stated.
+
+How it fits together:
+  analyze              everything, as one dict; each measurement below adds its part
+  frame_features, level_db                      the notes on each moment
+  _room, _lowpass_hz, _clipping, ...            the state of the recording
+  find_structure       applause and music: _find_applause, then _find_music
+  noise_candidates     possible noises: find the events, describe and score each, merge, keep the likeliest
+
+Known limits, for anyone looking for something to improve:
+  - The thresholds were tuned on five real recordings. Other instruments, halls and microphones may need other values.
+  - Levels are judged against the quietest moments. In a clip with none, such as one of applause alone, applause isn't
+    recognized.
+  - Music is recognized by its notes. A piece that starts with unpitched percussion or breath sounds may start late, and
+    someone singing or speaking before it may be taken for music.
+  - Noises are compared with the median of the second around them, so one that lasts longer than about half a second
+    raises its own reference and stands out less.
+  - Features come from the mono mix, so a sound that is opposite in the two channels is partly hidden.
+
+Changing this file? Run tools/noise_eval.py before and after, and compare the music start and end on recordings you know.
 """
 import numpy as np
 import soundfile as sf
@@ -18,12 +54,33 @@ from .pipeline import load
 HOP_S = 0.01  # feature frame hop (10 ms)
 
 
+# ---------- helpers ----------
 def _db(p):
+    """Power to dB. The floor of 1e-20 (-200 dB) avoids the log of zero."""
     return 10 * np.log10(np.maximum(p, 1e-20))
 
 
+def _smooth(v, seconds, **kw):
+    """Running average over this many seconds of frames."""
+    return uniform_filter1d(v, int(seconds / HOP_S), **kw)
+
+
+def _frames_in(spans, nf):
+    """A boolean per frame: is it inside any of these [start, end] spans (seconds)?"""
+    inside = np.zeros(nf, bool)
+    for a, b in spans:
+        inside[int(a / HOP_S):int(b / HOP_S)] = True
+    return inside
+
+
 def _segments(mask, hop, min_len=0.0, gap=0.0):
-    """Boolean frame mask -> [[t0, t1], ...] seconds, bridging gaps <= gap, dropping runs < min_len."""
+    """The stretches where something is true, as [[start, end], ...] in seconds.
+
+    In plain words: turns "yes, yes, no, yes" for each moment into "from here to there", ignoring short interruptions.
+
+    Technically: mask is a boolean per frame of `hop` seconds. Interruptions of up to `gap` seconds are bridged first,
+    then stretches shorter than min_len are dropped.
+    """
     idx = np.where(mask)[0]
     if not len(idx):
         return []
@@ -37,8 +94,22 @@ def _segments(mask, hop, min_len=0.0, gap=0.0):
     return [[round(a * hop, 2), round((b + 1) * hop, 2)] for a, b in segs if (b + 1 - a) * hop >= min_len]
 
 
+# ---------- what each moment sounds like ----------
 def frame_features(x, sr, chunk_s=30.0):
-    """Per-frame (10 ms) features from a chunked STFT, plus the average spectrum of loud frames."""
+    """What the sound is like every 10 ms: how much there is in each range of pitch, and how noise-like it is.
+
+    In plain words: a note puts its energy in a few thin lines, while a cough or applause spreads it over everything.
+    "Flatness" measures this, from near 0 for a pure note to around 0.5 for steady hiss.
+
+    Technically: an STFT of the mono mix (Hann window, 2048 samples up to 50 kHz, 4096 above: about 43 ms either way).
+    Returns a dict of arrays with one value per frame, as power (not dB):
+      sub, low, mid, hi, hi4k, hi8k   the power in each band (`bands` below, in Hz)
+      all                             the power at all frequencies
+      flat_hi, flat_mid               spectral flatness, geometric mean / arithmetic mean of the bins' power, for
+                                      1.5-12 kHz and 300 Hz-8 kHz
+    and two arrays with one value per frequency: freqs (Hz), and spectrum_db, the average spectrum of the louder half of
+    the frames. It works through the recording chunk_s seconds at a time to save memory.
+    """
     mono = x.mean(1)
     hop = int(round(sr * HOP_S))
     n = 2048 if sr <= 50000 else 4096
@@ -79,14 +150,31 @@ def frame_features(x, sr, chunk_s=30.0):
 
 
 def level_db(x, sr):
-    """Time-domain RMS level (dBFS) per 10 ms frame, mean of channel powers."""
+    """How loud the recording is, every 10 ms.
+
+    Technically: the RMS level in dBFS, from the samples themselves (no STFT), averaging the power of the channels.
+    """
     hop = int(round(sr * HOP_S))
     nb = len(x) // hop
     p = (x[:nb * hop] ** 2).mean(1).reshape(nb, hop).mean(1)
     return _db(p)
 
 
+def _features(x, sr):
+    """level_db and frame_features, cut to the same number of frames. Returns (lv, F)."""
+    lv = level_db(x, sr)
+    F = frame_features(x, sr)
+    nf = min(len(lv), len(F["all"]))
+    return lv[:nf], {k: (v[:nf] if k not in ("spectrum_db", "freqs") else v) for k, v in F.items()}
+
+
+# ---------- the state of the recording ----------
 def clipping_runs(x, thr=0.999, min_run=3):
+    """Where the recording is clipped: too loud for the recorder, so the tops of the waves are cut off.
+
+    Technically: runs of at least min_run samples in a row at or above thr of full scale, in either channel. A single
+    sample there can be a genuine peak; several in a row are a flat top. Returns the (starts, ends) in samples.
+    """
     a = (np.abs(x) >= thr).any(1).astype(np.int8)
     d = np.diff(np.r_[0, a, 0])
     starts, ends = np.where(d == 1)[0], np.where(d == -1)[0]
@@ -94,8 +182,196 @@ def clipping_runs(x, thr=0.999, min_run=3):
     return starts[keep], ends[keep]
 
 
+def _clipping(x, sr):
+    """How many times the recording is clipped, and when (the first 30)."""
+    starts, _ = clipping_runs(x)
+    return {"clipping_runs": int(len(starts)), "clipping_times": [round(float(s) / sr, 2) for s in starts[:30]]}
+
+
+def _lr_correlation(x, sr, lv):
+    """How alike the left and right channels are.
+
+    In plain words: 1 means the same sound in both (mono), around 0 means unrelated, so very wide, and below 0 means they
+    partly cancel when played through one speaker.
+
+    Technically: Pearson correlation of the samples, over the frames louder than the median frame, so that room noise
+    between the notes doesn't count.
+    """
+    loud = np.repeat(lv > np.percentile(lv, 50), int(round(sr * HOP_S)))[:len(x)]
+    xs = x[:len(loud)][loud] if loud.any() else x
+    return round(float(np.corrcoef(xs[:, 0], xs[:, 1])[0, 1]), 2)
+
+
+def _room(x, sr, lv, F):
+    """The sound of the empty room, and what is in it.
+
+    In plain words: finds the quietest moments, where only the room is heard, and asks how loud it is, whether it has hiss
+    or rumble, and whether someone cut to pure silence.
+
+    Technically:
+      room_dbfs          the 3rd percentile of the level averaged over 0.5 s
+      quietest_second    the second with the lowest average level (averaged in dB)
+      noise_floor_lsb16  the standard deviation of its samples, in steps of a 16-bit file. Around 1 or below, the
+                         16-bit format itself sets the floor
+      highs_in_gaps_db   room_dbfs plus the share (dB) of that second's power above 8 kHz: its hiss
+      sub40_in_gaps_db   the same for 10-40 Hz: its rumble
+      digital_silence_s  the total length of stretches of at least 0.1 s where every sample is exactly zero, which no
+                         microphone produces
+    """
+    hop, nf, out = HOP_S, len(lv), {}
+    room = float(np.percentile(_smooth(lv, 0.5), 3))
+    out["room_dbfs"] = round(room, 1)
+    w = int(1.0 / hop)
+    qi = int(np.argmin(uniform_filter1d(lv, w)[w // 2: nf - w // 2])) if nf > w else 0
+    q0, q1 = qi * hop, qi * hop + 1.0
+    seg = x[int(q0 * sr):int(q1 * sr)]
+    out["quietest_second"] = [round(q0, 2), round(q1, 2)]
+    out["noise_floor_lsb16"] = round(float(seg.std() * 32768), 2) if len(seg) else 0.0
+    quiet = slice(int(q0 / hop), int(q1 / hop))
+    share = lambda band: float(_db(F[band][quiet].mean() / max(F["all"][quiet].mean(), 1e-20)))
+    out["highs_in_gaps_db"] = round(room + share("hi8k"), 1)
+    out["sub40_in_gaps_db"] = round(room + share("sub"), 1)
+    zero = np.diff(np.r_[0, (x == 0).all(1).astype(np.int8), 0])
+    runs = np.where(zero == -1)[0] - np.where(zero == 1)[0]
+    out["digital_silence_s"] = round(float(runs[runs >= int(0.1 * sr)].sum()) / sr, 2)
+    return out
+
+
+def _lowpass_hz(F, sr):
+    """Was this file made from an MP3? Returns the frequency where the highs stop, or None if they don't.
+
+    In plain words: an MP3 throws away the highest sounds, with a sudden edge. A real recording fades out gradually.
+
+    Technically: on the average spectrum of the louder frames, the cutoff is the highest frequency above 12 kHz that is
+    still within 35 dB of the 8-12 kHz average. It is reported when it is below 19 kHz and what lies beyond it (from 500 Hz
+    above, up to 20 kHz) averages more than 45 dB below the 8-12 kHz average. Needs a sample rate of 44.1 kHz or more.
+    """
+    if sr < 44100:
+        return None
+    fq, sp = F["freqs"], F["spectrum_db"]
+    ref = sp[(fq >= 8000) & (fq < 12000)].mean()
+    above = np.where((fq > 12000) & (sp > ref - 35))[0]
+    cutoff = float(fq[above[-1]]) if len(above) else 12000.0
+    beyond = sp[(fq > cutoff + 500) & (fq < min(20000, sr / 2 - 500))]
+    if cutoff < 19000 and len(beyond) and ref - beyond.mean() > 45:
+        return round(cutoff, -2)
+    return None
+
+
+# ---------- applause and music ----------
+def find_structure(lv, F, dur):
+    """Where the music and the applause are. Returns (music start, music end, applause spans, smoothed level).
+
+    In plain words: first find the clapping, then the stretch that sounds like notes outside it. Clapping found in the
+    middle of the music is dropped: it was a loud, rough passage.
+
+    Technically: levels are measured against the quietest moments (the 1st percentile of the level over 0.5 s), because a
+    quiet opening can be the quietest part of a recording: a level rule placed an orchestral recording's start at 21 s
+    when its strings start at about 3 s. Applause is kept if it ends by 0.5 s after the music start, or starts no
+    earlier than 1 s before the music end. Tuned on five real recordings.
+    """
+    flat = _smooth(F["flat_mid"], 0.3)   # low: notes. High: noise
+    level = _smooth(lv, 0.2)
+    floor = float(np.percentile(_smooth(lv, 0.5), 1))
+    applause = _find_applause(F, flat, level, floor)
+    start, end = _find_music(flat, level, floor, _frames_in(applause, len(lv)), dur)
+    applause = [s for s in applause if s[1] <= start + 0.5 or s[0] >= end - 1.0]
+    return start, end, applause, level
+
+
+def _find_applause(F, flat, level, floor):
+    """Stretches of clapping, [[start, end], ...].
+
+    In plain words: clapping is loud, it isn't made of notes, and it crackles: the high sounds jump up and down from one
+    moment to the next, as each pair of hands claps at its own time.
+
+    Technically: a frame claps if its flatness (300 Hz-8 kHz, over 0.3 s) is above 0.04, its level is more than 15 dB over
+    the floor, and its "flutter" is above 0.7: the average change in dB of the 1.5-12 kHz band from one frame to the next,
+    over 0.5 s. A stretch needs a majority of such frames over 0.5 s, for at least 1.5 s, and may be interrupted for up to
+    0.5 s. Applause dies away, so each stretch then goes on for as long as it stays 10 dB over the floor with a flatness
+    above 0.02. Stretches that meet are joined.
+    """
+    hop, nf = HOP_S, len(flat)
+    flutter = _smooth(np.r_[0.0, np.abs(np.diff(_db(F["hi"])))], 0.5)
+    clap = (flat > 0.04) & (level > floor + 15) & (flutter > 0.7)
+    clap = _smooth(clap.astype(float), 0.5) > 0.5
+    applause = []
+    for a, b in _segments(clap, hop, min_len=1.5, gap=0.5):
+        k = int(b / hop)
+        while k < nf - 1 and level[k] > floor + 10 and flat[k] > 0.02:
+            k += 1
+        b = round(k * hop, 2)
+        if applause and a <= applause[-1][1]:
+            applause[-1][1] = max(applause[-1][1], b)
+        else:
+            applause.append([float(a), float(b)])
+    return applause
+
+
+def _find_music(flat, level, floor, in_app, dur):
+    """Where the music starts and ends, in seconds. (0, dur) if no music is found.
+
+    In plain words: the music starts at the first moment followed by a good second of notes, and ends after the last one.
+    A soft first note can begin as little more than breath or bow noise, so we step back to where the sound first rose out
+    of the silence. At the end we wait for the last note to ring out.
+
+    Technically: a frame is tonal if its flatness is below 0.06 and its level more than 4 dB over the floor, outside the
+    applause.
+      start  the first frame with over 70% tonal frames in the second after it, then back while the level stays 4 dB over
+             the floor, at most 4 s
+      end    the last frame with over 50% tonal frames in the second before it, then on while the level stays 6 dB over the
+             floor, at most 4 s
+    Neither step goes into applause.
+    """
+    hop, nf = HOP_S, len(flat)
+    t = np.arange(nf) * hop
+    tonal = ((flat < 0.06) & (level > floor + 4) & ~in_app).astype(float)
+    w = int(1.0 / hop)
+    ahead = uniform_filter1d(tonal, w, origin=-(w // 2))        # the share of tonal frames in the second after
+    starts = np.where(ahead > 0.7)[0]
+    if not len(starts):
+        return 0.0, dur
+    i = j = starts[0]
+    while j > 0 and level[j - 1] > floor + 4 and not in_app[j - 1] and (i - j) * hop < 4.0:
+        j -= 1
+    start = j * hop
+    behind = uniform_filter1d(tonal, w, origin=w // 2 - 1)      # and in the second before
+    last = np.where((behind > 0.5) & (t > start))[0]
+    e = k = last[-1] if len(last) else i
+    while k < nf - 1 and level[k + 1] > floor + 6 and not in_app[k + 1] and (k - e) * hop < 4:
+        k += 1
+    return start, (k + 1) * hop
+
+
+def _structure_report(x, sr, lv, start, end, applause, res, dur):
+    """The times found, and how loud the music and the end applause are.
+
+    Technically: music_level_p99 is the 99th percentile of the level in the music. lufs_music and lra_music (loudness and
+    loudness range, EBU R128) are measured on the music only, so applause doesn't count; if that fails, the whole file's
+    are used. `res` is what has been measured so far.
+    """
+    hop = HOP_S
+    out = {"music_start": round(start, 2), "music_end": round(min(end, dur), 2),
+           "entrance_applause": [s for s in applause if s[1] <= start + 0.5],
+           "end_applause": [s for s in applause if s[0] >= end - 1.0], "applause": applause}
+    music = slice(int(start / hop), int(end / hop))
+    out["music_level_p99"] = round(float(np.percentile(lv[music], 99)), 1) if end > start else None
+    if out["end_applause"]:
+        a, b = out["end_applause"][0]
+        out["end_applause_peak_db"] = round(float(lv[int(a / hop):int(b / hop)].max()), 1)
+        out["end_applause_clipped"] = any(a <= ct <= b + 0.5 for ct in res["clipping_times"])
+    try:
+        I, _, LRA = measure.lufs(x[int(start * sr):int(end * sr)], sr)
+        out.update(lufs_music=round(I, 1), lra_music=round(LRA, 1))
+    except Exception:
+        out.update(lufs_music=res["lufs_file"], lra_music=res["lra_file"])
+    return out
+
+
+# ---------- everything ----------
 def peaks(x, sr, n=4000):
-    """Min/max envelope of the mono mix for drawing a waveform."""
+    """The waveform to draw: the lowest and highest sample of the mono mix in each of about n equal blocks.
+    "dt" is the length of a block in seconds."""
     mono = x.mean(1)
     blk = max(1, len(mono) // n)
     nb = len(mono) // blk
@@ -104,6 +380,8 @@ def peaks(x, sr, n=4000):
 
 
 def analyze(path, max_candidates=15):
+    """Measure a recording. Returns a dict of numbers, times (seconds in the recording) and noise candidates, which the
+    Analysis tab shows and recommend.py reads. Nothing is changed or written."""
     info = sf.info(path)
     x, sr = load(path)
     dur = len(x) / sr
@@ -112,132 +390,29 @@ def analyze(path, max_candidates=15):
     I, TP, LRA = measure.lufs(x, sr)
     res.update(lufs_file=round(I, 1), true_peak=round(TP, 1), lra_file=round(LRA, 1))
 
-    lv = level_db(x, sr)
-    F = frame_features(x, sr)
-    nf = min(len(lv), len(F["all"]))
-    lv = lv[:nf]
-    F = {k: (v[:nf] if k not in ("spectrum_db", "freqs") else v) for k, v in F.items()}
-    hop = HOP_S
-    t = np.arange(nf) * hop
+    lv, F = _features(x, sr)
+    res["lr_correlation"] = _lr_correlation(x, sr, lv) if info.channels >= 2 else 1.0
+    res.update(_clipping(x, sr))
+    res.update(_room(x, sr, lv, F))
+    res["lowpass_hz"] = _lowpass_hz(F, sr)
 
-    # stereo correlation on frames with signal
-    if info.channels >= 2:
-        loud = np.repeat(lv > np.percentile(lv, 50), int(round(sr * hop)))[:len(x)]
-        xs = x[:len(loud)][loud] if loud.any() else x
-        res["lr_correlation"] = round(float(np.corrcoef(xs[:, 0], xs[:, 1])[0, 1]), 2)
-    else:
-        res["lr_correlation"] = 1.0
-
-    s0, s1 = clipping_runs(x)
-    res["clipping_runs"] = int(len(s0))
-    res["clipping_times"] = [round(float(s) / sr, 2) for s in s0[:30]]
-
-    # room level and the quietest second
-    sm = uniform_filter1d(lv, int(0.5 / hop))
-    room = float(np.percentile(sm, 3))
-    res["room_dbfs"] = round(room, 1)
-    w = int(1.0 / hop)
-    qi = int(np.argmin(uniform_filter1d(lv, w)[w // 2: nf - w // 2])) if nf > w else 0
-    q0, q1 = qi * hop, qi * hop + 1.0
-    seg = x[int(q0 * sr):int(q1 * sr)]
-    res["quietest_second"] = [round(q0, 2), round(q1, 2)]
-    res["noise_floor_lsb16"] = round(float(seg.std() * 32768), 2) if len(seg) else 0.0
-    qf = slice(int(q0 / hop), int(q1 / hop))
-    rel = lambda band: float(_db(F[band][qf].mean() / max(F["all"][qf].mean(), 1e-20)))
-    res["highs_in_gaps_db"] = round(room + rel("hi8k"), 1)
-    res["sub40_in_gaps_db"] = round(room + rel("sub"), 1)
-    z = (x == 0).all(1).astype(np.int8)
-    d = np.diff(np.r_[0, z, 0])
-    zr = (np.where(d == -1)[0] - np.where(d == 1)[0])
-    res["digital_silence_s"] = round(float(zr[zr >= int(0.1 * sr)].sum()) / sr, 2)
-
-    # decoded-MP3 check: brick-wall lowpass around 16 kHz
-    fq, sp = F["freqs"], F["spectrum_db"]
-    res["lowpass_hz"] = None
-    if sr >= 44100:
-        ref = sp[(fq >= 8000) & (fq < 12000)].mean()
-        above = np.where((fq > 12000) & (sp > ref - 35))[0]
-        cutoff = float(fq[above[-1]]) if len(above) else 12000.0
-        hi_band = sp[(fq > cutoff + 500) & (fq < min(20000, sr / 2 - 500))]
-        if cutoff < 19000 and len(hi_band) and ref - hi_band.mean() > 45:
-            res["lowpass_hz"] = round(cutoff, -2)
-
-    # structure: music is tonal (low spectral flatness at 300 Hz-8 kHz); applause is loud, irregular clapping
-    # (the high band jumps from frame to frame) and not clearly tonal. Measured against the quietest moments
-    # (1st percentile), because a quiet opening can be the quietest part of a recording: a level rule placed
-    # an orchestral recording's start at 21 s when its strings start at about 3 s. Tuned on five real recordings.
-    fm = uniform_filter1d(F["flat_mid"], int(0.3 / hop))
-    lvs = uniform_filter1d(lv, int(0.2 / hop))
-    floor = float(np.percentile(uniform_filter1d(lv, int(0.5 / hop)), 1))
-    hi_db = _db(F["hi"])
-    flutter = uniform_filter1d(np.r_[0.0, np.abs(np.diff(hi_db))], int(0.5 / hop))
-    clap = (fm > 0.04) & (lvs > floor + 15) & (flutter > 0.7)
-    clap = uniform_filter1d(clap.astype(float), int(0.5 / hop)) > 0.5
-    applause = []
-    for a0, b0 in _segments(clap, hop, min_len=1.5, gap=0.5):
-        k = int(b0 / hop)     # applause dies away: follow it while it stays loud and isn't clearly tonal
-        while k < nf - 1 and lvs[k] > floor + 10 and fm[k] > 0.02:
-            k += 1
-        b0 = round(k * hop, 2)
-        if applause and a0 <= applause[-1][1]:
-            applause[-1][1] = max(applause[-1][1], b0)
-        else:
-            applause.append([float(a0), float(b0)])
-    in_app = np.zeros(nf, bool)
-    for a0, b0 in applause:
-        in_app[int(a0 / hop):int(b0 / hop)] = True
-    tonal = (fm < 0.06) & (lvs > floor + 4) & ~in_app
-    w = int(1.0 / hop)
-    ahead = uniform_filter1d(tonal.astype(float), w, origin=-(w // 2))
-    on_idx = np.where(ahead > 0.7)[0]
-    if len(on_idx):
-        i = on_idx[0]
-        j = i       # a soft entrance can be noisy before it turns tonal: go back while it's above the floor
-        while j > 0 and lvs[j - 1] > floor + 4 and not in_app[j - 1] and (i - j) * hop < 4.0:
-            j -= 1
-        onset = j * hop
-        behind = uniform_filter1d(tonal.astype(float), w, origin=w // 2 - 1)
-        last = np.where((behind > 0.5) & (t > onset))[0]
-        e = last[-1] if len(last) else i
-        k = e       # let the last note ring out
-        while k < nf - 1 and lvs[k + 1] > floor + 6 and not in_app[k + 1] and (k - e) * hop < 4:
-            k += 1
-        end = (k + 1) * hop
-    else:
-        onset, end = 0.0, dur
-    # applause is before or after the music; a loud, rough passage inside it is music
-    applause = [s_ for s_ in applause if s_[1] <= onset + 0.5 or s_[0] >= end - 1.0]
-    in_app = np.zeros(nf, bool)
-    for a0, b0 in applause:
-        in_app[int(a0 / hop):int(b0 / hop)] = True
-    res["music_start"] = round(onset, 2)
-    res["music_end"] = round(min(end, dur), 2)
-    res["entrance_applause"] = [s for s in applause if s[1] <= onset + 0.5]
-    res["end_applause"] = [s for s in applause if s[0] >= end - 1.0]
-    res["applause"] = applause
-    mus = slice(int(onset / hop), int(end / hop))
-    res["music_level_p99"] = round(float(np.percentile(lv[mus], 99)), 1) if end > onset else None
-    if res["end_applause"]:
-        a, b = res["end_applause"][0]
-        res["end_applause_peak_db"] = round(float(lv[int(a / hop):int(b / hop)].max()), 1)
-        res["end_applause_clipped"] = any(a <= ct <= b + 0.5 for ct in res["clipping_times"])
-    try:
-        Im, TPm, LRAm = measure.lufs(x[int(onset * sr):int(end * sr)], sr)
-        res.update(lufs_music=round(Im, 1), lra_music=round(LRAm, 1))
-    except Exception:
-        res.update(lufs_music=res["lufs_file"], lra_music=res["lra_file"])
+    start, end, applause, level = find_structure(lv, F, dur)
+    res.update(_structure_report(x, sr, lv, start, end, applause, res, dur))
     res["room_at_target_dbfs"] = None  # filled by recommend() with the chosen target
 
-    # noise candidates inside the music
-    res["noise_candidates"] = noise_candidates(x, sr, F, lv, onset, end, in_app, max_candidates)
+    res["noise_candidates"] = noise_candidates(x, sr, F, lv, start, end, _frames_in(applause, len(lv)), max_candidates)
     res["peaks"] = peaks(x, sr)
-    step = max(1, nf // 4000)
-    res["envelope"] = {"dt": hop * step, "db": np.round(lvs[::step], 1).tolist()}
+    step = max(1, len(lv) // 4000)
+    res["envelope"] = {"dt": HOP_S * step, "db": np.round(level[::step], 1).tolist()}
     return res
 
 
+# ---------- possible noises ----------
 # How a candidate is scored (tuned on the known noises of five real recordings: coughs, breaths, clicks,
 # bursts, thumps, against music that set off the old detector). Higher = more likely a noise.
+#   flat      points for being noise-like: flatness (0 to about 0.5) times this
+#   low_over  a low-band rise counts only beyond this many dB
+#   sustain   points lost for each dB the music is louder after the event than before it
 NOISE_SCORE = dict(flat=20.0, low_over=8.0, sustain=1.0)
 
 
@@ -245,50 +420,84 @@ def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
     """Find events that may be noises, anywhere outside the applause (a cough before the detected music
     start is still in the master), and return the max_n most likely, in time order.
 
-    Events are found where the 1.5-12 kHz band rises > 6 dB over its 1 s running median with some
+    In plain words: looks for moments that suddenly jump out from the second around them, with the hiss of a cough, the
+    sharpness of a click or the boom of a thump. Music does that too, when a note starts. But a note stays, while a noise
+    comes and goes, so events after which the music stays louder are put lower on the list. These are suggestions to
+    listen to, not verdicts.
+
+    Technically: events are found where the 1.5-12 kHz band rises > 6 dB over its 1 s running median with some
     noise-like flatness (> 0.12, measured on that band only, so a solo instrument doesn't hide it), the
     band above 4 kHz rises > 8 dB, or the 30-150 Hz band rises > 10 dB (thumps). Each is scored by
       high-band rise + 20 x flatness + (low-band rise - 8 dB, if positive) - (level gain after it, if positive)
-    A note entering raises the level and keeps it up; a cough, click or thump comes and goes, so the last
-    term pushes entrances down the list. Low-band hits at the loudest moments with harmonic energy are
-    flagged as likely accents."""
-    hop = HOP_S
-    nf = len(lv)
-    med = lambda v: median_filter(v, size=int(1.0 / hop) + 1, mode="nearest")
-    D = {k: _db(F[k]) for k in ("hi", "hi4k", "low", "mid")}
-    R = {k: v - med(v) for k, v in D.items()}
-    inside = ~in_app[:nf]
-    t = np.arange(nf) * hop
+    Low-band hits at the loudest moments with harmonic energy are flagged as likely accents.
+
+    Each candidate has t0, t1 (seconds), kind, guess (in words), rise_db, score, at_loud_peak, rank (1 = most likely a
+    noise) and n (its number in time order).
+    """
+    level = {k: _db(F[k]) for k in ("hi", "hi4k", "low", "mid")}
+    rise = {k: v - median_filter(v, size=int(1.0 / HOP_S) + 1, mode="nearest") for k, v in level.items()}
+    inside = ~in_app[:len(lv)]
+    found = ((rise["hi"] > 6) & (F["flat_hi"] > 0.12)) | (rise["hi4k"] > 8) | (rise["low"] > 10)
+    loud = _loudest_level(lv, onset, end, inside)
+    hits = [_describe(a, b, level, rise, F["flat_hi"], lv, loud) for a, b in _segments(found & inside, HOP_S, gap=0.05)]
+    return _likeliest(_merge_close(hits), max_n)
+
+
+def _loudest_level(lv, onset, end, inside):
+    """The level of the loudest moments in the music: the 99.5th percentile, leaving out applause. Infinite if there is
+    nothing but applause, so that nothing counts as loud."""
+    if not inside.any():
+        return np.inf
+    t = np.arange(len(lv)) * HOP_S
     music = (t >= onset) & (t <= end) & inside
-    loud_thr = np.percentile(lv[music if music.any() else inside], 99.5) if inside.any() else np.inf
-    found = ((R["hi"] > 6) & (F["flat_hi"] > 0.12)) | (R["hi4k"] > 8) | (R["low"] > 10)
-    W = NOISE_SCORE
-    hits = []
-    for a, b in _segments(found & inside, hop, gap=0.05):
-        ia, ib = int(a / hop), max(int(b / hop), int(a / hop) + 1)
-        pre, post = slice(max(0, ia - 50), max(1, ia - 5)), slice(min(nf - 1, ib + 15), min(nf, ib + 50))
-        hi = float(max(R["hi"][ia:ib].max(), R["hi4k"][ia:ib].max()))
-        low = float(R["low"][ia:ib].max())
-        flat = float(F["flat_hi"][ia:ib].mean())
-        sustain = float(np.median(D["mid"][post]) - np.median(D["mid"][pre])) if post.stop > post.start else 0.0
-        score = hi + W["flat"] * flat + max(low - W["low_over"], 0.0) - W["sustain"] * max(sustain, 0.0)
-        # an accent is loud AND has harmonic (mid-band) energy; a thump is low-band only
-        peak_loud = bool(lv[max(0, ia - 5):ib + 5].max() >= loud_thr and R["mid"][ia:ib].max() > 6)
-        if low - W["low_over"] > hi:
-            kind, guess = "low", ("likely a strong accent (coincides with a loud peak)" if peak_loud else "thump / knock")
-        elif b - a >= 0.12 and flat > 0.15:
-            kind, guess = "high", "cough, breath or rustle"
-        elif b - a <= 0.05:
-            kind, guess = "high4k" if R["hi4k"][ia:ib].max() >= R["hi"][ia:ib].max() else "high", "click or sharp attack"
-        else:
-            kind, guess = "high", "burst, breath or click"
-        if sustain > 4:
-            guess += "; the level stays up after it, so it may be a note entering"
-        hits.append(dict(t0=round(float(a), 2), t1=round(float(b), 2), kind=kind, rise_db=round(max(hi, low), 1), guess=guess,
-                         at_loud_peak=peak_loud, score=round(score, 1)))
-    hits.sort(key=lambda h: h["t0"])
+    return np.percentile(lv[music if music.any() else inside], 99.5)
+
+
+def _describe(a, b, level, rise, flat_hi, lv, loud):
+    """Measure one event from a to b (seconds), and say what it may be.
+
+    In plain words: how far it jumps out, whether it sounds like noise, and whether the music is louder afterwards. A
+    thump is mostly low; a cough or breath is noisy and lasts a while; a click is over in an instant.
+
+    Technically, over the event's frames:
+      high     the largest rise of the 1.5-12 kHz or the > 4 kHz band, in dB
+      low      the largest rise of the 30-150 Hz band
+      flat     the average flatness of 1.5-12 kHz
+      sustain  the median level of 300 Hz-3 kHz from 0.15 to 0.5 s after it, minus that from 0.5 to 0.05 s before it: a
+               note entering makes this positive
+    An accent is loud AND has harmonic (mid-band) energy, while a thump is low-band only: that is at_loud_peak.
+    """
+    hop, nf, W = HOP_S, len(lv), NOISE_SCORE
+    ia, ib = int(a / hop), max(int(b / hop), int(a / hop) + 1)
+    pre, post = slice(max(0, ia - 50), max(1, ia - 5)), slice(min(nf - 1, ib + 15), min(nf, ib + 50))
+    peak = lambda band: rise[band][ia:ib].max()
+    high, low = float(max(peak("hi"), peak("hi4k"))), float(peak("low"))
+    flat = float(flat_hi[ia:ib].mean())
+    sustain = float(np.median(level["mid"][post]) - np.median(level["mid"][pre])) if post.stop > post.start else 0.0
+    score = high + W["flat"] * flat + max(low - W["low_over"], 0.0) - W["sustain"] * max(sustain, 0.0)
+    at_loud_peak = bool(lv[max(0, ia - 5):ib + 5].max() >= loud and peak("mid") > 6)
+    if low - W["low_over"] > high:
+        kind = "low"
+        guess = "likely a strong accent (coincides with a loud peak)" if at_loud_peak else "thump / knock"
+    elif b - a >= 0.12 and flat > 0.15:
+        kind, guess = "high", "cough, breath or rustle"
+    elif b - a <= 0.05:
+        kind, guess = "high4k" if peak("hi4k") >= peak("hi") else "high", "click or sharp attack"
+    else:
+        kind, guess = "high", "burst, breath or click"
+    if sustain > 4:
+        guess += "; the level stays up after it, so it may be a note entering"
+    return dict(t0=round(float(a), 2), t1=round(float(b), 2), kind=kind, rise_db=round(max(high, low), 1), guess=guess,
+                at_loud_peak=at_loud_peak, score=round(score, 1))
+
+
+def _merge_close(hits):
+    """One event, even if its parts were found separately (a cough's lead-in and burst).
+
+    Technically: events less than 0.15 s apart become one, described by its highest-scoring part.
+    """
     merged = []
-    for h in hits:  # one event, even if its parts were found separately (a cough's lead-in and burst)
+    for h in sorted(hits, key=lambda h: h["t0"]):
         if merged and h["t0"] <= merged[-1]["t1"] + 0.15:
             m = merged[-1]
             m["t1"] = max(m["t1"], h["t1"])
@@ -297,10 +506,15 @@ def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
             m["at_loud_peak"] = m["at_loud_peak"] or h["at_loud_peak"]
         else:
             merged.append(dict(h))
-    merged = sorted(merged, key=lambda h: -h["score"])[:max_n]
-    for r, h in enumerate(merged, 1):
-        h["rank"] = r          # 1 = most likely a noise
-    merged.sort(key=lambda h: h["t0"])
-    for i, h in enumerate(merged, 1):
-        h["n"] = i
     return merged
+
+
+def _likeliest(events, max_n):
+    """The max_n highest scores, ranked (1 = most likely a noise), then numbered in time order."""
+    best = sorted(events, key=lambda h: -h["score"])[:max_n]
+    for r, h in enumerate(best, 1):
+        h["rank"] = r
+    best.sort(key=lambda h: h["t0"])
+    for i, h in enumerate(best, 1):
+        h["n"] = i
+    return best
