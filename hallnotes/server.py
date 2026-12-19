@@ -532,8 +532,9 @@ def api_verify(req: VerifyReq):
     In plain words: checks a repair with numbers. For each range of pitch it asks: was the noise here, is it gone, and if it
     wasn't here, was the music left alone?
 
-    Technically: levels every 20 ms in six bands (measure.band_envelopes), for the event and 0.4 s at each side. The
-    frames next to the event are left out of the surroundings. For each band, with `hi` the loudest surrounding frame:
+    Technically: levels every 20 ms in six bands (measure.band_envelopes), for the event and 0.4 s at each side, or as
+    much as the recording has. The frames next to the event are left out of the surroundings. For each band, with
+    `hi` the loudest surrounding frame:
       the event was at most 3 dB over hi    the noise wasn't in this band: "unchanged" if its maximum moved by 1.5 dB or
                                             less, else "changed"
       otherwise                             the noise was here: "fixed" if it is now at most 1.5 dB over hi, else
@@ -547,10 +548,14 @@ def api_verify(req: VerifyReq):
     pad = 0.4
     o = measure.band_envelopes(x, sr, a - pad, b + pad)
     f = measure.band_envelopes(r, sr, a - pad, b + pad)
-    i0, i1 = int(pad / 0.02), int((pad + b - a) / 0.02) + 1
+    lead = min(pad, a)   # the sound there is before the event: less than 0.4 s at the start of a recording
+    count = len(next(iter(o.values())))
+    i0, i1 = min(int(lead / 0.02), count - 1), int((lead + b - a) / 0.02) + 1
     rows = []
     for band in o:
-        sur = o[band][:max(1, i0 - 2)] + o[band][i1 + 2:]
+        sur = o[band][:max(0, i0 - 2)] + o[band][i1 + 2:]
+        if not sur:
+            raise HTTPException(400, "There is no sound beside this repair to compare it with.")
         lo, hi = min(sur), max(sur)
         om, fm = max(o[band][i0:i1]), max(f[band][i0:i1])
         if om <= hi + 3.0:   # the noise did not reach this band: it should be unchanged

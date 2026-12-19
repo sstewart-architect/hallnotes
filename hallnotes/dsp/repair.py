@@ -38,7 +38,9 @@ Known limits, for anyone looking for something to improve:
     so it suits room sound better than sustained tones (use clamp there).
   - n, hop and the smoothing sizes are in samples, bins and frames, not seconds and Hz: at 96 kHz the same preset has
     half the time span and twice the bin spacing.
-  - An event needs some sound after it to compare with: one that ends where the recording ends fails with an error.
+  - At the very start or end of a recording there is sound on one side only, so a note that starts or stops under the
+    noise can't be told from it. Just short of that, the little sound left on the short side still counts as a side, even
+    where it overlaps the noise's own frames.
 
 Changing this file? If the sound is meant to stay the same, the output must be identical, sample for sample (see "Null
 test" in CLAUDE.md). If it is meant to change, see "Changes to the sound" in CONTRIBUTING.md.
@@ -115,6 +117,21 @@ def _usual_level(M, t, window):
     return np.percentile(M[:, (t >= window[0]) & (t <= window[1])], 60, axis=1)
 
 
+def _levels_beside(M, t, pre, post):
+    """The usual level at each frequency before and after a noise: (before, after).
+
+    In plain words: at the very start of a recording there is nothing before the noise, and at the very end nothing after
+    it. Then the side that does exist stands in for both.
+
+    Technically: _usual_level of each window. A window without a single frame takes the other's level. Raises ValueError
+    if both are empty, because there is nothing to compare with.
+    """
+    before, after = [_usual_level(M, t, w) if ((t >= w[0]) & (t <= w[1])).any() else None for w in (pre, post)]
+    if before is None and after is None:
+        raise ValueError("A repair needs some sound before or after the noise to compare it with. Make the repair shorter.")
+    return (after if before is None else before), (before if after is None else after)
+
+
 def _fade_in_out(t, a, b, ramp):
     """A fade in and a fade out, as numbers from 0 to 1.
 
@@ -185,13 +202,19 @@ def decough(x, sr, events=(), n=2048, hop=256, thr_db=0.0, ramp=0.02, gap=0.015,
             b = _tail_end(y, sr, a, b, tail)
         pre, post = windows if windows is not None else _windows_beside(a, b, ramp, gap, texture)
         side = _quieter_side(y, sr, pre, post) if texture == "auto" else texture
+        if pre[1] < 0:                   # nothing before the noise: copy from after it, and look at enough of it
+            side = "post"
+            if windows is None:
+                post = _windows_beside(a, b, ramp, gap, "post")[1]
         s0 = max(0, int((pre[0] - 0.3) * sr))
         s1 = int((post[1] + 0.3) * sr)
+        if post[0] > len(y) / sr:        # nothing after it; the STFT's last frame can lie past the end, so rule it out
+            side, post = "pre", (np.inf, np.inf)
         seg = y[s0:s1].copy()
         for c in range(seg.shape[1]):
             f, t, Z = _spectrum(seg[:, c], sr, n, hop, s0)
             M = np.abs(Z)
-            before, after = _usual_level(M, t, pre), _usual_level(M, t, post)
+            before, after = _levels_beside(M, t, pre, post)
             ref = uniform_filter1d(np.minimum(before, after) if refmode == "min" else np.maximum(before, after), 5)
             ke = np.where((t >= a - ramp) & (t <= b + ramp))[0]        # the event's frames
             amount = _noise_amount(M[:, ke], ref, thr_db, smooth)      # 0 = leave alone, 1 = repair fully
@@ -228,9 +251,10 @@ def _quieter_side(y, sr, pre, post):
     of the next note.
 
     Technically: compares the median level above 1 kHz, where coughs and rustles stand out most from the room. "pre" if
-    they are equal.
+    they are equal. A side cut so short by the start or end of the recording that its level can't be measured loses.
     """
-    return "post" if _hi_level(y, sr, *post) < _hi_level(y, sr, *pre) else "pre"
+    before, after = _hi_level(y, sr, *pre), _hi_level(y, sr, *post)
+    return "post" if before is None or (after is not None and after < before) else "pre"
 
 
 def _noise_amount(M, ref, thr_db, smooth):
@@ -304,8 +328,11 @@ def _hi_env(x, sr, a, b, n=512, hop=240):
     return t + s0 / sr, 10 * np.log10((np.abs(Z[f >= 1000]) ** 2).sum(axis=0) + 1e-20)
 
 
-def _hi_level(x, sr, a, b):
-    """The usual level above 1 kHz over [a, b] seconds: the median of _hi_env."""
+def _hi_level(x, sr, a, b, n=512, hop=240):
+    """The usual level above 1 kHz over [a, b] seconds: the median of _hi_env. None if less of it lies inside the recording
+    than two overlapping frames share (n - hop samples, 6 ms at 48 kHz), which is too little to measure."""
+    if min(len(x), int(b * sr)) - max(0, int(a * sr)) <= n - hop:
+        return None
     return float(np.median(_hi_env(x, sr, a, b)[1]))
 
 
@@ -317,10 +344,14 @@ def _tail_end(x, sr, a, b, max_s, over_db=3.0):
 
     Technically: from b, the first frame whose level above 1 kHz (averaged over 3 frames) is at most over_db above the
     median of the 0.6 s before the event, leaving out the last 20 ms, where the noise may already have begun. Never
-    earlier than b, nor later than b + max_s or the end of the recording.
+    earlier than b, nor later than b + max_s or the end of the recording. If the recording starts with the noise there is
+    no level before it to sink back to, so the end you marked is kept.
     """
     t, e = _hi_env(x, sr, a - 0.6, b + max_s)
-    ref = np.median(e[t < a - 0.02])
+    earlier = e[t < a - 0.02]
+    if not len(earlier):
+        return float(b)
+    ref = np.median(earlier)
     e = uniform_filter1d(e, 3)
     k = np.where(t >= b)[0]
     for i in k:
@@ -357,7 +388,7 @@ def harmonic_clamp(x, sr, region, note_on, pre, post, tone=None, n=4096, hop=256
     for c in range(x.shape[1]):
         f, t, Z = _spectrum(seg[:, c], sr, n, hop, s0)
         M = np.abs(Z)
-        ref = uniform_filter1d(np.maximum(_usual_level(M, t, pre), _usual_level(M, t, post)), 5)
+        ref = uniform_filter1d(np.maximum(*_levels_beside(M, t, pre, post)), 5)
         note = _given_partials(f, harm_hz, width) if harm_hz is not None else _find_partials(M, t, tone, peak_db, dil)
         ke = (t >= a - ramp) & (t <= b + ramp)
         g = np.minimum(1, ref[:, None] / np.maximum(M[:, ke], 1e-12))
@@ -398,23 +429,28 @@ def _find_partials(M, t, tone, peak_db, dil):
 
 
 # ---------- from the settings ----------
-def band_limit(x, repaired, sr, below_hz=None, above_hz=None):
+def band_limit(x, repaired, sr, below_hz=None, above_hz=None, at_edge=False):
     """Keep a repair's change only below/above a frequency: x + filter(repaired - x).
 
     In plain words: a thud is only in the bass, so the treble is left exactly as it was played.
 
     Technically: 4th-order Butterworth filters run forwards and backwards (sosfiltfilt), so there is no phase shift and
     the change stays in time with the music; at the cutoff the change is halved (-6 dB). A low and a high pass at the
-    same cutoff add up to exactly 1, which apply_repair relies on to join two bands.
+    same cutoff add up to exactly 1, which apply_repair relies on to join two bands. at_edge says that the
+    noise touches the start or end of the recording: then 0.1 s of silence is added around the change while filtering.
+    Otherwise sosfiltfilt continues it past the end with a guess, which left a blip in the last few ms.
 
     Used for low thuds under music: a full-band repair also pulled the music above 300 Hz down ~4 dB.
     """
     d = repaired - x
+    pad = int(0.1 * sr) if at_edge else 0
+    if pad:
+        d = np.pad(d, ((pad, pad), (0, 0)))
     if below_hz:
         d = sosfiltfilt(butter(4, below_hz, "low", fs=sr, output="sos"), d, axis=0)
     if above_hz:
         d = sosfiltfilt(butter(4, above_hz, "high", fs=sr, output="sos"), d, axis=0)
-    return x + d
+    return x + d[pad:len(d) - pad]
 
 
 def apply_repair(x, sr, entry):
@@ -444,12 +480,13 @@ def apply_repair(x, sr, entry):
         params, events = _more_aggressive(params, events, len(x) / sr)
     y = decough(x, sr, events=events, **params)
     below, above, low = setting("below_hz"), setting("above_hz"), setting("low_params")
+    at_edge = any(a < 0.015 or b > len(x) / sr - 0.015 for a, b in events)   # 0.015: decough's gap, so nothing beside it
     if below or above:
-        y = band_limit(x, y, sr, below, above)
+        y = band_limit(x, y, sr, below, above, at_edge)
     if above and low is not None:
         # below `above`, repair again with the settings for that band (a click's thump needs a longer window)
         y_low = decough(x, sr, events=events, **dict(params, **low))
-        y = y + band_limit(x, y_low, sr, above, None) - x
+        y = y + band_limit(x, y_low, sr, above, None, at_edge) - x
     return y
 
 

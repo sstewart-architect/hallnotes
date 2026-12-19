@@ -680,3 +680,63 @@ def test_room_reduction_with_digital_silence(preset):
         assert abs(20 * np.log10(y[part][mid].std() / plain[mid].std())) < 0.5
     assert not dehiss_mb(np.zeros(2 * sr), sr, None, noise_pctl=3, **kw).any()           # a silent channel
     assert np.allclose(dehiss_mb(room, sr, silence, **kw), room, atol=1e-9)              # a silent room sample: no change
+
+
+def _noise_at(x, sr, a, b):
+    """The recording with 30 dB of extra noise from a to b, and that stretch as a slice."""
+    k = slice(int(a * sr), int(b * sr))
+    z = x.copy()
+    z[k] += np.random.default_rng(5).standard_normal(z[k].shape) * 0.05
+    return z, k
+
+
+@pytest.mark.parametrize("aggressive", [False, True])
+def test_repairs_at_the_start_and_end(raw, aggressive):
+    """Every preset works where there is sound on one side only (issue 18), as well as it does in the middle."""
+    from hallnotes.dsp.repair import PRESETS, apply_repair
+    x, sr = pipeline.load(raw)
+    x = x[:3 * sr]                        # room sound only
+    left = lambda s: 20 * np.log10(s.std())
+    for preset in PRESETS:
+        def after(a, b):
+            z, k = _noise_at(x, sr, a, b)
+            y = apply_repair(z, sr, {"preset": preset, "events": [[a, b]], "aggressive": aggressive})
+            assert np.isfinite(y).all() and len(y) == len(z)
+            return left(y[k])
+        middle = after(1.5, 1.55)
+        for a, b in ((0, 0.05), (2.95, 3.0), (0, 0.6), (2.4, 3.0), (2.98, 2.995)):
+            assert after(a, b) < middle + 6, (preset, a, b)
+
+
+def test_click_repair_leaves_no_blip_at_the_end(raw):
+    """Splitting the repair into bands must not add anything in the last few ms."""
+    from hallnotes.dsp.repair import apply_repair
+    x, sr = pipeline.load(raw)
+    z, _ = _noise_at(x[:3 * sr], sr, 2.95, 3.0)
+    y = apply_repair(z, sr, {"preset": "click", "events": [[2.95, 3.0]]})
+    assert y[-int(0.003 * sr):].std() < 3 * x[:3 * sr].std()
+
+
+def test_repair_of_a_whole_recording_says_why_not(raw):
+    from hallnotes.dsp.repair import apply_repair
+    x, sr = pipeline.load(raw)
+    with pytest.raises(ValueError, match="before or after"):
+        apply_repair(x[:sr], sr, {"preset": "knock", "events": [[0, 1.0]]})
+
+
+def test_verify_at_the_start_and_end(tmp_path, raw):
+    """Verify measures the event itself, also with less than 0.4 s of sound before or after it."""
+    import soundfile as sf
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    x, sr = pipeline.load(raw)
+    server.STATE["root"] = tmp_path.resolve()
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    for i, (a, b) in enumerate(((0, 0.05), (0.1, 0.2), (2.95, 3.0), (2.99, 3.0))):
+        z, _ = _noise_at(x[:3 * sr], sr, a, b)
+        sf.write(tmp_path / f"v{i}.wav", z, sr, subtype="PCM_24")
+        cfg = {"repairs": [{"preset": "knock", "events": [[a, b]]}]}
+        r = client.post("/api/verify", json={"path": f"v{i}.wav", "config": cfg, "event": [a, b]})
+        assert r.status_code == 200, r.text
+        row = next(q for q in r.json()["rows"] if q["band"] == "2500-6000")
+        assert row["orig_max"] > row["sur_max"] + 10 and row["fixed_max"] < row["orig_max"] - 10, (a, b, row)
