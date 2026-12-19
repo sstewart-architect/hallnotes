@@ -26,7 +26,7 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   iCloud); `packaging/build_ffmpeg.sh` builds that ffmpeg (LGPL, only the parts we use); `--dmg` makes the DMG.
   `.github/workflows/release.yml` builds Intel + Apple Silicon DMGs on each `v*` tag (and on `ci/**` branches, as
   artifacts), signs them with the Developer ID and notarizes them (repository secrets), runs `Hallnotes --self-test`
-  on the signed app and attaches them to the release. `tests.yml` runs pytest on Linux on every push to main. Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy; `tools/ffmpeg_check.py`
+  on the signed app and attaches them to the release. `tests.yml` runs pytest on Linux and Windows on pull requests and pushes to main. Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy; `tools/ffmpeg_check.py`
   checks a new ffmpeg against the reference loudness numbers.
 - `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
 - `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo. `test_interface.py` drives

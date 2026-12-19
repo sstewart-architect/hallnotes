@@ -17,8 +17,12 @@ same moment from the finished master, and each *before* is level-matched to it.
 
 ## Quick start
 
+On a Mac, the simplest way is to [download the app](#mac-app), which needs nothing else installed. The steps below are
+for running Hallnotes from Python, on any system.
+
 You need **Python 3.10 or newer** and **[ffmpeg](https://ffmpeg.org)** on your PATH. Hallnotes is developed
-on macOS, and CI tests Linux (Python 3.10 and 3.13) and Windows (Python 3.13).
+on macOS, and every change is also tested on Linux (Python 3.10 and 3.13) and Windows (Python 3.13). The commands
+below are for macOS and Linux; steps for Windows are [still to be written](https://github.com/sstewart-architect/hallnotes/issues/15).
 
 On macOS, the built-in `python3` is 3.9, which is too old. Install both with [Homebrew](https://brew.sh):
 
@@ -27,7 +31,7 @@ brew install python ffmpeg
 ```
 
 Then install Hallnotes and start it. The short way uses [pipx](https://pipx.pypa.io/) (on macOS, `brew install pipx`)
-and git:
+and [git](https://git-scm.com):
 
 ```bash
 pipx install git+https://github.com/sstewart-architect/hallnotes.git
@@ -162,8 +166,9 @@ To release, push a version tag (`git push origin v0.6.0`): [.github/workflows/re
 runs the tests on both processors, builds both DMGs, signs and notarizes them (with the repository's signing
 secrets; see the top of the workflow), checks that the signed app runs (`Hallnotes --self-test`) and attaches the
 DMGs to the tag's release, with the ffmpeg and LAME sources. A build you make yourself is signed ad hoc unless you
-set `HALLNOTES_SIGN_IDENTITY` (see `packaging/build_mac.sh`). The tests also run on Linux on every push to main
-([.github/workflows/tests.yml](.github/workflows/tests.yml)).
+set `HALLNOTES_SIGN_IDENTITY` (see `packaging/build_mac.sh`). To try a release build first, push a branch whose name
+starts with `ci/`: it builds both DMGs without making a release. The tests also run on Linux and Windows, on every
+pull request and every push to main ([.github/workflows/tests.yml](.github/workflows/tests.yml)).
 
 ## What it does
 
@@ -189,7 +194,7 @@ set `HALLNOTES_SIGN_IDENTITY` (see `packaging/build_mac.sh`). The tests also run
   seconds, so it plays at once. **Verify** shows band envelopes before and after: bands the noise hit should
   fall back within their surroundings, and the other bands should be unchanged.
 - **A/B variants.** Render the same excerpt with different settings and switch between them during playback
-  (keys 1, 2, 3…; space to play or pause). Switching keeps your place; Shift-click a variant, or press Shift
+  (keys 1 to 9; space to play or pause). Switching keeps your place; Shift-click a variant, or press Shift
   with its number, to play it from the start. A level-matched original is included. The loudness gain is
   measured on the whole piece and only the excerpt is limited, so a preview sounds exactly like the same
   moment of the full master.
@@ -251,9 +256,9 @@ controls says so, since applying it switches the piece to Custom.
 | Louder for streaming | -14 LUFS with a slow downward ride, so loud passages need less limiting and quiet ones keep their level. |
 
 **Comparing them:** select a passage, click **Compare profiles** and tick the profiles to render it with (Custom too,
-if the piece has Custom values). The project remembers your choice; until you make one, all are ticked. Each variant is labelled with its profile; click between them while
-playing. Profiles with a different loudness target play at that level, and louder tends to sound better, so listen
-past it. **Use this sound** on a variant switches the piece to that profile.
+if the piece has Custom values). The project remembers your choice; until you make one, all are ticked. Each variant is
+labelled with its profile; click between them while playing. Profiles with a different loudness target play at that
+level, and louder tends to sound better, so listen past it. **Use this sound** on a variant switches the piece to that profile.
 
 **Changing My defaults, and making profiles** (most people never need to): click **Edit defaults and profiles…** in
 the Sound profile box. Each value has an **i** button explaining it and a suggestion under it. **Save as my
@@ -264,8 +269,9 @@ another profile, or to change one of yours, choose it in **Load values from**: i
 saved yet), and it asks first if that would replace changes you haven't saved.
 
 My defaults are saved in `~/Library/Application Support/Hallnotes/preferences.json` (on Linux,
-`~/.config/hallnotes/preferences.json`), shared by the Mac app, `hallnotes serve` and `hallnotes analyze`. Only
-values that differ from the defaults are written. Your named profiles go in `preference-sets.json` next to it. `--prefs FILE` uses another file instead; see
+`~/.config/hallnotes/preferences.json`; on Windows, `%APPDATA%\Hallnotes\preferences.json`), shared by the Mac app,
+`hallnotes serve` and `hallnotes analyze`. Only values that differ from the defaults are written. Your named profiles
+go in `preference-sets.json` next to it. `--prefs FILE` uses another file instead; see
 [examples/preferences.example.json](examples/preferences.example.json) for every key.
 
 A new project covers the whole file: no applause duck or fade-out, and loudness measured from start to end.
@@ -279,7 +285,10 @@ automatically.
 
 ## Troubleshooting
 
-- **`hallnotes: command not found`**: activate the virtual environment first (`source .venv/bin/activate`).
+- **`hallnotes: command not found`**: if you installed with pipx, run `pipx ensurepath` and open a new terminal. If you
+  cloned the repository, activate the virtual environment first (`source .venv/bin/activate`).
+- **`ffmpeg was not found on your PATH`**: install ffmpeg with the command the message gives for your system, then start
+  Hallnotes again. If it is installed somewhere else, set `HALLNOTES_FFMPEG` to its full path.
 - **`requires a different Python: 3.9.6 not in '>=3.10'`**: the virtual environment was made with macOS's
   built-in Python. Delete `.venv`, check that `python3 --version` shows 3.10 or newer (open a new terminal
   after `brew install python`), and create it again.
@@ -294,6 +303,8 @@ automatically.
 pip install -e ".[dev]"
 pytest -q            # runs on a synthetic recording; no real audio is needed
 ```
+
+The tests of the interface run in Google Chrome, and are skipped if you don't have it.
 
 The editable install (`-e`) picks up code changes without reinstalling; see Troubleshooting if your clone
 is in an iCloud-synced folder. If you keep the venv outside the repo, activate it with
