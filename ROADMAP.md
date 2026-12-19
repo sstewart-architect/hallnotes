@@ -8,6 +8,7 @@ Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [x] Install with pipx from GitHub, and a clear message when ffmpeg is missing
 - [x] Tests on Linux, Windows and Python 3.10, and browser tests of the interface
 - [x] The audio, analysis, recommendation and waveform code split up and explained for contributors
+- [x] 0.6.1: room reduction gives valid audio at 176.4 and 192 kHz, and with digital silence in the recording
 
 ## 0.5
 - [x] For people new to mastering: the five steps at the top, a first screen that says how to start, a guide in the
