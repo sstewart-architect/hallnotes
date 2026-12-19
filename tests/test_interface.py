@@ -1,0 +1,289 @@
+# Hallnotes - mastering live acoustic recordings
+# Copyright (C) 2026 Scott Allen Stewart
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The interface in a real browser: the waveform (selecting, zooming, dragging edges) and Compare profiles.
+
+They drive the Google Chrome you already have, through Playwright (in the dev extras), on the synthetic recording.
+Without Playwright or Chrome they are skipped, except on GitHub, where they must run. Only these:
+
+    pytest -q tests/test_interface.py
+"""
+import json
+import os
+import shutil
+
+import pytest
+
+from hallnotes import server
+
+if os.environ.get("CI"):
+    import playwright.sync_api as pw
+else:
+    pw = pytest.importorskip("playwright.sync_api", reason="needs playwright: pip install -e '.[dev]'")
+
+NAME = "Evening-RAW.wav"
+SHORT = [[[20, 20.2]]]   # a repair only a few pixels wide until you zoom in
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with pw.sync_playwright() as p:
+        try:
+            b = p.chromium.launch(channel="chrome")
+        except pw.Error as e:
+            if os.environ.get("CI"):
+                raise
+            pytest.skip(f"needs Google Chrome: {e.message.splitlines()[0]}")
+        yield b
+        b.close()
+
+
+@pytest.fixture(scope="module")
+def site(raw, tmp_path_factory):
+    """The app's address, and a recordings folder of its own (the other tests leave projects beside theirs)."""
+    from hallnotes.desktop import free_port, start_server
+    root = tmp_path_factory.mktemp("interface").resolve()
+    shutil.copy(raw, root / NAME)
+    port = free_port()
+    running = start_server(port)
+    yield f"http://127.0.0.1:{port}/", root
+    running.should_exit = True
+
+
+class App:
+    """The page with the recording open, and what a person does to it. Times are seconds in the recording."""
+
+    def __init__(self, page, url, root):
+        self.page, self.url, self.root = page, url, root
+
+    def open(self):
+        self.page.goto(self.url)
+        self.page.select_option("#file", NAME)
+        self.page.click("#analyze")
+        self.page.wait_for_selector(".rec")
+        self.page.wait_for_function("!document.querySelector('#status').classList.contains('busy')")
+        box = self.page.locator("#wave").bounding_box()
+        self.left, self.right, self.y = box["x"], box["x"] + box["width"], box["y"] + 120
+
+    def js(self, code):
+        return self.page.evaluate(code)
+
+    def x(self, t):
+        """Where time t is on the screen."""
+        v0, v1 = self.js("S.view")
+        return self.left + (t - v0) / (v1 - v0) * (self.right - self.left)
+
+    def drag(self, x0, x1):
+        self.page.mouse.move(x0, self.y)
+        self.page.mouse.down()
+        self.page.mouse.move((x0 + x1) / 2, self.y)
+        self.page.mouse.move(x1, self.y)
+        self.page.mouse.up()
+
+    def regions(self, noise=None, repairs=()):
+        """Start from these regions and no selection."""
+        self.js(f"S.cfg.noise_region = {json.dumps(noise)}; S.cfg.repairs = []; S.sel = null; refresh()")
+        for a, b in repairs:
+            self.js(f"addRepair({a}, {b}, 'burst')")
+
+    @property
+    def sel(self):
+        return self.js("S.sel")
+
+    @property
+    def noise(self):
+        return self.js("S.cfg.noise_region")
+
+    @property
+    def repairs(self):
+        return self.js("S.cfg.repairs.map((r) => r.events)")
+
+    def saved(self):
+        """The project file, once the changes made so far are in it."""
+        self.page.wait_for_function("!S.dirty && S.savedAt")
+        return json.loads(next(self.root.rglob("*.hallnotes-project.json")).read_text())
+
+    def pause(self):
+        self.js("document.querySelector('#player').pause()")
+
+    # Compare profiles
+    def compare(self, a, b):
+        self.js(f"S.sel = [{a}, {b}]; updateSel(); drawWave()")
+        self.page.click("#btn-compare")
+
+    def ticked(self):
+        return self.page.eval_on_selector_all("#compare-dlg input", "(e) => e.filter((x) => x.checked).map((x) => x.value)")
+
+    def button(self, text):
+        self.page.click(f"#compare-dlg button:text-is('{text}')")
+
+    def render(self, *only):
+        if only:
+            self.button("None")
+            for i in only:
+                self.page.check(f'#compare-dlg input[value="{i}"]')
+        self.js("document.querySelector('#sel-status').textContent = ''")
+        self.button("Render selected")
+        self.page.wait_for_function("document.querySelector('#sel-status').textContent.startsWith('Rendered')", timeout=120000)
+        self.pause()
+        return self.page.inner_text("#sel-status")
+
+
+@pytest.fixture
+def app(browser, site, monkeypatch):
+    url, root = site
+    monkeypatch.setitem(server.STATE, "root", root)
+    shutil.rmtree(root / "hallnotes", ignore_errors=True)   # no project left by the test before
+    page = browser.new_page(viewport={"width": 1360, "height": 900})
+    page.set_default_timeout(60000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    a = App(page, url, root)
+    a.open()
+    yield a
+    page.close()
+    assert not errors
+
+
+def near(got, want, tol=0.1):
+    """Within tol seconds: a pixel is about 0.05 s with the whole recording in view."""
+    return got == pytest.approx(want, abs=tol)
+
+
+# ---------- selecting and zooming ----------
+def test_drag_selects_and_click_selects_20_s(app):
+    app.regions()
+    app.drag(app.x(12), app.x(15))
+    assert near(app.sel, [12, 15])
+    app.drag(app.x(15), app.x(12))                     # right to left is the same
+    assert near(app.sel, [12, 15])
+    app.drag(app.x(30), app.right + 200)               # past the end stops at the end
+    assert near(app.sel, [30, 42])
+    app.page.mouse.click(app.x(12), app.y)
+    assert near(app.sel, [12, 32])
+
+
+def test_zoom_and_move(app):
+    app.page.mouse.move(app.x(20), app.y)
+    for _ in range(5):
+        app.page.mouse.wheel(0, -100)
+    app.page.wait_for_function("S.view[1] - S.view[0] < 20")
+    v0, v1 = app.js("S.view")
+    assert near((20 - v0) / (v1 - v0), 20 / 42, 0.01)   # the moment under the mouse stays there
+    app.page.mouse.wheel(100, 0)                        # sideways moves, keeping the zoom
+    app.page.wait_for_function(f"S.view[0] > {v0}")
+    assert near(app.js("S.view[1] - S.view[0]"), v1 - v0, 0.001)
+    app.page.focus("#wave-scroll")
+    app.page.keyboard.press("End")
+    assert near(app.js("S.view[1]"), 42, 0.001)
+    app.page.click("#btn-zoomall")
+    assert app.js("S.view") == [0, 42]
+
+
+def test_double_click_plays_from_there(app):
+    app.page.mouse.dblclick(app.x(25), app.y)
+    app.page.wait_for_function("playheadTime() > 24.5")
+    assert 24.5 < app.js("playheadTime()") < 30
+    app.pause()
+
+
+# ---------- dragging the edges of regions ----------
+def test_dragging_an_edge_changes_the_setting_and_saves(app):
+    app.regions(noise=[2, 5])
+    app.drag(app.x(5) + 4, app.x(7) + 4)                # taken 4 px beside it: moves by the distance dragged
+    assert near(app.noise, [2, 7], 0.05)
+    assert app.saved()["settings"]["noise_region"] == app.noise
+
+
+def test_edges_stay_in_order_and_inside_the_recording(app):
+    app.regions(noise=[2, 5])
+    app.drag(app.x(2), app.x(9))
+    assert near(app.noise, [4.98, 5], 0.001)
+    app.regions(noise=[2, 5])
+    app.drag(app.x(5), app.right + 200)
+    assert app.noise == [2, 42]
+    app.regions(noise=[2, 5])
+    app.drag(app.x(2), app.left - 200)
+    assert app.noise == [0, 5]
+
+
+@pytest.mark.parametrize("wobble", [0, 2])
+def test_a_click_on_an_edge_is_still_a_click(app, wobble):
+    app.regions(noise=[2, 5])
+    app.page.mouse.move(app.x(5), app.y)
+    app.page.mouse.down()
+    app.page.mouse.move(app.x(5) + wobble, app.y)
+    app.page.mouse.up()
+    assert app.noise == [2, 5]
+    assert near(app.sel, [5, 25])
+
+
+def test_a_short_repair_is_never_changed_by_accident(app):
+    """Zoomed out, both its edges are within reach of the mouse: clicks and selections beside it leave it alone."""
+    app.regions(repairs=SHORT[0])
+    app.drag(app.x(20.2) + 3, app.x(22))
+    assert app.repairs == SHORT and near(app.sel[1], 22)
+    app.drag(app.x(20) - 5, app.x(16))
+    assert app.repairs == SHORT and near(app.sel[0], 16)
+    app.drag(app.x(20) - 5, app.x(20) - 4)
+    assert app.repairs == SHORT
+
+
+def test_a_short_repair_can_be_dragged_after_zoom(app):
+    app.regions(repairs=SHORT[0])
+    app.page.click("[data-tab=repairs]")
+    app.page.click("#tab-repairs button:text-is('Zoom')")
+    app.page.mouse.move(app.x(20.2), app.y)
+    assert app.js("W.cv.style.cursor") == "ew-resize"
+    app.drag(app.x(20.2), app.x(20.5))
+    app.drag(app.x(20), app.x(19.8))
+    assert near(app.repairs[0][0], [19.8, 20.5], 0.02)
+    shown = app.page.eval_on_selector_all("#tab-repairs .repair input:not([type=checkbox])", "(e) => e.map((x) => parseT(x.value))")
+    assert near(shown, app.repairs[0][0], 0.01)         # the Repairs tab follows
+
+
+# ---------- Compare profiles ----------
+def test_compare_cancel_leaves_earlier_previews_playing(app):
+    app.js("S.sel = [12, 14]; updateSel()")
+    app.page.click("#btn-preview")
+    app.page.wait_for_selector(".variant >> nth=2")
+    app.pause()
+    app.compare(16, 18)
+    assert app.ticked() == app.js("presetList().map(([id]) => id)")   # nothing chosen yet: every profile
+    app.button("None")
+    assert app.page.is_disabled("#compare-dlg button.primary")
+    app.button("Cancel")
+    assert app.js("S.excerpts.length") == 1
+    app.page.locator(".variant button.play").last.click()
+    app.page.wait_for_function("document.querySelector('#player').currentTime > 0")
+
+
+def test_compare_renders_and_remembers_the_chosen_profiles(app):
+    app.compare(12, 13)
+    two = app.ticked()[:2]
+    assert app.render(*two).startswith("Rendered 2 profiles.")
+    assert app.js("S.variants.filter((v) => !v.original).map((v) => v.set)") == two
+    assert app.saved()["compare_profiles"] == two
+    app.open()                                          # the project again, in a fresh page
+    app.compare(12, 13)
+    assert app.ticked() == two
+
+
+def test_compare_all_includes_profiles_made_later_and_ignores_deleted_ones(app):
+    app.compare(12, 12.5)
+    app.button("All")
+    app.render()
+    assert "compare_profiles" not in app.saved()
+    app.js("api('/api/pref-sets', { name: 'Later', values: S.prefs.prefs }).then((r) => { S.prefs.presets = r.presets; })")
+    app.compare(12, 12.5)
+    assert "u:Later" in app.ticked()
+    app.render("u:Later", "natural")
+    app.js("api('/api/pref-sets/delete', { path: 'Later' }).then((r) => { S.prefs.presets = r.presets; })")
+    app.compare(12, 12.5)
+    assert app.ticked() == ["natural"]
+
+
+def test_compare_only_custom(app):
+    app.js("customizeSound()")
+    app.compare(12, 12.5)
+    assert app.render("custom").startswith("Rendered your Custom settings.")

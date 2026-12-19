@@ -45,7 +45,8 @@ pytest -q
 hallnotes serve --root /path/to/some/recordings
 ```
 
-The tests make their own synthetic recording, so you need no audio to run them. If the install misbehaves on macOS,
+The tests make their own synthetic recording, so you need no audio to run them. `tests/test_interface.py` tries the
+interface in Google Chrome, and is skipped if you don't have it. If the install misbehaves on macOS,
 see [Troubleshooting](README.md#troubleshooting).
 
 ### Where things are
@@ -97,7 +98,7 @@ A repair preset changes only if no known case of its kind gets worse.
 
 - Keep each one to a single change, and say what it does and how you checked it.
 - Add or update tests when behaviour changes, and the README when people will notice.
-- For interface changes, include a screenshot.
+- For interface changes, include a screenshot, and add a test to `tests/test_interface.py` if it can be tested there.
 - The tests must pass. GitHub runs them on your pull request; on your first one, the maintainer may have to
   approve the run.
 - AI tools are fine, but you must understand the change, have tested it, and be able to answer questions about it.

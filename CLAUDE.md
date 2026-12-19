@@ -27,7 +27,8 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   on the signed app and attaches them to the release. `tests.yml` runs pytest on Linux on every push to main. Run ffmpeg only through `measure.ffmpeg()`, which finds the bundled copy; `tools/ffmpeg_check.py`
   checks a new ffmpeg against the reference loudness numbers.
 - `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
-- `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo.
+- `tests/` pytest on a synthetic recording (`tests/synthetic.py`); no real audio in the repo. `test_interface.py` drives
+  the interface in Chrome with Playwright: skipped without them, except on GitHub (`CI` set), where it must run.
 - `tools/noise_eval.py` scores the noise detector against known noises (the repairs in private configs plus
   `private/noise_truth.json`). Run it after touching `analysis.noise_candidates` / `NOISE_SCORE`.
 - `tools/repair_eval.py` scores each repair preset against the approved hand-made repairs (residual left above the

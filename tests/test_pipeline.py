@@ -11,14 +11,6 @@ import pytest
 from hallnotes import pipeline, measure
 from hallnotes.analysis import analyze
 from hallnotes.recommend import recommend
-from tests.synthetic import make
-
-
-@pytest.fixture(scope="session")
-def raw(tmp_path_factory):
-    d = tmp_path_factory.mktemp("rec")
-    pipeline._CACHE_DIR = d / "cache"   # keep test renders out of the user cache
-    return make(str(d / "synthetic-RAW.wav"))
 
 
 @pytest.fixture(scope="session")

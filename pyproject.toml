@@ -28,7 +28,7 @@ classifiers = [
 
 [project.optional-dependencies]
 fast = ["numba>=0.59"]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "playwright>=1.49"]   # playwright: the interface tests, in your own Chrome
 app = ["pywebview>=5", "pyinstaller>=6"]   # the Mac app: python -m hallnotes.desktop, packaging/build_mac.sh
 
 [project.scripts]

@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import pytest
 
+from tests.synthetic import make
+
 
 @pytest.fixture(autouse=True)
 def own_prefs_file(tmp_path, monkeypatch):
@@ -13,3 +15,12 @@ def own_prefs_file(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "user_prefs_path", lambda: path)
     monkeypatch.setitem(server.STATE, "prefs", None)
     return path
+
+
+@pytest.fixture(scope="session")
+def raw(tmp_path_factory):
+    """The synthetic recording, shared by the whole run."""
+    from hallnotes import pipeline
+    d = tmp_path_factory.mktemp("rec")
+    pipeline._CACHE_DIR = d / "cache"   # keep test renders out of the user cache
+    return make(str(d / "synthetic-RAW.wav"))
