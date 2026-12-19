@@ -93,6 +93,18 @@ and dropped. Read it before changing the DSP.
   bundled in the Mac app.
 - **Don't commit recordings.** If a test needs audio, generate it, as `tests/synthetic.py` does.
 
+### Comments
+
+The code is read by musicians who are new to programming, and by audio engineers and mathematicians who want to improve
+it. Please write for both; `hallnotes/dsp/repair.py` is a good example.
+
+- **Start a file** with what it does and how its parts fit together. For the audio code, add its known limits.
+- **Explain a step with audio or maths in it twice.** "In plain words": what it does for the sound, and why, without
+  jargon. Then "Technically": the method, the formulas, units and thresholds, and what it returns.
+- **Give other functions a sentence or two** on what they do and why. Leave out what the code already says.
+- **Give a reason only if you know it,** for example because you measured it. Otherwise say what the code does.
+- **Update the comment** in the same change as the code.
+
 ### Changes to the sound
 
 Changes to `hallnotes/dsp/`, the repair presets, the detectors or the pipeline can alter finished masters, so they
