@@ -70,6 +70,8 @@
         <label class="chk"><input type="checkbox" name="fmt" value="cd" checked> CD WAV (16-bit, 44.1 kHz)</label>
         <label class="chk"><input type="checkbox" name="fmt" value="mp3" checked> MP3 (320 kbps, tagged)</label>
         <label class="chk"><input type="checkbox" name="fmt" value="web" checked> Website MP3 (-19 LUFS, limited to -1.6 dBTP before encoding)</label>
+        <label class="chk" title="The same master without rounding to 24 bits, for further processing"><input type="checkbox" name="fmt" value="master_float"> <span id="fmt-master-float">32-bit float master WAV</span></label>
+        <label class="chk" title="The whole recording with the repairs and room reduction only: no cut, fades, hall, air, width or loudness. It lines up with the original sample for sample, to finish in a DAW"><input type="checkbox" name="fmt" value="cleaned"> Cleaned WAV for a DAW (repairs and room reduction only, 32-bit float)</label>
       </fieldset>
       <div class="row">
         <button id="btn-export" class="primary">Render full piece and export</button>

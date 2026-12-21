@@ -313,8 +313,9 @@ function renderExports() {
     h("ul", {}, ...(last.files || []).map((f) => {
       const c = check(f);
       const over = c && c.over ? ` (${(c.true_peak - ceiling).toFixed(1)} dB over the ${ceiling} ceiling)` : "";
+      const note = f.includes("_cleaned_") ? " (not limited or levelled: for a DAW)" : "";
       return h("li", { class: over && !c.file.includes("_master_") ? "over" : "" }, `hallnotes/${f}`,
-        c ? h("span", { class: "muted" }, ` · ${c.lufs} LUFS, ${c.true_peak} dBTP${over}`) : null);
+        c ? h("span", { class: "muted" }, ` · ${c.lufs} LUFS, ${c.true_peak} dBTP${over}${note}`) : null);
     })),
     masterOver ? h("p", { class: "note" }, "The master's true peak is a little over the ceiling: the limiter turns each sample " +
       "down, but a little can get through between samples. The CD WAV and MP3 are limited again after converting, and checked.") : null);
@@ -1437,6 +1438,7 @@ function showFormats(list) {
   const on = new Set(Array.isArray(list) ? list : FORMATS);
   fmtBoxes().forEach((b) => b.checked = on.has(b.value));
   $("#fmt-master").textContent = S.a ? `24-bit master WAV (${S.a.sr / 1000} kHz)` : "24-bit master WAV";
+  $("#fmt-master-float").textContent = S.a ? `32-bit float master WAV (${S.a.sr / 1000} kHz)` : "32-bit float master WAV";
   $("#btn-export").disabled = !on.size;
 }
 async function exportFull() {
