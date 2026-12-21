@@ -195,6 +195,10 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
   level, with and without the repair, and keep your place when you switch. Only the repair runs, on those
   seconds, so it plays at once. **Verify** shows band envelopes before and after: bands the noise hit should
   fall back within their surroundings, and the other bands should be unchanged.
+- **Hear what was removed.** Select a passage and click **Hear what was removed** to hear only what the repairs and
+  room reduction take out of it (the original minus the cleaned sound, before reverb and loudness), turned up so you
+  can hear it; the page says by how much. Coughs, clicks and an even hiss are right; if you hear the music, a repair or
+  the room reduction is taking too much.
 - **A/B variants.** Render the same excerpt with different settings and switch between them during playback
   (keys 1 to 9; space to play or pause). Switching keeps your place; Shift-click a variant, or press Shift
   with its number, to play it from the start. A level-matched original is included. The loudness gain is

@@ -315,3 +315,12 @@ def test_repair_times_to_the_millisecond(app):
     start.press("Tab")
     assert app.repairs == [[[14.945, 15.1]]]
     assert start.input_value() == "0:14.945" and end.input_value() == "0:15.10"
+
+
+def test_hear_what_was_removed(app):
+    """The button plays what the repairs and room reduction take out of the selection, and says how much it is raised."""
+    app.regions(repairs=[(14.95, 15.05)])
+    app.js("S.sel = [12, 18]; updateSel(); drawWave()")
+    app.page.click("#btn-removed")
+    app.page.wait_for_function("(document.querySelector('#player').getAttribute('src') || '').startsWith('/api/removed-clip')")
+    assert "turned up" in app.page.locator("#sel-status").text_content()

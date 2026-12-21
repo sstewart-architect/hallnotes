@@ -121,6 +121,7 @@ async function init() {
   $("#btn-noise").onclick = () => { S.cfg.noise_region = S.sel.map(r2); refresh(); };
   $("#btn-repair").onclick = () => { addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
   $("#btn-compare").onclick = openCompareDialog;
+  $("#btn-removed").onclick = playRemoved;
   $("#btn-zoomall").onclick = zoomAll;
   $("#btn-selall").onclick = selectAll;
   $("#btn-fresh").onclick = () => startFresh();
@@ -1122,6 +1123,24 @@ function playAB(i, which) {
     status(which === "before" ? "Before: the recording as it is." : "After: with the repair. Switch to Before while it plays to compare.", false, $("#sel-status"));
   }, { once: true });
   renderRepairs();
+}
+// What the repairs and room reduction take out of the selection (the original minus the cleaned sound), turned up so
+// it can be heard. Plays like a clip of the original, so the playhead shows where you are.
+async function playRemoved() {
+  if (!S.sel) return;
+  const r = await busy("Working out what was removed…", () => api("/api/removed",
+    { path: S.path, config: S.cfg, excerpt: S.sel.map(r3), job: S.job || "" }), { where: "#sel-status", button: "#btn-removed", progress: true });
+  const where = $("#sel-status");
+  if (!r) return;
+  const pl = $("#player");
+  S.ab = null; S.active = -1; renderVariants();
+  S.clip = { a: r.a, b: r.b };
+  pl.src = r.url;
+  play(pl);
+  status(r.silent ? `Nothing is removed from ${fmt(r.a)} – ${fmt(r.b)}: no repair reaches it and room reduction is off.`
+    : `What the repairs and room reduction remove from ${fmt(r.a)} – ${fmt(r.b)}, turned up ${r.gain_db} dB so you can hear it ` +
+      `(its loudest moment is ${r.peak_dbfs} dBFS before that). Coughs, clicks and hiss are right; if you hear the music, ` +
+      "a repair or the room reduction takes too much.", false, where);
 }
 async function verify(r, out) {
   await busy("Repairing and measuring…", async () => {
