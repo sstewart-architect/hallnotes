@@ -740,3 +740,39 @@ def test_verify_at_the_start_and_end(tmp_path, raw):
         assert r.status_code == 200, r.text
         row = next(q for q in r.json()["rows"] if q["band"] == "2500-6000")
         assert row["orig_max"] > row["sur_max"] + 10 and row["fixed_max"] < row["orig_max"] - 10, (a, b, row)
+
+
+def test_a_repair_covering_the_whole_recording_gets_a_clear_message(tmp_path, monkeypatch):
+    import soundfile as sf
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    sr = 16000
+    t = np.arange(3 * sr) / sr
+    x = np.column_stack([0.2 * np.sin(2 * np.pi * 220 * t)] * 2)
+    sf.write(tmp_path / "whole.wav", x, sr)
+    cfg = {"repairs": [{"preset": "knock", "events": [[0.0, 3.0]]}]}
+    monkeypatch.setitem(server.STATE, "root", tmp_path)
+    c = TestClient(server.app)
+    responses = [
+        c.post(
+            "/api/preview",
+            json={"path": "whole.wav", "config": cfg, "excerpt": [0.0, 3.0]},
+        ),
+        c.post("/api/export", json={"path": "whole.wav", "config": cfg}),
+        c.get(
+            "/api/repair-clip",
+            params={
+                "path": "whole.wav",
+                "a": 0.0,
+                "b": 3.0,
+                "repairs": json.dumps(cfg["repairs"]),
+            },
+        ),
+        c.post(
+            "/api/verify",
+            json={"path": "whole.wav", "config": cfg, "event": [0.0, 3.0]},
+        ),
+    ]
+    for r in responses:
+        assert r.status_code == 400, r.text
+        assert "some sound before or after it" in r.json()["detail"]
