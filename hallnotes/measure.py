@@ -60,10 +60,18 @@ def lufs(x, sr):
 
 
 def measure_file(path):
-    """lufs() for a file as it is: a WAV, or an MP3 as a player decodes it. Returns (LUFS, dBTP, LU)."""
+    """lufs() for a file as it is: a WAV, or an MP3 as a player decodes it. Returns (LUFS, dBTP, LU).
+
+    The ffmpeg inside the Mac app reads only WAV (packaging/build_ffmpeg.sh), so anything else is decoded by
+    soundfile first, which also opens MP3 recordings in the app, and measured from a temporary WAV."""
+    if Path(path).suffix.lower() != ".wav":
+        x, sr = sf.read(str(path), dtype="float64", always_2d=True)
+        return lufs(x, sr)
     o = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-i", str(path), "-af",
                         "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
                        capture_output=True, text=True).stderr
+    if "LUFS" not in o:
+        raise RuntimeError(f"ffmpeg could not measure {Path(path).name}: {o.strip().splitlines()[-1] if o.strip() else 'no output'}")
     I = float(re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", o)[-1].replace("-inf", "-120"))
     TP = float(re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", o)[-1].replace("-inf", "-120"))
     LRA = float(re.findall(r"LRA:\s+([\d.]+) LU", o)[-1])
