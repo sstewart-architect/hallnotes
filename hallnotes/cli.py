@@ -24,6 +24,9 @@ def main(argv=None):
                                       "deliverables go to hallnotes/<recording>/exports/ unless out_dir is set")
     r.add_argument("config", help="<recording>.hallnotes-project.json, or a settings JSON with a \"src\" key")
     r.add_argument("--web", action="store_true", help="also write the -19 LUFS website MP3")
+    r.add_argument("--formats", default="master,cd,mp3",
+                   help="files to write, comma-separated: master (24-bit), cd, mp3, master_float (32-bit float master), "
+                        "cleaned (repairs and room reduction only, 32-bit float, lined up with the recording, for a DAW)")
     args = ap.parse_args(argv)
 
     from .measure import require_ffmpeg
@@ -65,7 +68,11 @@ def main(argv=None):
         if cfg.get("format") == project.FORMAT:          # a project file: settings + the recording it belongs to
             src, p = project.recording_from(args.config)
             cfg = dict(p.get("settings", {}), src=str(src))
-        rep = pipeline.master_and_export(cfg)
+        formats = [f.strip() for f in args.formats.split(",") if f.strip()]
+        unknown = set(formats) - set(pipeline.ALL_FORMATS)
+        if unknown:
+            sys.exit(f"Unknown format(s): {', '.join(sorted(unknown))}. Choose from {', '.join(pipeline.ALL_FORMATS)}.")
+        rep = pipeline.master_and_export(cfg, formats)
         if args.web:
             rep["files"].append(pipeline.web_version(cfg))
             rep["checks"].append(pipeline.check_file(rep["files"][-1], pipeline.normalize(cfg)["ceiling_db"]))

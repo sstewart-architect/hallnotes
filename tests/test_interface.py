@@ -342,3 +342,11 @@ def test_hear_what_was_removed(app):
     app.page.click("#btn-removed")
     app.page.wait_for_function("(document.querySelector('#player').getAttribute('src') || '').startsWith('/api/removed-clip')")
     assert "turned up" in app.page.locator("#sel-status").text_content()
+
+
+def test_engineer_exports_start_unticked(app):
+    """The float master and the cleaned WAV are there to tick, and not ticked to start with."""
+    assert app.js("[...document.querySelectorAll('input[name=fmt]')].map((b) => b.value)") == \
+        ["master", "cd", "mp3", "web", "master_float", "cleaned"]
+    assert app.js("showFormats(null); chosenFormats()") == ["master", "cd", "mp3", "web"]
+    assert "48 kHz" in app.page.locator("#fmt-master-float").text_content()

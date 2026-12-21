@@ -889,3 +889,38 @@ def test_removed_routes(raw, tmp_path, monkeypatch):
     r = c.post("/api/removed", json={"path": "r.wav", "config": {"denoise": None}, "excerpt": [12, 18]}).json()
     assert r["silent"] and r["gain_db"] == 0
     assert c.post("/api/removed", json={"path": "r.wav", "config": cfg, "excerpt": [15, 15.1]}).status_code == 400
+
+
+def test_float_master_and_cleaned_wav(raw, tmp_path):
+    """The 32-bit float master has the 24-bit master's samples, unrounded. The cleaned WAV lines up with the recording:
+    with no repairs and no room reduction it is the recording itself; with a click repair, it differs only around the
+    click. Neither changes the other files."""
+    cfg = {"src": raw, "denoise": None, "out_dir": str(tmp_path), "repairs": [{"preset": "click", "events": [[14.98, 15.02]]}]}
+    rep = pipeline.master_and_export(cfg, ["master", "master_float", "cleaned"])
+    names = [Path(f).name for f in rep["files"]]
+    assert any("_master_32f_" in n for n in names) and any("_cleaned_32f_" in n for n in names)
+    pick = lambda part: next(f for f in rep["files"] if part in Path(f).name)
+    m24, sr = sf.read(pick("_master_24bit_"))
+    m32, _ = sf.read(pick("_master_32f_"))
+    assert sf.info(pick("_master_32f_")).subtype == "FLOAT"
+    assert np.abs(m24 - m32).max() <= 2 ** -23                    # the same samples, within one 24-bit step
+    x, _ = pipeline.load(raw)
+    cl, _ = sf.read(pick("_cleaned_"))
+    assert cl.shape == x.shape                                      # the whole recording, lined up
+    d = np.abs(cl - x).max(1)
+    assert d[:int(14.5 * sr)].max() < 1e-6 and d.max() > 1e-3       # only the click changes
+    assert not next(c for c in rep["checks"] if "_cleaned_" in c["file"])["over"]
+    plain = pipeline.master_and_export(dict(cfg, repairs=[]), ["cleaned"])
+    assert np.abs(sf.read(plain["files"][0])[0] - x).max() < 1e-6  # nothing to do: the recording itself (float32)
+
+
+def test_render_command_rejects_an_unknown_format(raw, tmp_path, monkeypatch, capsys):
+    """hallnotes render --formats names the files to write, and says which names it knows."""
+    import sys
+    from hallnotes import cli
+    s = tmp_path / "s.json"
+    s.write_text(json.dumps({"src": raw}))
+    monkeypatch.setattr(sys, "argv", ["hallnotes", "render", str(s), "--formats", "master,float"])
+    with pytest.raises(SystemExit) as e:
+        cli.main()
+    assert "Unknown format(s): float" in str(e.value) and "master_float" in str(e.value)

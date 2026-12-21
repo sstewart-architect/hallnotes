@@ -98,6 +98,7 @@ Concert/
     piece/
       variants/excerpt-0012.57-0018.88/O.wav, A.wav, B.wav
       exports/piece_master_24bit_48k.wav, piece_CD_16bit_44k.wav, piece_320k.mp3, piece_web_320k.mp3
+              (and on request piece_master_32f_48k.wav, piece_cleaned_32f_48k.wav)
 ```
 
 Analyze a recording that has a project and you're back where you left off: the same settings, zoom and
@@ -214,6 +215,9 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
   Converting to 44.1 kHz and MP3 encoding move the peaks, so the CD WAV and MP3 are limited again afterwards and
   checked against the ceiling (the MP3 starts 0.3 dB lower). After an export, each file's loudness and true peak is
   listed. The master is written as rendered; its true peak can end up a few tenths of a dB over the ceiling.
+- **For engineers, on request.** A 32-bit float master (the same samples, not rounded to 24 bits), and a **cleaned WAV
+  for a DAW**: the whole recording with only the repairs and room reduction, no cut, fades, hall, air, width or
+  loudness, in 32-bit float. It lines up with the original sample for sample, so you can finish in your own DAW.
 
 ## The processing chain
 
@@ -238,12 +242,13 @@ See [docs/TECHNIQUES.md](docs/TECHNIQUES.md) for what worked, what didn't, and w
 ```bash
 hallnotes serve --root DIR [--port 8765] [--prefs FILE] [--no-browser]
 hallnotes analyze concert-RAW.wav [--prefs FILE] [--json]   # measurements, noise candidates, recommendations
-hallnotes render hallnotes/piece.hallnotes-project.json [--web]   # full render + deliverables
+hallnotes render hallnotes/piece.hallnotes-project.json [--web] [--formats LIST]   # full render + deliverables
 ```
 
 `render` takes a project file, or a settings file with a `"src"` key (see [examples/](examples/)), and
 writes the 24-bit master, CD WAV and MP3 to `hallnotes/<recording>/exports/` unless the settings give an
-`out_dir`. `--web` adds the website MP3. All times in settings files are seconds in the RAW file; the app shows
+`out_dir`. `--formats` chooses the files instead, comma-separated, from `master`, `cd`, `mp3`, `master_float` (the
+32-bit float master) and `cleaned` (the cleaned WAV for a DAW). `--web` adds the website MP3. All times in settings files are seconds in the RAW file; the app shows
 and takes them as minutes:seconds, like the waveform.
 
 ## Sound profiles and defaults

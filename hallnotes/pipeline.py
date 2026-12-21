@@ -401,14 +401,19 @@ def output_paths(cfg):
 
 
 EXPORT_FORMATS = ("master", "cd", "mp3")   # 24-bit master WAV, 16-bit 44.1 kHz CD WAV, tagged 320k MP3
+# Also on request, for engineers: "master_float", the master as 32-bit float; "cleaned", the sound after the repairs and
+# room reduction only (32-bit float, the whole recording, lined up with it), to finish in a DAW.
+ALL_FORMATS = EXPORT_FORMATS + ("master_float", "cleaned")
 MP3_MARGIN_DB = 0.3   # MP3 encoding adds a few tenths of a dB to the peaks: the MP3 is limited this much lower first
 
 
 def check_file(path, ceiling_db):
     """What a written file measures, for the export report: its name, loudness over the whole file, true peak, and
-    whether that peak is over the ceiling. The MP3 is measured as a player decodes it."""
+    whether that peak is over the ceiling (never, with ceiling_db None: the cleaned WAV isn't limited). The MP3 is
+    measured as a player decodes it."""
     I, TP, _ = measure.measure_file(path)
-    return dict(file=Path(path).name, lufs=round(I, 1), true_peak=round(TP, 1), over=bool(round(TP, 1) > ceiling_db))
+    over = ceiling_db is not None and round(TP, 1) > ceiling_db
+    return dict(file=Path(path).name, lufs=round(I, 1), true_peak=round(TP, 1), over=bool(over))
 
 
 def _under_ceiling(x, sr, ceiling_db, write, start_db=0.0):
@@ -433,11 +438,17 @@ def _under_ceiling(x, sr, ceiling_db, write, start_db=0.0):
 
 def master_and_export(cfg, formats=EXPORT_FORMATS):
     """Full render + deliverables in the output folder (default hallnotes/<recording>/exports/, so nothing next
-    to the RAW is overwritten): any of 24-bit master, 16-bit CD WAV, tagged 320k MP3. The CD WAV and MP3 are made
-    from the master at 44.1 kHz and limited again (_under_ceiling). report["checks"] has what each file measures.
+    to the RAW is overwritten): any of ALL_FORMATS. The CD WAV and MP3 are made from the master at 44.1 kHz and limited
+    again (_under_ceiling). report["checks"] has what each file measures.
 
-    The master itself is written as rendered. Its true peak can be a little over the ceiling (see dsp/master.limit's
-    known limits), and its check says so."""
+    The master itself is written as rendered, as 24-bit and/or 32-bit float (the same samples, the float one not
+    rounded). Its true peak can be a little over the ceiling (see dsp/master.limit's known limits), and its check says so.
+
+    The cleaned WAV, for finishing in a DAW: in plain words, the recording with the noises repaired and the room turned
+    down, and nothing else: no cut, fades, hall, air, width or loudness. It lines up with the original sample for sample,
+    so it sits on top of it in a DAW and Hallnotes' times are right for it. Technically: stage 2 (stage_clean, cached)
+    over the whole RAW timeline, written as 32-bit float at the recording's rate, without limiting; being float, any peak
+    above 0 dBFS would be kept rather than clipped. Its check has no ceiling."""
     formats = set(formats)
     c = normalize(cfg)
     y, sr, rep = render(c)
@@ -452,6 +463,18 @@ def master_and_export(cfg, formats=EXPORT_FORMATS):
         sf.write(master_wav, y, sr, subtype="PCM_24")
         files.append(master_wav)
         checks.append(check_file(master_wav, ceiling))
+    if "master_float" in formats:
+        _stage("writing the 32-bit float master")
+        master_f = f"{base}_master_32f_{sr // 1000}k.wav"
+        sf.write(master_f, y, sr, subtype="FLOAT")
+        files.append(master_f)
+        checks.append(check_file(master_f, ceiling))
+    if "cleaned" in formats:
+        _stage("writing the cleaned WAV")
+        cleaned = f"{base}_cleaned_32f_{sr // 1000}k.wav"
+        sf.write(cleaned, stage_clean(c, sr)[0], sr, subtype="FLOAT")
+        files.append(cleaned)
+        checks.append(check_file(cleaned, None))
     if formats & {"cd", "mp3"}:
         _stage("converting to 44.1 kHz")
         y44 = measure.resample(y, sr, 44100)

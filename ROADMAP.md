@@ -17,8 +17,8 @@ What sets it apart:
   from the room around them, and room reduction that doesn't sound underwater on strings.
 
 Where it is heading:
-1. **Working beside a DAW:** export the repaired and cleaned sound, before reverb and loudness, to finish elsewhere;
-   read markers or a cue list from a DAW for the start, the end and the noises.
+1. **Working beside a DAW:** export the repaired and cleaned sound, before reverb and loudness, to finish elsewhere
+   (done, with a 32-bit float master); read markers or a cue list from a DAW for the start, the end and the noises.
 2. **Batch:** one settings file for every recording from the same concert
    ([#37](https://github.com/sstewart-architect/hallnotes/issues/37)).
 3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
@@ -27,6 +27,8 @@ Where it is heading:
 ## In the next release
 - [x] Show what a long render is doing: the stage and the time ([#6](https://github.com/sstewart-architect/hallnotes/issues/6))
 - [x] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
+- [x] Export the repaired and cleaned sound (before reverb and loudness) for finishing in a DAW ([#57](https://github.com/sstewart-architect/hallnotes/issues/57))
+- [x] A 32-bit float master ([#56](https://github.com/sstewart-architect/hallnotes/issues/56))
 - [x] The running version at the bottom of Help and on the name in the header ([#48](https://github.com/sstewart-architect/hallnotes/issues/48), by a contributor)
 
 ## 0.6 (this version)
@@ -93,9 +95,9 @@ Where it is heading:
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Batch: apply one settings file to several recordings from the same concert ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
-- [ ] Export the repaired and cleaned sound (before reverb and loudness) for finishing in a DAW
 - [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
 - [ ] Loudness and true-peak meters while playing
+- [ ] A simple tone EQ: low cut and three broad bands, flat by default ([#58](https://github.com/sstewart-architect/hallnotes/issues/58))
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
