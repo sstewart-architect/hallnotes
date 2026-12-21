@@ -1,6 +1,7 @@
 # Roadmap
 
-Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
+Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md). Items with an issue link have the details
+there; comment on the issue to say you're working on it.
 
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform
@@ -55,18 +56,19 @@ Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [x] CLI: serve / analyze / render
 
 ## Next
-- [ ] Calibrate the detectors on more recordings (other ensembles and halls)
+- [ ] Calibrate the detectors on more recordings (other ensembles and halls) ([#5](https://github.com/sstewart-architect/hallnotes/issues/5))
 - [ ] Performer credits for the showcase clips
-- [ ] A spectrogram lane under the waveform
-- [ ] Drag handles for the trim on the waveform, as for repairs and the noise sample
-- [ ] Undo/redo for settings; "difference" listening (variant minus original)
-- [ ] Progress reporting for long renders (server-sent events)
-- [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not)
+- [ ] A spectrogram lane under the waveform ([#8](https://github.com/sstewart-architect/hallnotes/issues/8))
+- [ ] Drag the music start, music end and applause duck lines on the waveform, as for repairs and the noise sample ([#34](https://github.com/sstewart-architect/hallnotes/issues/34))
+- [ ] Undo and redo for settings ([#35](https://github.com/sstewart-architect/hallnotes/issues/35))
+- [ ] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
+- [ ] Progress reporting for long renders (server-sent events) ([#6](https://github.com/sstewart-architect/hallnotes/issues/6))
+- [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
-- [ ] Batch: apply one settings file to several recordings from the same concert
+- [ ] Batch: apply one settings file to several recordings from the same concert ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
 - [x] Mac app, for sharing: a Developer ID signature and notarization, in the release workflow (0.3.2)
-- [ ] Packaging: `pipx install hallnotes` (from PyPI), a Homebrew formula
+- [ ] Packaging: `pipx install hallnotes` (from PyPI), a Homebrew formula ([#9](https://github.com/sstewart-architect/hallnotes/issues/9))
 - [ ] Optional: an "ask Claude" button that sends a short excerpt + measurements for a second opinion on odd cases
