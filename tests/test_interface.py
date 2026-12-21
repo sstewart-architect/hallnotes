@@ -150,6 +150,24 @@ def near(got, want, tol=0.1):
     return got == pytest.approx(want, abs=tol)
 
 
+def test_running_version_in_header_and_guide(browser, site, monkeypatch):
+    """The version in Help and the header follows the running server, not a copied release number."""
+    from hallnotes import __version__
+    url, root = site
+    monkeypatch.setitem(server.STATE, "root", root)
+    version = f"Hallnotes {__version__}"
+    page = browser.new_page()
+    try:
+        page.goto(url)
+        page.wait_for_function("document.querySelector('#btn-help').onclick !== null")
+        assert page.get_attribute(".brand", "title") == version
+        page.click("#btn-help")
+        page.wait_for_selector("#help-dlg[open]")
+        assert page.inner_text("#guide-version") == version
+    finally:
+        page.close()
+
+
 # ---------- selecting and zooming ----------
 def test_drag_selects_and_click_selects_20_s(app):
     app.regions()

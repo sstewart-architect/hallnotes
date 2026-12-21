@@ -59,7 +59,8 @@ and writes inside the `--root` folder. To update a clone later, run `git pull`, 
 
 In the app, a strip at the top lists the five steps (analyze, check the start and end, fix noises, preview, export);
 click one to go there, or **Hide** it for good. **Help** opens a guide for people new to mastering: the steps with
-pictures, what to listen for, what to try when something sounds wrong, and what the terms mean. In more detail:
+pictures, what to listen for, what to try when something sounds wrong, and what the terms mean. The running version
+is at the bottom of the guide and in the tooltip on the **hallnotes** name in the header. In more detail:
 
 1. Choose a recording from the list and click **Analyze**.
 2. Read the **Recommendations**. **Check first** lists problems in the file; **Suggested settings** are

@@ -92,6 +92,8 @@ function h(tag, attrs = {}, ...kids) {
 // ---------- startup ----------
 async function init() {
   const info = await api("/api/info");
+  S.version = info.version;
+  $(".brand").title = `Hallnotes ${S.version}`;
   S.presets = info.repair_presets;
   S.defaults = info.defaults || {};
   S.prefs = await api("/api/prefs");   // {prefs, defaults, path, presets}: the Preferences dialog and Sound preset
@@ -1523,6 +1525,7 @@ async function openHelp() {
       const r = await fetch("guide.html");
       if (!r.ok) throw new Error(r.statusText);
       dlg.innerHTML = await r.text();
+      dlg.querySelector("#guide-version").textContent = `Hallnotes ${S.version}`;
     } catch (e) { status("Couldn't open the guide: " + e.message); return; }
     dlg.querySelector(".dlg-close").onclick = () => dlg.close();
     dlg.querySelector("#guide-steps").onclick = () => { dlg.close(); setSteps(!!S.ui.hide_steps); };
