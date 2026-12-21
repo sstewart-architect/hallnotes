@@ -25,8 +25,8 @@ Questions and ideas that aren't fully formed are welcome in
 
 ## If you write code
 
-1. Look at the [open issues](https://github.com/sstewart-architect/hallnotes/issues). Those labelled
-   `good first issue` say which files to start in.
+1. Look at the [open issues](https://github.com/sstewart-architect/hallnotes/issues). Those labelled `help wanted`
+   are open to anyone; those also labelled `good first issue` are small and say which files to start in.
 2. Comment on the issue before you start, so two people don't do the same work.
 3. **Open an issue first for anything large, and for any change to how Hallnotes sounds.** Small fixes can go
    straight to a pull request.
