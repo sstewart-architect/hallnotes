@@ -27,6 +27,7 @@ Where it is heading:
 ## In the next release
 - [x] Show what a long render is doing: the stage and the time ([#6](https://github.com/sstewart-architect/hallnotes/issues/6))
 - [x] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
+- [x] The running version at the bottom of Help and on the name in the header ([#48](https://github.com/sstewart-architect/hallnotes/issues/48), by a contributor)
 
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform
