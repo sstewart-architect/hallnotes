@@ -716,3 +716,18 @@ def run(root=None, port=8765, prefs=None, open_browser=True):
     if open_browser:
         threading.Timer(1.0, lambda: __import__("webbrowser").open(url)).start()
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+
+
+@app.exception_handler(ValueError)
+def _repair_without_surrounding_sound(request: Request, exc: ValueError):
+    if "sound before or after" not in str(exc):
+        raise exc
+    detail = (
+        "A repair needs some sound before or after it to learn from. "
+        "Shorten the repair so it does not cover the whole recording."
+    )
+    return Response(
+        json.dumps({"detail": detail}),
+        status_code=400,
+        media_type="application/json",
+    )
