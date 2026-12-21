@@ -1,6 +1,6 @@
 # Hallnotes
 
-**Clean up and master live acoustic recordings in a local web app, with recommendations based on measurements.**
+**Clean up and master live acoustic recordings, in a Mac app or a local web app, with recommendations based on measurements.**
 
 Hallnotes is for concert recordings of acoustic music: orchestras, chamber groups, solo instruments.
 That means a room you can hear, a cough in the quiet opening, and a hall that may be drier than you'd
@@ -78,10 +78,12 @@ is at the bottom of the guide and in the tooltip on the **hallnotes** name in th
    Then click **Music start**, **Music end** or **Applause duck start** (keys S, E, D): each is set at the
    playhead, or at the selection if nothing is playing.
 5. Select a passage on the waveform and click **Render preview of selection**. Change a setting and render
-   again to compare versions A, B, C… against the level-matched original.
+   again to compare versions A, B, C… against the level-matched original, or click **Compare profiles** to render
+   it once with each sound profile you tick. **Hear what was removed** plays only what the repairs and room
+   reduction take out of the selection, to check they leave the music alone.
 6. Tick the files you want under **Files to export** (all four are ticked to start with) and click
-   **Render full piece and export**. Your work is saved in a project automatically as you go (see
-   below).
+   **Render full piece and export**. The page shows what the render is doing as it goes, and afterwards each file's
+   loudness and true peak. Your work is saved in a project automatically as you go (see below).
 
 ## Projects
 
@@ -95,7 +97,7 @@ Concert/
     piece.hallnotes-project.json      settings, applied recommendations, previews, export history
     piece/
       variants/excerpt-0012.57-0018.88/O.wav, A.wav, B.wav
-      exports/piece_master_24bit_48k.wav, piece_CD_16bit_44k.wav, piece_320k.mp3
+      exports/piece_master_24bit_48k.wav, piece_CD_16bit_44k.wav, piece_320k.mp3, piece_web_320k.mp3
 ```
 
 Analyze a recording that has a project and you're back where you left off: the same settings, zoom and

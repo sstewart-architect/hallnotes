@@ -24,6 +24,10 @@ Where it is heading:
 3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
    ceiling (begun in 0.6.4).
 
+## In the next release
+- [x] Show what a long render is doing: the stage and the time ([#6](https://github.com/sstewart-architect/hallnotes/issues/6))
+- [x] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
+
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform
 - [x] Choose which profiles Compare profiles renders, remembered per project
@@ -85,8 +89,6 @@ Where it is heading:
 - [ ] A spectrogram lane under the waveform ([#8](https://github.com/sstewart-architect/hallnotes/issues/8))
 - [ ] Drag the music start, music end and applause duck lines on the waveform, as for repairs and the noise sample ([#34](https://github.com/sstewart-architect/hallnotes/issues/34))
 - [ ] Undo and redo for settings ([#35](https://github.com/sstewart-architect/hallnotes/issues/35))
-- [x] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
-- [x] Show what a long render is doing: the stage and the time ([#6](https://github.com/sstewart-architect/hallnotes/issues/6))
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Batch: apply one settings file to several recordings from the same concert ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
