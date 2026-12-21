@@ -132,7 +132,10 @@ jobs:
           # starts the server, loads the page, measures loudness with the bundled ffmpeg, loads the window
           # library: all under the hardened runtime when signed. A wrong signature can hang it, hence the alarm.
           perl -e 'alarm 120; exec @ARGV' "$APP/Contents/MacOS/Hallnotes" --self-test
-          hdiutil detach "$MNT"
+          # macOS can keep the disk image busy for a moment after the app exits ("Resource busy", seen on both
+          # runners in 0.6.4's trial builds): try a few times, then force it.
+          ok=; for i in 1 2 3 4 5; do if hdiutil detach "$MNT"; then ok=1; break; fi; sleep 3; done
+          [ -n "$ok" ] || hdiutil detach -force "$MNT"
 
       - name: Remove the signing keychain and notary key
         if: always()
