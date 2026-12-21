@@ -9,7 +9,8 @@ gigabyte). Nothing is uploaded.
 
 It's made for composers, performers and anyone who records live performances and wants those recordings to sound
 better when they share them. It isn't meant to replace a mastering engineer. For a commercial release, or a recording
-that needs an expert ear, work with one.
+that needs an expert ear, work with one. It is growing into a tool audio engineers can add to their kit, beside the DAW
+they already use: it isn't a DAW and won't become one (see [where it is heading](ROADMAP.md#direction)).
 
 **Hear it:** [before / after clips](docs/samples/SAMPLES.md) from real concerts: a sneeze in a quiet viola
 passage, a cough, a meow over held notes, a low thud, and room noise in a quiet opening. Each *after* is the
@@ -317,15 +318,18 @@ is in an iCloud-synced folder. If you keep the venv outside the repo, activate i
 
 ## Status
 
-Early (0.6). The DSP has been used on real concert masters; the app around it is new. See
-[ROADMAP.md](ROADMAP.md) for what's planned.
+Early (0.6). The DSP has been used on real concert masters; the app around it is new. Every release is listed, with
+what changed, on the [releases page](https://github.com/sstewart-architect/hallnotes/releases). See
+[ROADMAP.md](ROADMAP.md) for what's planned and the direction it is taking.
 
 ## Contributing
 
 Musicians, recording engineers and developers are all welcome. The most useful help right now is trying Hallnotes on
-your own live recordings and reporting what it gets wrong; you don't need to share any audio. To work on the code,
-start with an issue labelled
-[good first issue](https://github.com/sstewart-architect/hallnotes/labels/good%20first%20issue).
+your own live recordings and reporting what it gets wrong; you don't need to share any audio. New here? Start with the
+[welcome issue](https://github.com/sstewart-architect/hallnotes/issues/46). Issues labelled
+[help wanted](https://github.com/sstewart-architect/hallnotes/labels/help%20wanted) are open to anyone, and those
+also labelled [good first issue](https://github.com/sstewart-architect/hallnotes/labels/good%20first%20issue) are a
+good place to start.
 [CONTRIBUTING.md](CONTRIBUTING.md) covers both, and questions go in
 [Discussions](https://github.com/sstewart-architect/hallnotes/discussions).
 
