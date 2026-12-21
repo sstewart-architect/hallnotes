@@ -24,13 +24,6 @@ Where it is heading:
 3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
    ceiling (begun in 0.6.4).
 
-## In the next release
-- [x] Show what a long render is doing: the stage and the time ([#6](https://github.com/sstewart-architect/hallnotes/issues/6))
-- [x] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
-- [x] Export the repaired and cleaned sound (before reverb and loudness) for finishing in a DAW ([#57](https://github.com/sstewart-architect/hallnotes/issues/57))
-- [x] A 32-bit float master ([#56](https://github.com/sstewart-architect/hallnotes/issues/56))
-- [x] The running version at the bottom of Help and on the name in the header ([#48](https://github.com/sstewart-architect/hallnotes/issues/48), by a contributor)
-
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform
 - [x] Choose which profiles Compare profiles renders, remembered per project
@@ -41,6 +34,8 @@ Where it is heading:
 - [x] 0.6.2: repairs work at the very start and end of a recording, and a repair with no sound beside it says so
 - [x] 0.6.3: the five steps say what Hallnotes has already done at each one
 - [x] 0.6.4: clearer settings and labels, the CD WAV and MP3 kept under the ceiling, every export measured
+- [x] 0.6.5: what a long render is doing ([#6](https://github.com/sstewart-architect/hallnotes/issues/6)), hear what was removed ([#36](https://github.com/sstewart-architect/hallnotes/issues/36)), a cleaned WAV for
+      a DAW ([#57](https://github.com/sstewart-architect/hallnotes/issues/57)) and a 32-bit float master ([#56](https://github.com/sstewart-architect/hallnotes/issues/56)), the version in Help ([#48](https://github.com/sstewart-architect/hallnotes/issues/48), by a contributor)
 
 ## 0.5
 - [x] For people new to mastering: the five steps at the top, a first screen that says how to start, a guide in the
