@@ -259,8 +259,9 @@ def _room_reduction(a, P, sample):
             o = dict(region=sample or a["quietest_second"], over_db=P["opening_over_db"], end=round(onset + 10, 1))
             R.append(rec("opening", "opening", o,
                          "Extra reduction for the quiet opening, from the opening's own room sound, blended out "
-                         f"by {ts(o['end'] + 2)}. Extend 'end' past any early pause; lower over_db (1.5) if soft "
-                         "harmonics sit close to the noise."))
+                         f"by {ts(o['end'] + 2)}. If the quiet opening goes on longer, move Opening reduction ends at "
+                         "(Settings) past it. If soft high notes in it sound dulled, lower the opening's extra reduction "
+                         "to 1.5 dB."))
     return R
 
 
@@ -312,7 +313,9 @@ def _tone(P):
                      f"Downward-only ride (threshold {P['ride']['thr_db']:g} dB RMS, ratio {P['ride']['ratio']:g}): the "
                      "loudest passages come down slowly before the loudness gain, so the limiter works less and quiet "
                      "parts keep their level."))
-    R.append(rec("compress", "compress", None, "No compression: it lifts room noise in quiet passages.", level="info"))
+    R.append(rec("compress", "compress", None,
+                 "Compression isn't suggested: it lifts the room noise in quiet passages. It's under Settings > Dynamics "
+                 "if you want it; Downward ride, in the sound profile, lowers only the loud passages instead.", level="info"))
     return R
 
 
@@ -325,9 +328,11 @@ def _loudness(a, P):
     peak at ceiling_db. LRA is the loudness range: how far the loud and soft passages are apart.
     """
     return [rec("loudness", "target_lufs", P["target_lufs"],
-                f"Music measures {a.get('lufs_music')} LUFS (LRA {a.get('lra_music')}); normalize to "
-                f"{P['target_lufs']} LUFS with a {P['ceiling_db']} dBTP true-peak limiter.",
-                dict(lufs_music=a.get("lufs_music"), peak_dbfs=a["peak_dbfs"]))]
+                f"The detected music measures {a.get('lufs_music')} LUFS (LRA {a.get('lra_music')} LU), the whole file "
+                f"{a.get('lufs_file')} LUFS. The master is brought to {P['target_lufs']} LUFS, measured over the Music "
+                f"span in Settings, with a {P['ceiling_db']} dBTP true-peak limiter. Until you apply the detected music "
+                "span or set your own, that span is the whole file, applause included.",
+                dict(lufs_music=a.get("lufs_music"), lufs_file=a.get("lufs_file"), peak_dbfs=a["peak_dbfs"]))]
 
 
 # ---------- the ending ----------

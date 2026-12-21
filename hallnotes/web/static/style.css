@@ -234,7 +234,8 @@ tr.hl td { background: var(--accent-wash); }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
 .repair { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface-alt); }
 .repair img, .spec img { width: 100%; border-radius: 4px; margin-top: 6px; }
-.kv { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; font-size: 13px; }
+.kv { display: grid; grid-template-columns: minmax(11em, max-content) 1fr; gap: 3px 12px; font-size: 13px; }
+.kv .tip { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .kv div:nth-child(odd) { color: var(--muted); }
 .kv div:nth-child(even) { text-align: right; }
 
@@ -292,9 +293,6 @@ dialog.prefs input[type=number] { width: 84px; }
 .dlg-close { position: absolute; top: -6px; right: -10px; width: 32px; height: 32px; padding: 0; border-radius: 6px;
   font: 300 24px/1 var(--sans); color: var(--muted); background: transparent; border: 1px solid transparent; }
 .dlg-close:hover, .dlg-close:focus-visible { color: var(--text); border-color: var(--line); }
-/* a sound profile is read-only in Settings: its fields are locked until Customize / Custom */
-.sound-box.locked input:disabled, .sound-box.locked select:disabled { opacity: .5; cursor: not-allowed; }
-.sound-box.locked label.chk:has(input:disabled) { opacity: .6; cursor: not-allowed; }
 .rec p.set-note { font-size: 12px; color: var(--accent-hover); }
 /* removing variants: quiet until wanted */
 .excerpt-row .variant-clear { margin-left: auto; display: flex; gap: 10px; }

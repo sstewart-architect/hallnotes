@@ -540,8 +540,10 @@ const HELP = {
     "in quiet passages it brings the room noise up with the music.",
   "Downward ride": "A slow level ride that only turns down: passages above the threshold are lowered (by the ratio) and quiet " +
     "passages and the room noise stay where they are. Use it to tame the climaxes so the rest can be louder.",
-  "Target": "How loud the master is, in LUFS, measured over the music span, and the ceiling no peak may go over (true peak, dBTP). " +
-    "A look-ahead limiter catches the peaks above the ceiling. -19 LUFS and -1.3 dBTP suit acoustic music.",
+  "Target": "How loud the master is, in LUFS, measured over the music span (Start and end, below). -19 LUFS keeps the " +
+    "dynamics and the room noise low; -14 is the level Spotify and YouTube play everything at.",
+  "Ceiling": "The level no peak may go over, as a true peak (dBTP: including the peaks between samples). A look-ahead " +
+    "limiter catches the peaks above it; the export reports where each file ends up.",
 };
 function field(label, ...kids) { return infoField(label, HELP[label], null, kids); }
 // A labelled row with an "i" button that opens its help text, and an optional note under the controls
@@ -579,16 +581,13 @@ function renderSettings() {
     c.opening ? field("", h("span", { class: "muted" }, "over"), num(c.opening, "over_db", null, 0.5), h("span", { class: "muted" }, "dB")) : null,
     field("Reverb", h("select", { onchange: (e) => { c.reverb_wet_db = { off: null, slight: -17, more: -12, custom: customReverb(c.reverb_wet_db) }[e.target.value]; renderSettings(); } },
       ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
-      rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null, h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: "2.1", cls: "free" })),
+      rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null, h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: "2.1" })),
     field("Air shelf 10 kHz", num(c, "air_db", null, 0.5), h("span", { class: "muted" }, "dB")),
     field("Width (side)", num(c, "widen_db", null, 0.5), h("span", { class: "muted" }, "dB above 150 Hz")),
     field("Downward ride", toggle("on (keeps quiet parts, lowers peaks)", !!c.ride, (on) => c.ride = on ? keptOr("ride", { thr_db: -26, ratio: 1.8 }) : null)),
     c.ride ? field("", h("span", { class: "muted" }, "thr"), num(c.ride, "thr_db", null, 1), h("span", { class: "muted" }, "ratio"), num(c.ride, "ratio", null, 0.1)) : null,
-    field("Target", num(c, "target_lufs", null, 0.5), h("span", { class: "muted" }, "LUFS, ceiling"), num(c, "ceiling_db", null, 0.1), h("span", { class: "muted" }, "dBTP")));
-  if (S.sound && S.sound.set !== "custom") {   // a set is read-only: Customize (or Custom) to change these
-    sound.classList.add("locked");
-    sound.querySelectorAll("input, select").forEach((x) => { if (x.id !== "set-pick" && !x.classList.contains("free")) x.disabled = true; });
-  }
+    field("Target", num(c, "target_lufs", null, 0.5), h("span", { class: "muted" }, "LUFS")),
+    field("Ceiling", num(c, "ceiling_db", null, 0.1), h("span", { class: "muted" }, "dBTP (true peak)")));
   el.append(...[
     sound,
     h("h3", { class: "piece-head" }, "This piece"),
@@ -615,7 +614,7 @@ function renderSettings() {
       c.noise_region ? h("button", { class: "small", onclick: () => { c.noise_region = null; refresh(); } }, "auto") : h("span", { class: "muted" }, "auto (quietest moments)"),
       restoreBtn("noise_region")),
     h("h3", { class: "sub" }, "Dynamics"),
-    field("Compression", toggle("on", !!c.compress, (on) => c.compress = on ? keptOr("compress", { thr_db: -36, ratio: 2 }) : null)),
+    field("Compression", toggle("on (off by default: it lifts room noise in quiet passages)", !!c.compress, (on) => c.compress = on ? keptOr("compress", { thr_db: -36, ratio: 2 }) : null)),
     c.compress ? field("", h("span", { class: "muted" }, "thr"), num(c.compress, "thr_db", null, 1), h("span", { class: "muted" }, "ratio"), num(c.compress, "ratio", null, 0.1)) : null,
     h("h3", { class: "sub" }, "Raw JSON"),
     h("textarea", { rows: 8,
@@ -629,7 +628,8 @@ const customReverb = (v) => (v == null || v === -12 || v === -17 ? -14 : v);
 const presetList = () => Object.entries((S.prefs && S.prefs.presets) || {});
 HELP["Profile"] = "Where this piece's sound settings (this box) come from: My defaults, a preset or one of your profiles, worked out for this " +
   "recording (width only for a near-mono source, no room reduction for a very quiet room), or Custom, your own values. " +
-  "A profile is read-only here: Customize copies it into Custom, which you can then change. Switching to a profile keeps your " +
+  "Change any value in this box and the piece switches to Custom, starting from the profile's values; the profile itself " +
+  "isn't changed (to change it, use Edit defaults and profiles). Switching to a profile keeps your " +
   "Custom values, so choosing Custom again brings them back. Profiles decide whether the opening gets extra reduction and " +
   "how much, but not where it ends: that is this piece's own time, under Start and end. To hear them side by side, " +
   "select a passage and click Compare profiles.\n\n" + "PRESET_ABOUTS";
@@ -724,7 +724,7 @@ function syncSound() {
   }
   Object.assign(s, { set: "custom", custom: now, applied: null });
   renderSettings();
-  status(`The sound settings changed, so this piece now uses Custom.`);
+  status(`This piece now uses Custom, starting from "${label}" with your change. "${label}" itself is unchanged.`);
 }
 function setPickerRow() {
   const s = S.sound || { set: "custom" }, isCustom = s.set === "custom";
@@ -735,7 +735,7 @@ function setPickerRow() {
   const customize = !isCustom && !s.custom
     ? h("button", { class: "small", title: "Copy this profile's values into Custom and edit them there", onclick: customizeSound }, "Customize") : null;
   const note = isCustom ? "your own values: edit them below"
-    : s.custom ? "locked: choose Custom to edit" : "locked: Customize to edit a copy";
+    : "change any value below and this piece uses Custom; the profile itself stays as it is";
   const row = field("Profile", sel, customize, h("span", { class: "muted set-state" }, note));
   if (!isCustom && s.applied) setsForPiece().then((sets) => {   // the set was changed (Defaults) after this piece used it
     if (!sets[s.set] || same(soundOf(sets[s.set]), s.applied)) return;
@@ -1129,6 +1129,8 @@ function setFalse(c, on) {
   if (on) S.notNoise.push(candMid(c));
   renderNoises(); drawWave(); markDirty();
 }
+// The detector's band names (analysis.noise_candidates) in words.
+const BAND_NAMES = { low: "low", high: "high", high4k: "very high" };
 function renderNoises() {
   const el = $("#tab-noises"); el.innerHTML = "";
   if (!S.a) return;
@@ -1138,9 +1140,12 @@ function renderNoises() {
     "Detectors also catch pizzicato, bright attacks and extended techniques, so listen first. " +
     "Tick false positive for an event that is part of the music: its marker turns red."));
   const byRank = nc.slice().sort((a, b) => (a.rank ?? a.n) - (b.rank ?? b.n));
-  el.append(h("table", {}, h("tr", {}, ...["#", "time", "kind", "rise", "guess", "false positive", ""].map((x) => h("th", {}, x))),
+  const th = (x, title) => h("th", title ? { title } : {}, x);
+  el.append(h("table", {}, h("tr", {}, th("#", "1 = most likely a noise"), th("time"),
+      th("band", "Where the noise is loudest: low 30–150 Hz (thumps), high 1.5–12 kHz (coughs, breaths), very high above 4 kHz (clicks)"),
+      th("jump", "How far that band rose above its level in the second around it, in dB"), th("guess"), th("false positive"), th("")),
     ...byRank.map((c) => h("tr", { class: `${c === S.hlCand ? "hl" : ""} ${isFalse(c) ? "false" : hasRepair(c) ? "fixed" : ""}` },
-      h("td", { title: "1 = most likely a noise" }, c.rank ?? c.n), h("td", { class: "num" }, fmt(c.t0)), h("td", {}, c.kind), h("td", { class: "num" }, `+${c.rise_db}`), h("td", {}, c.guess),
+      h("td", { title: "1 = most likely a noise" }, c.rank ?? c.n), h("td", { class: "num" }, fmt(c.t0)), h("td", {}, BAND_NAMES[c.kind] || c.kind), h("td", { class: "num" }, `+${c.rise_db} dB`), h("td", {}, c.guess),
       h("td", { class: "fp" }, h("input", { type: "checkbox", checked: isFalse(c), title: "Not a noise: part of the music",
         onchange: (e) => setFalse(c, e.target.checked) })),
       h("td", {}, h("div", { class: "row" },
@@ -1156,23 +1161,29 @@ function renderAnalysis() {
   if (!S.a) return;
   const A = S.a;
   const rows = [["Duration", fmt(A.duration)], ["Format", `${A.sr} Hz, ${A.channels} ch, ${A.subtype}`],
-    ["Music", `${fmt(A.music_start)} – ${fmt(A.music_end)}`], ["Loudness (music)", `${A.lufs_music} LUFS, LRA ${A.lra_music}`],
-    ["Loudness (file)", `${A.lufs_file} LUFS`], ["Peak / true peak", `${A.peak_dbfs} dBFS / ${A.true_peak} dBTP`],
-    ["L/R correlation", A.lr_correlation], ["Room level", `${A.room_dbfs} dBFS raw`], ["Room at target", `${A.room_at_target_dbfs} dBFS`],
-    ["Noise floor", `${A.noise_floor_lsb16} LSB (16-bit)`], ["Highs in gaps", `${A.highs_in_gaps_db} dB`], ["Digital silence", `${A.digital_silence_s} s`],
+    ["Music (detected)", `${fmt(A.music_start)} – ${fmt(A.music_end)}`], ["Loudness, detected music", `${A.lufs_music} LUFS, LRA ${A.lra_music} LU`],
+    ["Loudness, whole file", `${A.lufs_file} LUFS`], ["Peak / true peak", `${A.peak_dbfs} dBFS / ${A.true_peak} dBTP`],
+    ["L/R correlation", A.lr_correlation, "1 = the same on both sides (mono), 0 = unrelated"],
+    ["Room sound", `${A.room_dbfs} dBFS`, "The level of the quietest moments, where only the room is heard, in the recording as it is"],
+    ["Room sound in the master", `${A.room_at_target_dbfs} dBFS`, "The same, once the music is brought to the loudness target"],
+    ["Noise, quietest second", `${A.noise_floor_lsb16} × 16-bit step`, "RMS of the quietest second, in steps of a 16-bit file. " +
+      "1 or less: as quiet as 16-bit can be (digital silence, or a file made on a computer)"],
+    ["Hiss above 8 kHz", `${A.highs_in_gaps_db} dBFS`, "How much of the quietest moments is above 8 kHz"], ["Digital silence", `${A.digital_silence_s} s`],
     ["Lowpass (decoded MP3?)", A.lowpass_hz ? `${A.lowpass_hz} Hz` : "none"], ["Clipped runs", A.clipping_runs],
     ["Entrance applause", (A.entrance_applause || []).map((s) => s.map(fmt).join("–")).join(", ") || "none"],
     ["End applause", (A.end_applause || []).map((s) => s.map(fmt).join("–")).join(", ") || "none"]];
-  el.append(h("div", { class: "kv" }, ...rows.flatMap(([k, v]) => [h("div", {}, k), h("div", {}, String(v))])));
+  el.append(h("div", { class: "kv" }, ...rows.flatMap(([k, v, tip]) => [h("div", tip ? { title: tip, class: "tip" } : {}, k),
+    h("div", tip ? { title: tip } : {}, String(v))])));
 }
 
 // ---------- previews / variants ----------
+const nRepairs = (n) => (n === 1 ? "1 repair" : `${n} repairs`);
 function summary(c) {
   const dn = c.denoise == null ? "no room reduction" : `room ${typeof c.denoise === "string" ? c.denoise : "custom"}${c.opening ? ` + opening ${c.opening.over_db} dB` : ""}`;
   const rv = c.reverb_wet_db == null ? "no reverb" : `reverb ${c.reverb_wet_db}`;
   return [dn, rv, c.air_db ? `air +${c.air_db}` : "no air", c.widen_db ? `width +${c.widen_db}` : null,
     c.compress ? `comp ${c.compress.ratio}:1` : null, c.ride ? `ride ${c.ride.thr_db}/${c.ride.ratio}` : null,
-    `${c.target_lufs} LUFS`, `${(c.repairs || []).filter((r) => r.enabled !== false).length} repairs`].filter(Boolean).join(" · ");
+    `${c.target_lufs} LUFS`, nRepairs((c.repairs || []).filter((r) => r.enabled !== false).length)].filter(Boolean).join(" · ");
 }
 // The selection, limited to the part in the master (a trimmed head or tail isn't rendered, and the original must
 // match the variant). null (with a message) if too little of it is in the master. Changes nothing.
@@ -1204,7 +1215,7 @@ async function renderVariant(ex, cfg, name, setId) {
     sum: `Original recording, level-matched to ${r.label}`, rendered: t });
   const rp = r.report;
   S.variants.push({ label: r.label, url: r.url, file: r.file, cfg: clone(cfg), set: setId, sum: (name ? `${name}: ` : "") + summary(cfg), report: rp, rendered: t,
-    met: `${rp.lufs} LUFS, peak ${rp.true_peak} dBTP, limiter ${rp.limiter_max_db} dB`,
+    met: `this excerpt: ${rp.lufs} LUFS, peak ${rp.true_peak} dBTP, limiter ${rp.limiter_max_db} dB`,
     title: "Measured on this excerpt; the loudness gain comes from the whole piece." });
   selectVariant(S.variants.length - 1, true);
 }

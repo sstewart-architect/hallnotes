@@ -287,3 +287,20 @@ def test_compare_only_custom(app):
     app.js("customizeSound()")
     app.compare(12, 12.5)
     assert app.render("custom").startswith("Rendered your Custom settings.")
+
+
+def test_changing_a_profile_value_switches_to_custom(app):
+    """The sound settings can be changed while a profile is in use: the piece then uses Custom, starting from the
+    profile's values with the change, and the profile itself stays as it was."""
+    assert app.js("S.sound.set") == "defaults"
+    app.page.click('nav.tabs button[data-tab="settings"]')
+    before = app.js("JSON.stringify(S.prefs.presets.defaults)")
+    air = app.page.locator(".sound-box .field", has_text="Air shelf").locator("input")
+    assert air.is_enabled()
+    air.fill("2.5")
+    air.press("Tab")
+    assert app.js("S.sound.set") == "custom"
+    assert app.js("S.cfg.air_db") == 2.5 and app.js("S.sound.custom.air_db") == 2.5
+    assert 'now uses Custom, starting from "My defaults"' in app.js("document.querySelector('#status').textContent")
+    assert app.js("JSON.stringify(S.prefs.presets.defaults)") == before
+    assert app.saved()["sound"]["set"] == "custom"

@@ -242,7 +242,8 @@ reduction, reverb, air, width, downward ride and loudness. Its **Profile** menu 
 - **One of your profiles**: values you saved under a name.
 - **Custom**: your own values for this piece.
 
-A profile is read-only in the box. **Customize** copies it into Custom, which you can then change. Switching to a
+Change any value in the box and the piece switches to Custom, starting from the profile's values; the profile itself
+isn't changed (**Customize** does the same without changing anything yet). Switching to a
 profile keeps your Custom values, so choosing Custom again brings them back. The rules still decide per recording
 (width only for a near-mono source, no room reduction for a very quiet room). Everything under **This piece** stays
 as it is, including where the opening reduction ends. A recommendation card that would change a value the profile
