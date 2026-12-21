@@ -85,7 +85,7 @@ Where it is heading:
 - [ ] A spectrogram lane under the waveform ([#8](https://github.com/sstewart-architect/hallnotes/issues/8))
 - [ ] Drag the music start, music end and applause duck lines on the waveform, as for repairs and the noise sample ([#34](https://github.com/sstewart-architect/hallnotes/issues/34))
 - [ ] Undo and redo for settings ([#35](https://github.com/sstewart-architect/hallnotes/issues/35))
-- [ ] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
+- [x] Hear what was removed: the original minus the repaired and cleaned sound ([#36](https://github.com/sstewart-architect/hallnotes/issues/36))
 - [x] Show what a long render is doing: the stage and the time ([#6](https://github.com/sstewart-architect/hallnotes/issues/6))
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
