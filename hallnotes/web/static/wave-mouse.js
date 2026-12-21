@@ -87,7 +87,7 @@ function selectAll() {
 // The text above the waveform, and the buttons that need a selection.
 function updateSel() {
   const on = !!S.sel;
-  ["#btn-preview", "#btn-orig", "#btn-noise", "#btn-repair", "#btn-compare"].forEach((b) => $(b).disabled = !on);
+  ["#btn-preview", "#btn-orig", "#btn-noise", "#btn-repair", "#btn-compare", "#btn-removed"].forEach((b) => $(b).disabled = !on);
   $("#btn-selall").disabled = !S.a;
   $("#btn-zoomall").disabled = !S.a;
   ["#mk-start", "#mk-end", "#mk-duck"].forEach((b) => $(b).disabled = !S.a);

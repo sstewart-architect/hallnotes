@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Scott Allen Stewart
 # SPDX-License-Identifier: GPL-3.0-or-later
 """End-to-end tests on a synthetic concert recording (room, entrance applause, melody, click, thump, end applause)."""
+import io
 import json
 from pathlib import Path
 import os
@@ -857,3 +858,34 @@ def test_progress_while_waiting_for_a_render_slot():
         finish.set(); t.join(5)
         server._RENDER_SLOTS.release()
     assert c.get("/api/progress", params={"job": "j1"}).json() == {"stage": None}
+
+
+def test_what_was_removed(raw):
+    """The original minus the cleaned sound: exactly nothing with no repairs and no room reduction; with a repair on the
+    click at 15 s, the click, and almost nothing away from it."""
+    off = {"src": raw, "denoise": None}
+    d, sr = pipeline.removed(off, 12.0, 18.0)
+    assert len(d) == 6 * sr and not d.any()
+    d, sr = pipeline.removed(dict(off, repairs=[{"preset": "click", "events": [[14.98, 15.02]]}]), 12.0, 18.0)
+    level = np.abs(d).max(1)
+    at = np.argmax(level) / sr + 12.0
+    assert 14.95 < at < 15.05, at
+    assert level[:int(2.5 * sr)].max() < level.max() * 1e-3            # 12-14.5 s: nothing taken
+
+
+def test_removed_routes(raw, tmp_path, monkeypatch):
+    """/api/removed raises what was removed so it can be heard, says by how much, and /api/removed-clip plays it."""
+    import shutil
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    shutil.copy(raw, tmp_path / "r.wav")
+    monkeypatch.setitem(server.STATE, "root", tmp_path)
+    c = TestClient(server.app, base_url="http://127.0.0.1")
+    cfg = {"denoise": None, "repairs": [{"preset": "click", "events": [[14.98, 15.02]]}]}
+    r = c.post("/api/removed", json={"path": "r.wav", "config": cfg, "excerpt": [12, 18]}).json()
+    assert not r["silent"] and r["gain_db"] == round(min(40, max(0, -12 - r["peak_dbfs"])), 1)
+    y, sr = sf.read(io.BytesIO(c.get(r["url"]).content))
+    assert abs(20 * np.log10(np.abs(y).max()) - (r["peak_dbfs"] + r["gain_db"])) < 0.1
+    r = c.post("/api/removed", json={"path": "r.wav", "config": {"denoise": None}, "excerpt": [12, 18]}).json()
+    assert r["silent"] and r["gain_db"] == 0
+    assert c.post("/api/removed", json={"path": "r.wav", "config": cfg, "excerpt": [0, 200]}).status_code == 400

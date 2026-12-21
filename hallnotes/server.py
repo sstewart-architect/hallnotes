@@ -542,6 +542,62 @@ def api_repair_clip(request: Request, path: str, repairs: str, a: float, b: floa
     return _bytes_response(request, data, "audio/wav")
 
 
+REMOVED_MAX_S = 120.0   # the longest passage "what was removed" renders: a minute or two is enough to judge by ear
+REMOVED_PEAK_DBFS = -12.0   # what was removed is raised until its loudest moment is here...
+REMOVED_MAX_GAIN_DB = 40.0  # ...by at most this much
+
+
+class RemovedReq(BaseModel):
+    path: str
+    config: dict = {}
+    excerpt: list  # [a, b] RAW seconds
+    job: str = ""
+
+
+@app.post("/api/removed")
+def api_removed(req: RemovedReq):
+    """Make "what was removed" for the selection: the original minus the repaired and cleaned sound, raised so it can be
+    heard. Returns where to play it and by how much it was raised.
+
+    In plain words: you hear only what the repairs and room reduction take out. Coughs, clicks and hiss are right;
+    music means something takes too much. It is usually very quiet, so it is turned up, and the page says by how much.
+
+    Technically: pipeline.removed(), then a gain that brings its peak to REMOVED_PEAK_DBFS, between 0 and
+    REMOVED_MAX_GAIN_DB. Kept in memory as 24-bit WAV for /api/removed-clip. silent: the difference is exactly zero
+    (no repairs reach the passage and room reduction is off).
+    """
+    cfg = _full_cfg(req.path, req.config)
+    dur = sf.info(str(cfg["src"])).duration
+    a, b = (min(max(float(t), 0.0), dur) for t in req.excerpt)
+    if b - a < 0.2:
+        raise HTTPException(400, f"The selection is too short ({b - a:.2f} s): select at least 0.2 s.")
+    if b - a > REMOVED_MAX_S:
+        raise HTTPException(400, f"Select at most {REMOVED_MAX_S:.0f} s to hear what was removed "
+                                 f"(the selection is {b - a:.0f} s).")
+    with _render_slot(req.job):
+        d, sr = pipeline.removed(cfg, a, b)
+    peak = float(np.abs(d).max()) if len(d) else 0.0
+    peak_db = 20 * np.log10(peak) if peak > 0 else None
+    gain_db = 0.0 if peak_db is None else float(np.clip(REMOVED_PEAK_DBFS - peak_db, 0.0, REMOVED_MAX_GAIN_DB))
+    buf = io.BytesIO()
+    sf.write(buf, np.clip(d * 10 ** (gain_db / 20), -1, 1), sr, format="WAV", subtype="PCM_24")
+    token = f"{time.time_ns():x}"
+    while len(_CLIPS) >= 4:
+        _CLIPS.pop(next(iter(_CLIPS)))
+    _CLIPS[("removed", token)] = buf.getvalue()
+    return {"url": f"/api/removed-clip?id={token}", "a": a, "b": b, "gain_db": round(gain_db, 1),
+            "peak_dbfs": None if peak_db is None else round(peak_db, 1), "silent": peak_db is None}
+
+
+@app.get("/api/removed-clip")
+def api_removed_clip(request: Request, id: str):
+    """The sound /api/removed made, while it is still kept (the last few clips are)."""
+    data = _CLIPS.get(("removed", id))
+    if data is None:
+        raise HTTPException(404, "That sound is no longer kept: click Hear what was removed again.")
+    return _bytes_response(request, data, "audio/wav")
+
+
 @app.get("/api/peaks")
 def api_peaks(path: str, a: float, b: float, n: int = 2000):
     """A detailed min/max envelope of a..b (RAW seconds) for the zoomed-in waveform, where the overview's

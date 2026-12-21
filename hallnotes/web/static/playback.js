@@ -85,6 +85,6 @@ function rawPlayTime() {
 // RAW time of the original's playhead, or null when the original isn't loaded.
 function playheadTime() {
   const pl = $("#player");
-  if (!S.clip || S.active >= 0 || !/^\/api\/((repair-)?clip|recording)\b/.test(pl.getAttribute("src") || "") || !(pl.currentTime > 0)) return null;
+  if (!S.clip || S.active >= 0 || !/^\/api\/((repair-|removed-)?clip|recording)\b/.test(pl.getAttribute("src") || "") || !(pl.currentTime > 0)) return null;
   return Math.min(S.clip.b, S.clip.a + pl.currentTime);
 }

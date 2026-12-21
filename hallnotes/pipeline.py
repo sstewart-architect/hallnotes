@@ -136,9 +136,10 @@ def clear_cache():
         p.unlink()
 
 
-def load(path):
-    """Read a recording as (samples, 2) and its sample rate. Mono is copied to both sides."""
-    x, sr = sf.read(path, dtype="float64", always_2d=True)
+def load(path, start=0, stop=None):
+    """Read a recording (or samples start to stop of it) as (samples, 2) and its sample rate. Mono is copied to both
+    sides."""
+    x, sr = sf.read(path, start=start, stop=stop, dtype="float64", always_2d=True)
     if x.shape[1] == 1:
         x = np.repeat(x, 2, axis=1)
     return x[:, :2], sr
@@ -234,6 +235,25 @@ def stage_clean(c, sr):
         return y
 
     return _cached(k, run), k
+
+
+def removed(cfg, a, b):
+    """What the repairs and room reduction take out of the RAW between a and b (seconds). Returns (samples, sr).
+
+    In plain words: the original minus the cleaned sound, so you hear only what was removed. It should be coughs,
+    clicks and hiss. If you hear the music in it, a repair or the room reduction is taking too much.
+
+    Technically: RAW[a:b] - stage_clean[a:b], both in the RAW timeline and sample-aligned, before fades, reverb and
+    loudness (after those, the difference would be mostly the music). Both come through load(), so with no repairs and
+    no room reduction the result is exactly zero. Stage 2 is the cached whole-piece result, so the first call on a
+    recording takes as long as its room reduction.
+    """
+    c = normalize(cfg)
+    sr = sf.info(c["src"]).samplerate
+    y, _ = stage_clean(c, sr)
+    i0, i1 = max(0, int(a * sr)), min(len(y), int(b * sr))
+    x, _ = load(c["src"], i0, i1)
+    return x - y[i0:i1], sr
 
 
 # ---------- stage 3 ----------
