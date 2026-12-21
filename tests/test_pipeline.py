@@ -752,7 +752,7 @@ def test_a_repair_covering_the_whole_recording_gets_a_clear_message(tmp_path, mo
     sf.write(tmp_path / "whole.wav", x, sr)
     cfg = {"repairs": [{"preset": "knock", "events": [[0.0, 3.0]]}]}
     monkeypatch.setitem(server.STATE, "root", tmp_path)
-    c = TestClient(server.app)
+    c = TestClient(server.app, base_url="http://127.0.0.1")
     responses = [
         c.post(
             "/api/preview",
