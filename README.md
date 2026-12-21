@@ -162,7 +162,7 @@ depends on other Homebrew libraries and won't work inside the app. `python tools
 checks that an ffmpeg measures loudness exactly like the reference build, so masters come out the same. To try
 the window without building, run `python -m hallnotes.desktop`.
 
-To release, push a version tag (`git push origin v0.6.2`): [.github/workflows/release.yml](.github/workflows/release.yml)
+To release, push a version tag (`git push origin v0.6.3`): [.github/workflows/release.yml](.github/workflows/release.yml)
 runs the tests on both processors, builds both DMGs, signs and notarizes them (with the repository's signing
 secrets; see the top of the workflow), checks that the signed app runs (`Hallnotes --self-test`) and attaches the
 DMGs to the tag's release, with the ffmpeg and LAME sources. A build you make yourself is signed ad hoc unless you
