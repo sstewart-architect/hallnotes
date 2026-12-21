@@ -309,7 +309,8 @@ dialog.prefs input[type=number] { width: 84px; }
 .steps { display: flex; gap: 14px; align-items: flex-start; padding: 12px 24px 0; }
 .steps ol { flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
 .steps li { display: flex; }
-.steps li button { flex: 1; padding: 6px 10px; text-align: left; background: transparent; border-color: transparent; }
+.steps li button { flex: 1; display: flex; flex-direction: column; justify-content: flex-start;   /* titles in a row, however long the text */
+  padding: 6px 10px; text-align: left; background: transparent; border-color: transparent; }
 .steps li button:hover { border-color: var(--accent-dim); background: var(--surface); }
 .step-name, .step-about { display: block; }
 .step-name { color: var(--accent-hover); font-weight: 500; }

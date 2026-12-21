@@ -1395,15 +1395,15 @@ async function exportFull() {
 // ---------- steps, first screen and guide ----------
 // The steps are a reference: each goes to its part of the page. Nothing is ticked or tracked.
 const STEPS = [
-  ["Analyze", "Choose a recording at the top and measure it.", () => (S.tab !== "recs" && showTab("recs"), point("#tab-recs"))],
-  ["Check start and end", "Listen to where the music starts and ends. Apply the detected times or set your own.", () => {
+  ["Analyze", "Choose a recording at the top and measure it. Suggested settings are applied for you: read them, and turn off any you don't want.", () => (S.tab !== "recs" && showTab("recs"), point("#tab-recs"))],
+  ["Check start and end", "Hallnotes has marked where the music seems to start and end, but uses them only once you apply them. Listen, then apply them or set your own.", () => {
     showTab("recs");
     // the detected times while any is waiting for a choice, else the buttons that set them by hand
     point(S.recs.some((r) => r.level === "option" && recState(r) === "off") ? ".rec-group.option" : ".mark-actions");
   }],
-  ["Fix noises", "Optional. Play the likely coughs and clicks, and repair what bothers you.", () => { showTab("noises"); point("#tab-noises"); }],
-  ["Preview", "Select a passage, render it and compare it with the original.", () => point("#btn-preview")],
-  ["Export", "Choose the files you want and render the whole piece.", () => point(".formats")],
+  ["Fix noises", "Optional. Hallnotes lists up to 15 sounds that may be coughs or clicks, and repairs none of them itself. Play them and repair what bothers you.", () => { showTab("noises"); point("#tab-noises"); }],
+  ["Preview", "Select a passage and render it with the settings so far. The original plays at the same loudness, so you hear the difference, not the volume.", () => point("#btn-preview")],
+  ["Export", "All four files are chosen for you; untick any you don't need. The whole piece is rendered into the hallnotes folder, and your recording isn't changed.", () => point(".formats")],
 ];
 // Bring a part of the page into view and outline it for a moment.
 function point(sel) {
