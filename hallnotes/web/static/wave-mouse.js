@@ -134,8 +134,8 @@ function moveEdge(x) {
   if (!d.moved && Math.abs(dx) < EDGE_MOVE_PX) return;
   d.moved = true;
   if (!pair) return;
-  const t = r2(d.from + secondsAcross(dx));
-  if (d.edge === 0) pair[0] = Math.max(0, Math.min(t, r2(pair[1] - EDGE_MIN_GAP)));
-  else pair[1] = Math.min(r2(S.a.duration), Math.max(t, r2(pair[0] + EDGE_MIN_GAP)));
+  const t = r3(d.from + secondsAcross(dx));   // to the millisecond, like typed times
+  if (d.edge === 0) pair[0] = Math.max(0, Math.min(t, r3(pair[1] - EDGE_MIN_GAP)));
+  else pair[1] = Math.min(r3(S.a.duration), Math.max(t, r3(pair[0] + EDGE_MIN_GAP)));
   drawWave();
 }

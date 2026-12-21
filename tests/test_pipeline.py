@@ -322,6 +322,20 @@ def test_cd_and_mp3_stay_under_the_ceiling(raw, tmp_path):
     assert np.abs(m - y).max() < 2 ** -23        # the master is the render, rounded to 24 bits
 
 
+def test_mono_and_more_than_two_channels_are_named(raw, tmp_path):
+    """A recording with more than two channels gets a warning (only the first two are used), a mono one a note."""
+    x, sr = sf.read(raw, always_2d=True)
+    for n, rid, level in ((4, "channels", "warn"), (1, "mono", "info")):
+        f = tmp_path / f"ch{n}.wav"
+        sf.write(f, np.repeat(x[:, :1], n, axis=1), sr)
+        a = analyze(str(f))
+        recs, _ = recommend(a)
+        got = [r for r in recs if r["id"] in ("channels", "mono")]
+        assert [(r["id"], r["level"]) for r in got] == [(rid, level)], got
+    recs, _ = recommend(analyze(raw))
+    assert not [r for r in recs if r["id"] in ("channels", "mono")]
+
+
 def test_pre_roll_sets_the_head_cut_from_the_music_start():
     """With pre_roll the master starts that long before the music; without it (older settings, the approved
     masters' configs) an explicit trim is used unchanged."""

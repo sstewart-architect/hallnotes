@@ -23,6 +23,14 @@ const fmt = (t) => {
   return `${sign}${m}:${s.toFixed(2).padStart(5, "0")}`;
 };
 const r2 = (x) => Math.round(x * 100) / 100;
+// Times you set by hand (typed, or a repair's edges) are kept to the millisecond, enough to place a click.
+const r3 = (x) => Math.round(x * 1000) / 1000;
+// A time for a field: m:ss.xx, or m:ss.xxx when it has milliseconds.
+const fmtIn = (t) => {
+  if (t == null || isNaN(t) || t < 0 || Math.abs(t * 100 - Math.round(t * 100)) < 1e-6) return fmt(t);
+  const m = Math.floor(t / 60);
+  return `${m}:${(t - m * 60).toFixed(3).padStart(6, "0")}`;
+};
 // "1:23.45", "83.45" or "1:02:03.5" -> seconds; "" -> null; anything else -> NaN
 function parseT(s) {
   s = String(s).trim();
@@ -496,14 +504,14 @@ function num(obj, key, idx, stepv = 0.01, opts = {}) {
 // A time in the recording, shown and typed as m:ss.xx like the waveform (plain seconds are accepted too).
 function tnum(obj, key, idx, opts = {}) {
   const cur = idx == null ? obj[key] : (obj[key] || [])[idx];
-  return h("input", { type: "text", class: "time", value: cur == null ? "" : fmt(cur), placeholder: opts.ph || "m:ss.xx",
-    title: "Minutes:seconds, as on the waveform (e.g. 1:23.45). Plain seconds work too.", onchange: (e) => {
+  return h("input", { type: "text", class: "time", value: cur == null ? "" : fmtIn(cur), placeholder: opts.ph || "m:ss.xx",
+    title: "Minutes:seconds, as on the waveform (e.g. 1:23.45), to the millisecond if you need it (1:23.456). Plain seconds work too.", onchange: (e) => {
       const v = parseT(e.target.value);
       if (Number.isNaN(v)) { e.target.classList.add("bad"); status(`"${e.target.value}" isn't a time: use minutes:seconds, e.g. 1:23.45.`); return; }
       e.target.classList.remove("bad");
-      const t = v == null ? null : r2(Math.min(S.a.duration, v));
+      const t = v == null ? null : r3(Math.min(S.a.duration, v));
       if (idx == null) obj[key] = t; else { obj[key] = obj[key] || (opts.init ? clone(opts.init) : [null, null]); obj[key][idx] = t; }
-      e.target.value = t == null ? "" : fmt(t);
+      e.target.value = t == null ? "" : fmtIn(t);
       if (opts.after) opts.after(); drawWave();
     } });
 }
@@ -1033,7 +1041,7 @@ function openPrefs() {
 // ---------- repairs ----------
 function addRepair(a, b, preset) {
   S.cfg.repairs = S.cfg.repairs || [];
-  S.cfg.repairs.push({ preset, events: [[r2(a), r2(b)]], enabled: true });
+  S.cfg.repairs.push({ preset, events: [[r3(a), r3(b)]], enabled: true });
   S.cfg.repairs.sort((x, y) => x.events[0][0] - y.events[0][0]);
   refresh();
 }

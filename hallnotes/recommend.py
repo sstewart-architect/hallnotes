@@ -123,15 +123,28 @@ def _check_source(a):
       decoded_mp3   the analysis found a sudden end to the highs (analysis._lowpass_hz)
       clipping      a warning if any of the listed clipped runs is in the music; only a note if all are within applause,
                     or up to 0.5 s after it
+      channels      a warning for more than two channels: only the first two are used (pipeline.load)
+      mono          a note for one channel: it is copied to both sides, and the master is stereo
     """
     R = []
+    n = a.get("channels", 2)
+    if n > 2:
+        R.append(rec("channels", None, None,
+                     f"{n} channels: Hallnotes uses only the first two, as left and right, and leaves channels 3 to {n} "
+                     "out of the master. To include them, mix the recording to stereo first and open that file.",
+                     dict(channels=n), "warn"))
+    elif n == 1:
+        R.append(rec("mono", None, None,
+                     "Mono recording: the same sound goes to both sides, and the master is a stereo file. The hall "
+                     "reverb differs between the sides, so it adds a little width; with no reverb both sides stay the same.",
+                     dict(channels=n), "info"))
     render_signs = sum([a["digital_silence_s"] > 0.5, a["highs_in_gaps_db"] < -125, a["noise_floor_lsb16"] < 1.0,
                         a["sub40_in_gaps_db"] < -120])
     if render_signs >= 2:
         R.append(rec("render_check", None, None,
                      "Several signs of a MIDI / sample-library render, not a live recording: "
                      f"{a['digital_silence_s']} s of digital silence, highs in the gaps at {a['highs_in_gaps_db']} dB, "
-                     f"noise floor {a['noise_floor_lsb16']} LSB. A very quiet live room can look the same; confirm "
+                     f"noise in the quietest second {a['noise_floor_lsb16']} × 16-bit step. A very quiet live room can look the same; confirm "
                      "before mastering (live signs: a non-zero noise floor, clicks after the last note, an abrupt end).",
                      dict(digital_silence_s=a["digital_silence_s"], highs_in_gaps_db=a["highs_in_gaps_db"],
                           noise_floor_lsb16=a["noise_floor_lsb16"]), "warn"))

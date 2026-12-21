@@ -174,7 +174,8 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
 
 - **Analyze first.** Loudness (EBU R128), true peak, loudness range, stereo correlation, clipping, room
   level, noise floor, and where the music, applause and ring-out are. It also checks that the file is
-  really a live recording and not a decoded MP3.
+  really a live recording and not a decoded MP3. A mono recording is mastered as stereo; with more than two
+  channels, only the first two are used, and the analysis says so.
 - **Recommendations from rules, not AI.** Each suggestion shows the measurement behind it, for example
   *"L/R correlation 0.97 (near mono): add 3.0 dB side above 150 Hz."* or *"Room at about -68.4 dBFS at
   master level: stronger band reduction (down to ~60 Hz rumble)."* Targets and thresholds are your
