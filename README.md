@@ -198,7 +198,9 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
   (keys 1 to 9; space to play or pause). Switching keeps your place; Shift-click a variant, or press Shift
   with its number, to play it from the start. A level-matched original is included. The loudness gain is
   measured on the whole piece and only the excerpt is limited, so a preview sounds exactly like the same
-  moment of the full master.
+  moment of the full master. While a preview, Compare profiles or an export renders, the page shows the stage it is at
+  (room reduction, limiting the peaks, writing the MP3…) and for how long, or that it is waiting for another render to
+  finish (two run at a time).
 - **Deliverables.** A 24-bit master at the recording's sample rate, a 16-bit 44.1 kHz CD WAV (TPDF dither),
   a tagged 320 kbps MP3 and, optionally, a website MP3 at -19 LUFS, in the recording's `hallnotes` folder.
   Converting to 44.1 kHz and MP3 encoding move the peaks, so the CD WAV and MP3 are limited again afterwards and

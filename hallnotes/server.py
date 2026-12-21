@@ -30,6 +30,8 @@ import json
 import os
 import re
 import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -60,6 +62,37 @@ STATE = {"root": Path(os.environ.get("HALLNOTES_ROOT", Path.cwd())).resolve(),
          "prefs": os.environ.get("HALLNOTES_PREFS")}
 _ANALYSIS = {}   # measurements already made, by (file, time it was last changed), because analyzing takes a while
 _RENDER_SLOTS = threading.Semaphore(2)  # full renders are memory-hungry; at most 2 at once
+_JOBS = {}   # a render's job name -> {"stage", "since"}: what it is doing now, for /api/progress
+
+
+@contextmanager
+def _render_slot(job=""):
+    """One of the render slots, and, if the page named the job, its progress for /api/progress while it waits and works.
+
+    In plain words: lets the page say what a long render is doing ("room reduction", "writing the MP3") instead of only
+    that it is busy, including while it waits for another render to finish.
+
+    Technically: pipeline.on_progress points this thread's stages at _JOBS[job]. The listener is removed afterwards,
+    since the thread serves other requests later. The job is forgotten when the render ends, finished or not.
+    """
+    def set_stage(stage):
+        _JOBS[job] = {"stage": stage, "since": time.time()}
+    if job:
+        pipeline.on_progress(set_stage)
+    try:
+        if not _RENDER_SLOTS.acquire(blocking=False):
+            if job:
+                set_stage("waiting for another render to finish")
+            _RENDER_SLOTS.acquire()
+        try:
+            if job:
+                set_stage("starting")
+            yield
+        finally:
+            _RENDER_SLOTS.release()
+    finally:
+        pipeline.on_progress(None)
+        _JOBS.pop(job, None)
 
 
 # ---------- answers and file paths ----------
@@ -188,6 +221,7 @@ class FilesReq(BaseModel):
 class CfgReq(BaseModel):
     path: str
     config: dict = {}
+    job: str = ""    # a name the page chose for this render, to ask /api/progress about it
 
 
 class ProjectReq(BaseModel):
@@ -202,6 +236,7 @@ class PreviewReq(BaseModel):
     config: dict = {}
     excerpt: list  # [a, b] RAW seconds
     label: str = ""
+    job: str = ""
 
 
 class VerifyReq(BaseModel):
@@ -390,7 +425,7 @@ def api_preview(req: PreviewReq):
     a, b = (min(max(float(t), 0.0), dur) for t in req.excerpt)   # a selection can't start before the recording
     if b - a < 0.2:
         raise HTTPException(400, f"The selection is too short to preview ({b - a:.2f} s): select at least 0.2 s.")
-    with _RENDER_SLOTS:
+    with _render_slot(req.job):
         res = pipeline.render_excerpt(cfg, a, b)
     if res is None:
         head = float((pipeline.normalize(cfg)["trim"] or [0])[0] or 0)
@@ -568,6 +603,14 @@ def api_verify(req: VerifyReq):
 
 
 # ---------- export ----------
+@app.get("/api/progress")
+def api_progress(job: str):
+    """What the render the page named `job` is doing: its stage and for how many seconds, or stage None if it isn't
+    running (not started yet, or finished)."""
+    j = _JOBS.get(job)
+    return {"stage": j["stage"], "for_s": round(time.time() - j["since"], 1)} if j else {"stage": None}
+
+
 @app.post("/api/export")
 def api_export(req: CfgReq):
     """Render the whole piece and write the files you ticked. Returns the final measurements and where the files are.
@@ -580,7 +623,7 @@ def api_export(req: CfgReq):
         formats = list(pipeline.EXPORT_FORMATS) + (["web"] if req.config.get("web_version") else [])
     if not formats:
         raise HTTPException(400, "Choose at least one file to export.")
-    with _RENDER_SLOTS:
+    with _render_slot(req.job):
         rep = pipeline.master_and_export(cfg, [f for f in formats if f != "web"])
         if "web" in formats:
             rep["files"].append(pipeline.web_version(cfg))

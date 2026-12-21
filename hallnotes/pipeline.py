@@ -154,12 +154,31 @@ def _src_id(path):
 CLEAN_VERSION = 2   # part of stage 2's cache key. 2: high sample rates and digital silence (issue 26)
 
 
+# ---------- progress ----------
+# What a render is doing, for the page to show while it waits (server.py, /api/progress). The server runs each request
+# in a thread of its own, so the listener is kept per thread. With no listener (the command line) nothing happens.
+_PROGRESS = threading.local()
+
+
+def on_progress(callback):
+    """From now on, tell callback(stage) each time a render in this thread starts a new stage; None to stop."""
+    _PROGRESS.callback = callback
+
+
+def _stage(name):
+    """A render in this thread starts the stage `name` (words for the page, e.g. "room reduction")."""
+    cb = getattr(_PROGRESS, "callback", None)
+    if cb:
+        cb(getattr(_PROGRESS, "prefix", "") + name)
+
+
 def stage_repair(c):
     """Stage 1: the recording with its repairs, one after another (see dsp/repair.py). Returns (samples, cache key)."""
     sid = _src_id(c["src"])
     k = _key("repair", sid, c["repairs"])
 
     def run():
+        _stage("reading the recording and repairing" if c["repairs"] else "reading the recording")
         x, sr = load(c["src"])
         for entry in c["repairs"]:
             x = apply_repair(x, sr, entry)
@@ -195,6 +214,7 @@ def stage_clean(c, sr):
         return x, k
 
     def run():
+        _stage("room reduction")
         if c["noise_region"]:
             a, b = c["noise_region"]
             nz = x[int(a * sr):int(b * sr)]
@@ -231,6 +251,7 @@ def _prelimit(c):
     """
     sr = sf.info(c["src"]).samplerate
     y, _ = stage_clean(c, sr)
+    _stage("fades, reverb, air and width")
     y = y.copy()
     raw_dur = len(y) / sr
     if c["fade_out"] and c["fade_out"][1] is None:  # null end = end of the file
@@ -260,6 +281,7 @@ def _prelimit(c):
     if c["ride"]:
         y, ride_gr = M.ride(y, sr, **c["ride"])
     a, b = int(music[0] * sr), int(music[1] * sr)
+    _stage("measuring the loudness")
     I, _, _ = measure.lufs(y[a:b], sr)
     gain_db = c["target_lufs"] - I
     y *= 10 ** (gain_db / 20)
@@ -279,6 +301,7 @@ def render(cfg, verbose=False):
     c = normalize(cfg)
     y, sr, ctx = _prelimit(c)
     head, music, a, b = ctx["head"], ctx["music"], ctx["a"], ctx["b"]
+    _stage("limiting the peaks")
     y, lim, g = M.limit(y, sr, c["ceiling_db"])
     y = M.trim_tail(y, sr)
     I2, TP, LRA = measure.lufs(y[a:min(b, len(y))], sr)
@@ -313,6 +336,7 @@ def render_excerpt(cfg, a, b):
     w0 = max(0, i0 - pad)
     to_end = i1 + pad >= len(y)          # near the end: limit to the end and trim the tail like render()
     w1 = len(y) if to_end else i1 + pad
+    _stage("limiting the peaks")
     seg, _, g = M.limit(y[w0:w1], sr, c["ceiling_db"])
     if to_end:
         seg = M.trim_tail(seg, sr)
@@ -403,11 +427,13 @@ def master_and_export(cfg, formats=EXPORT_FORMATS):
     ceiling = c["ceiling_db"]
     files, checks = [], []
     if "master" in formats:
+        _stage("writing the master")
         master_wav = f"{base}_master_24bit_{sr // 1000}k.wav"
         sf.write(master_wav, y, sr, subtype="PCM_24")
         files.append(master_wav)
         checks.append(check_file(master_wav, ceiling))
     if formats & {"cd", "mp3"}:
+        _stage("converting to 44.1 kHz")
         y44 = measure.resample(y, sr, 44100)
         if "cd" in formats:
             cd = f"{base}_CD_16bit_44k.wav"
@@ -415,6 +441,7 @@ def master_and_export(cfg, formats=EXPORT_FORMATS):
             def write_cd(z):
                 measure.write_cd(z, cd)
                 return cd
+            _stage("writing and checking the CD WAV")
             checks.append(_under_ceiling(y44, 44100, ceiling, write_cd))
             files.append(cd)
         if "mp3" in formats:
@@ -427,6 +454,7 @@ def master_and_export(cfg, formats=EXPORT_FORMATS):
                 finally:
                     os.remove(wav)
                 return mp3
+            _stage("writing and checking the MP3")
             checks.append(_under_ceiling(y44, 44100, ceiling, write_mp3, start_db=MP3_MARGIN_DB))
             files.append(mp3)
     rep["files"], rep["checks"] = files, checks
@@ -443,7 +471,11 @@ def web_version(cfg, target_lufs=-19.0, pre_ceiling=-1.6):
     Returns the MP3's path.
     """
     c = normalize(cfg)
-    y, sr, _ = render(dict(c, target_lufs=target_lufs, ceiling_db=pre_ceiling))
+    _PROGRESS.prefix = "website MP3: "
+    try:
+        y, sr, _ = render(dict(c, target_lufs=target_lufs, ceiling_db=pre_ceiling))
+    finally:
+        _PROGRESS.prefix = ""
     out_dir, stem = output_paths(c)
     out_dir.mkdir(parents=True, exist_ok=True)
     wav = str(out_dir / f"{stem}_web_tmp.wav")

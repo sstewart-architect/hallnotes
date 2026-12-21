@@ -53,19 +53,30 @@ async function api(url, body, method = "POST") {
 }
 // Run fn with a progress message. opts.where: show it there (next to the control) instead of the header,
 // with elapsed seconds; opts.button: disable that button meanwhile.
+// opts.progress: the work renders, so name it (S.job, sent with the render) and show the stage the server reports.
 async function busy(msg, fn, opts = {}) {
   const el = opts.where ? $(opts.where) : $("#status"), btn = opts.button ? $(opts.button) : null;
   const wasDisabled = btn ? btn.disabled : false, t0 = Date.now();
+  const job = opts.progress ? Math.random().toString(36).slice(2) + Date.now().toString(36) : null;
+  let done = false, asking = false, stage = null;
+  if (job) S.job = job;
   if (btn) btn.disabled = true;
   status(msg, true, el);
-  const tick = opts.where ? setInterval(() => status(`${msg} ${Math.round((Date.now() - t0) / 1000)} s`, true, el), 1000) : null;
+  const show = () => { if (!done) status(`${msg} ${stage ? `${stage} · ` : ""}${Math.round((Date.now() - t0) / 1000)} s`, true, el); };
+  const tick = opts.where || job ? setInterval(async () => {
+    if (job && !asking) {   // one question at a time; a slow answer is skipped, not queued
+      asking = true;
+      try { stage = (await api(`/api/progress?job=${job}`)).stage; } catch (e) { stage = null; } finally { asking = false; }
+    }
+    show();
+  }, 1000) : null;
   try {
     const v = await fn();
     if (el.classList.contains("busy")) status("", false, el);   // keep a message the work set itself
     return v;
   }
   catch (e) { status("Error: " + e.message, false, el); console.error(e); }
-  finally { clearInterval(tick); if (btn) btn.disabled = wasDisabled; }
+  finally { done = true; clearInterval(tick); if (job && S.job === job) S.job = null; if (btn) btn.disabled = wasDisabled; }
 }
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -863,7 +874,7 @@ async function compareSets() {
       await renderVariant(ex, withSet(S.cfg, r.settings), p.label, id);
     }
     await saveProject(true);
-  }, { where: "#sel-status", button: "#btn-compare" });
+  }, { where: "#sel-status", button: "#btn-compare", progress: true });
   const loud = sets.some(([, p]) => p.prefs.target_lufs != null && p.prefs.target_lufs !== (S.cfg.target_lufs ?? -19));
   const what = [sets.length ? `${sets.length} profile${sets.length === 1 ? "" : "s"}` : "", custom ? "your Custom settings" : ""].filter(Boolean).join(" and ");
   status(`Rendered ${what}. Click one while playing to switch at the same moment.` +
@@ -1228,7 +1239,7 @@ function previewExcerpt() {
 // Render one variant of the excerpt with cfg; name (a preference set) goes before its summary.
 async function renderVariant(ex, cfg, name, setId) {
   const label = String.fromCharCode(65 + S.variants.filter((v) => !v.original).length);
-  const r = await api("/api/preview", { path: S.path, config: cfg, excerpt: ex, label });
+  const r = await api("/api/preview", { path: S.path, config: cfg, excerpt: ex, label, job: S.job || "" });
   const t = new Date().toISOString();
   if (!S.variants.some((v) => v.original)) S.variants.unshift({ original: true, label: "O", url: r.original_url, file: r.original_file,
     sum: `Original recording, level-matched to ${r.label}`, rendered: t });
@@ -1245,7 +1256,7 @@ async function renderPreview() {
   await busy(`Rendering variant ${label}…`, async () => {
     await renderVariant(ex, S.cfg);
     await saveProject(true);
-  }, { where: "#sel-status", button: "#btn-preview" });
+  }, { where: "#sel-status", button: "#btn-preview", progress: true });
 }
 // The whole original, first in the list: what the player holds when a recording opens, and the way back to it. It has
 // no letter: O is the excerpt's original, level-matched to the variants. This one plays at its own level.
@@ -1413,13 +1424,13 @@ async function exportFull() {
   if (!formats.length) return status("Choose at least one file to export.", false, $("#export-status"));
   const cfg = Object.assign(clone(S.cfg), { formats });
   await busy("Rendering the full piece and exporting…", async () => {
-    const r = await api("/api/export", { path: S.path, config: cfg });
+    const r = await api("/api/export", { path: S.path, config: cfg, job: S.job || "" });
     const report = {}; ["lufs", "true_peak", "lra", "limiter_max_db", "limiter_active_s", "duration", "checks"].forEach((k) => report[k] = r[k]);
     S.exports.push({ time: new Date().toISOString(), files: r.project_files, report, settings: clone(S.cfg) });
     renderExports();
     await saveProject(true);
     status("Exported to the hallnotes folder; nothing next to the recording was changed.", false, $("#export-status"));
-  }, { where: "#export-status", button: "#btn-export" });
+  }, { where: "#export-status", button: "#btn-export", progress: true });
 }
 
 // ---------- steps, first screen and guide ----------

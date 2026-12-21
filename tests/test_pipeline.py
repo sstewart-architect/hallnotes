@@ -805,3 +805,55 @@ def test_a_repair_covering_the_whole_recording_gets_a_clear_message(tmp_path, mo
     for r in responses:
         assert r.status_code == 400, r.text
         assert "some sound before or after it" in r.json()["detail"]
+
+
+def test_a_render_reports_its_stages(raw, tmp_path):
+    """While a render runs, it says which stage it is in (the page shows it); the command line hears nothing."""
+    seen = []
+    cfg = {"src": raw, "out_dir": str(tmp_path), "repairs": [{"preset": "click", "events": [[14.97, 15.03]]}],
+           "denoise": "light"}                                         # not in the cache: every stage runs
+    pipeline.on_progress(seen.append)
+    try:
+        pipeline.master_and_export(cfg, ["master", "mp3"])
+        pipeline.web_version(cfg)
+    finally:
+        pipeline.on_progress(None)
+    order = ["reading the recording and repairing", "room reduction", "fades, reverb, air and width",
+             "measuring the loudness", "limiting the peaks", "writing the master", "converting to 44.1 kHz",
+             "writing and checking the MP3"]
+    assert [s for s in seen if s in order] == order, seen
+    assert "website MP3: limiting the peaks" in seen
+    n = len(seen)
+    pipeline.render(cfg)                                               # nobody listening now
+    assert len(seen) == n
+
+
+def test_progress_while_waiting_for_a_render_slot():
+    """A render that waits for one of the two render slots says so, then its stages; it is forgotten when done."""
+    import threading
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    c = TestClient(server.app, base_url="http://127.0.0.1")
+    server._RENDER_SLOTS.acquire(); server._RENDER_SLOTS.acquire()     # both slots taken by other renders
+    entered, finish = threading.Event(), threading.Event()
+
+    def render():
+        with server._render_slot("j1"):
+            entered.set()
+            pipeline._stage("room reduction")
+            finish.wait(10)
+    t = threading.Thread(target=render)
+    t.start()
+    try:
+        for _ in range(100):
+            if c.get("/api/progress", params={"job": "j1"}).json()["stage"]:
+                break
+            threading.Event().wait(0.02)
+        assert c.get("/api/progress", params={"job": "j1"}).json()["stage"] == "waiting for another render to finish"
+        server._RENDER_SLOTS.release()
+        assert entered.wait(5)
+        assert c.get("/api/progress", params={"job": "j1"}).json()["stage"] == "room reduction"
+    finally:
+        finish.set(); t.join(5)
+        server._RENDER_SLOTS.release()
+    assert c.get("/api/progress", params={"job": "j1"}).json() == {"stage": None}
