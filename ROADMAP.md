@@ -12,6 +12,7 @@ there; comment on the issue to say you're working on it.
 - [x] 0.6.1: room reduction gives valid audio at 176.4 and 192 kHz, and with digital silence in the recording
 - [x] 0.6.2: repairs work at the very start and end of a recording, and a repair with no sound beside it says so
 - [x] 0.6.3: the five steps say what Hallnotes has already done at each one
+- [x] 0.6.4: clearer settings and labels, the CD WAV and MP3 kept under the ceiling, every export measured
 
 ## 0.5
 - [x] For people new to mastering: the five steps at the top, a first screen that says how to start, a guide in the
