@@ -357,30 +357,79 @@ def output_paths(cfg):
 
 
 EXPORT_FORMATS = ("master", "cd", "mp3")   # 24-bit master WAV, 16-bit 44.1 kHz CD WAV, tagged 320k MP3
+MP3_MARGIN_DB = 0.3   # MP3 encoding adds a few tenths of a dB to the peaks: the MP3 is limited this much lower first
+
+
+def check_file(path, ceiling_db):
+    """What a written file measures, for the export report: its name, loudness over the whole file, true peak, and
+    whether that peak is over the ceiling. The MP3 is measured as a player decodes it."""
+    I, TP, _ = measure.measure_file(path)
+    return dict(file=Path(path).name, lufs=round(I, 1), true_peak=round(TP, 1), over=bool(round(TP, 1) > ceiling_db))
+
+
+def _under_ceiling(x, sr, ceiling_db, write, start_db=0.0):
+    """Limit x and write it, again lower if the written file's true peak is still over ceiling_db.
+
+    In plain words: converting to 44.1 kHz, rounding to 16 bits and MP3 encoding all move the peaks a little, so the
+    CD WAV and the MP3 can go over the ceiling the master kept to. Each is limited again after the conversion, and
+    checked: if it is still over, it is made again with the limiter set lower by what was over.
+
+    Technically: M.limit at ceiling_db - start_db, then write(y) writes the file and returns its path; check_file
+    measures it. At most three tries, each lowering the limiter by the excess plus 0.05 dB. Returns the last check.
+    """
+    aim = ceiling_db - start_db
+    for _ in range(3):
+        path = write(M.limit(x, sr, aim)[0])
+        chk = check_file(path, ceiling_db)
+        if not chk["over"]:
+            break
+        aim -= chk["true_peak"] - ceiling_db + 0.05
+    return chk
 
 
 def master_and_export(cfg, formats=EXPORT_FORMATS):
     """Full render + deliverables in the output folder (default hallnotes/<recording>/exports/, so nothing next
-    to the RAW is overwritten): any of 24-bit master, 16-bit CD WAV, tagged 320k MP3. The CD WAV and MP3 are
-    made from the master, which is written to a temporary file if it isn't wanted itself."""
+    to the RAW is overwritten): any of 24-bit master, 16-bit CD WAV, tagged 320k MP3. The CD WAV and MP3 are made
+    from the master at 44.1 kHz and limited again (_under_ceiling). report["checks"] has what each file measures.
+
+    The master itself is written as rendered. Its true peak can be a little over the ceiling (see dsp/master.limit's
+    known limits), and its check says so."""
     formats = set(formats)
     c = normalize(cfg)
     y, sr, rep = render(c)
     out_dir, stem = output_paths(c)
     out_dir.mkdir(parents=True, exist_ok=True)
     base = str(out_dir / stem)
-    keep = "master" in formats
-    master_wav = f"{base}_master_24bit_{sr // 1000}k.wav" if keep else f"{base}_master_tmp.wav"
-    files = []
-    if keep or formats & {"cd", "mp3"}:
+    ceiling = c["ceiling_db"]
+    files, checks = [], []
+    if "master" in formats:
+        master_wav = f"{base}_master_24bit_{sr // 1000}k.wav"
         sf.write(master_wav, y, sr, subtype="PCM_24")
-        try:
-            files = ([master_wav] if keep else []) + measure.export(master_wav, base, c["title"], c["artist"],
-                                                                     cd="cd" in formats, mp3="mp3" in formats)
-        finally:
-            if not keep and os.path.exists(master_wav):
-                os.remove(master_wav)
-    rep["files"] = files
+        files.append(master_wav)
+        checks.append(check_file(master_wav, ceiling))
+    if formats & {"cd", "mp3"}:
+        y44 = measure.resample(y, sr, 44100)
+        if "cd" in formats:
+            cd = f"{base}_CD_16bit_44k.wav"
+
+            def write_cd(z):
+                measure.write_cd(z, cd)
+                return cd
+            checks.append(_under_ceiling(y44, 44100, ceiling, write_cd))
+            files.append(cd)
+        if "mp3" in formats:
+            mp3 = f"{base}_320k.mp3"
+
+            def write_mp3(z):
+                wav = measure.temp_wav(z, 44100)
+                try:
+                    measure.write_mp3(wav, mp3, c["title"], c["artist"])
+                finally:
+                    os.remove(wav)
+                return mp3
+            checks.append(_under_ceiling(y44, 44100, ceiling, write_mp3, start_db=MP3_MARGIN_DB))
+            files.append(mp3)
+    rep["files"], rep["checks"] = files, checks
     return rep
 
 

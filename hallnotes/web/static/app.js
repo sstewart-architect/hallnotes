@@ -283,8 +283,19 @@ function renderExports() {
   const last = S.exports[S.exports.length - 1];
   if (!last) return;
   const r = last.report || {};
-  el.append(h("p", {}, `Last export ${when(last.time)}: ${r.lufs} LUFS, ${r.true_peak} dBTP, LRA ${r.lra}, limiter max ${r.limiter_max_db} dB (${r.limiter_active_s} s), ${fmt(r.duration || 0)}.`),
-    h("ul", {}, ...(last.files || []).map((f) => h("li", {}, `hallnotes/${f}`))));
+  const ceiling = (last.settings || {}).ceiling_db;
+  const check = (f) => (r.checks || []).find((c) => f.endsWith(c.file));
+  const masterOver = (r.checks || []).some((c) => c.over && c.file.includes("_master_"));
+  el.append(h("p", {}, `Last export ${when(last.time)}: the music measures ${r.lufs} LUFS, ${r.true_peak} dBTP, LRA ${r.lra} LU; ` +
+      `limiter max ${r.limiter_max_db} dB (${r.limiter_active_s} s); ${fmt(r.duration || 0)}. Each file, measured over the whole file:`),
+    h("ul", {}, ...(last.files || []).map((f) => {
+      const c = check(f);
+      const over = c && c.over ? ` (${(c.true_peak - ceiling).toFixed(1)} dB over the ${ceiling} ceiling)` : "";
+      return h("li", { class: over && !c.file.includes("_master_") ? "over" : "" }, `hallnotes/${f}`,
+        c ? h("span", { class: "muted" }, ` · ${c.lufs} LUFS, ${c.true_peak} dBTP${over}`) : null);
+    })),
+    masterOver ? h("p", { class: "note" }, "The master's true peak is a little over the ceiling: the limiter turns each sample " +
+      "down, but a little can get through between samples. The CD WAV and MP3 are limited again after converting, and checked.") : null);
 }
 
 // ---------- start, end and applause times ----------
@@ -1395,7 +1406,7 @@ async function exportFull() {
   const cfg = Object.assign(clone(S.cfg), { formats });
   await busy("Rendering the full piece and exporting…", async () => {
     const r = await api("/api/export", { path: S.path, config: cfg });
-    const report = {}; ["lufs", "true_peak", "lra", "limiter_max_db", "limiter_active_s", "duration"].forEach((k) => report[k] = r[k]);
+    const report = {}; ["lufs", "true_peak", "lra", "limiter_max_db", "limiter_active_s", "duration", "checks"].forEach((k) => report[k] = r[k]);
     S.exports.push({ time: new Date().toISOString(), files: r.project_files, report, settings: clone(S.cfg) });
     renderExports();
     await saveProject(true);

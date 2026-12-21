@@ -52,15 +52,18 @@ def require_ffmpeg():
 
 def lufs(x, sr):
     """Integrated loudness (LUFS), true peak (dBTP), loudness range (LU), measured by ffmpeg ebur128."""
-    fd, tmp = tempfile.mkstemp(suffix=".wav", prefix="hallnotes_meas_")
-    os.close(fd)
+    tmp = temp_wav(x, sr)
     try:
-        sf.write(tmp, np.asarray(x, dtype=np.float32), sr, subtype="FLOAT")
-        o = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-i", tmp, "-af",
-                            "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
-                           capture_output=True, text=True).stderr
+        return measure_file(tmp)
     finally:
         os.remove(tmp)
+
+
+def measure_file(path):
+    """lufs() for a file as it is: a WAV, or an MP3 as a player decodes it. Returns (LUFS, dBTP, LU)."""
+    o = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-i", str(path), "-af",
+                        "ebur128=peak=true:framelog=quiet", "-f", "null", "-"],
+                       capture_output=True, text=True).stderr
     I = float(re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", o)[-1].replace("-inf", "-120"))
     TP = float(re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", o)[-1].replace("-inf", "-120"))
     LRA = float(re.findall(r"LRA:\s+([\d.]+) LU", o)[-1])
@@ -83,6 +86,38 @@ def band_envelopes(x, sr, t0, t1, bands=((40, 150), (150, 400), (400, 1000), (10
     return out
 
 
+def temp_wav(x, sr):
+    """x written to a temporary 32-bit float WAV (one per call, so calls can run in parallel). Returns its path."""
+    fd, tmp = tempfile.mkstemp(suffix=".wav", prefix="hallnotes_tmp_")
+    os.close(fd)
+    sf.write(tmp, np.asarray(x, dtype=np.float32), sr, subtype="FLOAT")
+    return tmp
+
+
+def resample(x, sr, to):
+    """x at the sample rate `to`, by ffmpeg's resampler (the one the CD WAV has always been made with)."""
+    if sr == to:
+        return np.asarray(x, dtype=np.float64)
+    src, dst = temp_wav(x, sr), temp_wav(np.zeros((1, 2)), to)
+    try:
+        subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-af", f"aresample={to}",
+                        "-c:a", "pcm_f32le", dst], check=True)
+        return sf.read(dst, dtype="float64", always_2d=True)[0]
+    finally:
+        os.remove(src)
+        os.remove(dst)
+
+
+def write_cd(x, path):
+    """x, already at 44.1 kHz, as a 16-bit WAV with TPDF (triangular) dither."""
+    tmp = temp_wav(x, 44100)
+    try:
+        subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", tmp, "-af",
+                        "aresample=osf=s16:dither_method=triangular", "-c:a", "pcm_s16le", str(path)], check=True)
+    finally:
+        os.remove(tmp)
+
+
 def write_mp3(wav_path, mp3_path, title="", artist="", bitrate="320k"):
     cmd = [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", wav_path, "-c:a", "libmp3lame", "-b:a", bitrate,
            "-ar", "44100"]
@@ -94,14 +129,14 @@ def write_mp3(wav_path, mp3_path, title="", artist="", bitrate="320k"):
 
 
 def export(master_wav, stem, title="", artist="", cd=True, mp3=True):
-    """From the 24-bit master write <stem>_CD_16bit_44k.wav (TPDF dither) and a tagged <stem>_320k.mp3.
-    Returns the files written from it (the CD WAV and MP3, as chosen)."""
+    """From the 24-bit master write <stem>_CD_16bit_44k.wav (TPDF dither) and a tagged <stem>_320k.mp3, as they are.
+    Returns the files written from it (the CD WAV and MP3, as chosen). tools/ffmpeg_check.py uses it to see that an
+    ffmpeg can make both; the app's exports also limit them again (pipeline.master_and_export)."""
     out = []
     if cd:
         out.append(f"{stem}_CD_16bit_44k.wav")
-        subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-i", master_wav, "-af",
-                        "aresample=44100,aresample=osf=s16:dither_method=triangular", "-c:a", "pcm_s16le", out[-1]],
-                       check=True)
+        x, sr = sf.read(master_wav, dtype="float64", always_2d=True)
+        write_cd(resample(x, sr, 44100), out[-1])
     if mp3:
         out.append(f"{stem}_320k.mp3")
         write_mp3(master_wav, out[-1], title, artist)

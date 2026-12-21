@@ -584,6 +584,7 @@ def api_export(req: CfgReq):
         rep = pipeline.master_and_export(cfg, [f for f in formats if f != "web"])
         if "web" in formats:
             rep["files"].append(pipeline.web_version(cfg))
+            rep["checks"].append(pipeline.check_file(rep["files"][-1], pipeline.normalize(cfg)["ceiling_db"]))
     src = Path(cfg["src"])
     rep["project_files"] = [project.rel(src, p) if project.folder(src).resolve() in Path(p).resolve().parents else p
                             for p in rep["files"]]

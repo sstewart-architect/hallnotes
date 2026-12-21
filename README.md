@@ -200,6 +200,9 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
   moment of the full master.
 - **Deliverables.** A 24-bit master at the recording's sample rate, a 16-bit 44.1 kHz CD WAV (TPDF dither),
   a tagged 320 kbps MP3 and, optionally, a website MP3 at -19 LUFS, in the recording's `hallnotes` folder.
+  Converting to 44.1 kHz and MP3 encoding move the peaks, so the CD WAV and MP3 are limited again afterwards and
+  checked against the ceiling (the MP3 starts 0.3 dB lower). After an export, each file's loudness and true peak is
+  listed. The master is written as rendered; its true peak can end up a few tenths of a dB over the ceiling.
 
 ## The processing chain
 

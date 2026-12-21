@@ -235,6 +235,7 @@ tr.hl td { background: var(--accent-wash); }
 .repair { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface-alt); }
 .repair img, .spec img { width: 100%; border-radius: 4px; margin-top: 6px; }
 .kv { display: grid; grid-template-columns: minmax(11em, max-content) 1fr; gap: 3px 12px; font-size: 13px; }
+#export-out li.over { color: var(--bad); }
 .kv .tip { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .kv div:nth-child(odd) { color: var(--muted); }
 .kv div:nth-child(even) { text-align: right; }

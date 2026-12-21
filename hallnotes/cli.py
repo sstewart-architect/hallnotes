@@ -68,6 +68,7 @@ def main(argv=None):
         rep = pipeline.master_and_export(cfg)
         if args.web:
             rep["files"].append(pipeline.web_version(cfg))
+            rep["checks"].append(pipeline.check_file(rep["files"][-1], pipeline.normalize(cfg)["ceiling_db"]))
         print(json.dumps(rep, indent=2, default=float))
 
 

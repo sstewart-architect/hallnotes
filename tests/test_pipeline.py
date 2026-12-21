@@ -7,6 +7,7 @@ from pathlib import Path
 import os
 
 import numpy as np
+import soundfile as sf
 import pytest
 
 from hallnotes import pipeline, measure
@@ -305,6 +306,20 @@ def test_export_only_chosen_formats(raw, tmp_path):
     rep = pipeline.master_and_export(cfg, ["cd"])
     names = sorted(p.name for p in tmp_path.iterdir())
     assert [Path(f).name for f in rep["files"]] == names == ["synthetic_CD_16bit_44k.wav"]
+
+
+def test_cd_and_mp3_stay_under_the_ceiling(raw, tmp_path):
+    """Converting to 44.1 kHz, 16 bits and MP3 moves the peaks: the CD WAV and MP3 are limited again and checked, at a
+    loud target too. Every file written is measured in the report; the master is written as rendered."""
+    cfg = {"src": raw, "out_dir": str(tmp_path), "target_lufs": -14.0, "ceiling_db": -1.3}
+    rep = pipeline.master_and_export(cfg)
+    checks = {c["file"]: c for c in rep["checks"]}
+    assert sorted(checks) == sorted(Path(f).name for f in rep["files"])
+    for name in ("synthetic_CD_16bit_44k.wav", "synthetic_320k.mp3"):
+        assert checks[name]["true_peak"] <= -1.3 and not checks[name]["over"], checks[name]
+    y, sr, _ = pipeline.render(cfg)
+    m, _ = sf.read(tmp_path / "synthetic_master_24bit_48k.wav", dtype="float64", always_2d=True)
+    assert np.abs(m - y).max() < 2 ** -23        # the master is the render, rounded to 24 bits
 
 
 def test_pre_roll_sets_the_head_cut_from_the_music_start():
