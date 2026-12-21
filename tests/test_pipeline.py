@@ -888,4 +888,4 @@ def test_removed_routes(raw, tmp_path, monkeypatch):
     assert abs(20 * np.log10(np.abs(y).max()) - (r["peak_dbfs"] + r["gain_db"])) < 0.1
     r = c.post("/api/removed", json={"path": "r.wav", "config": {"denoise": None}, "excerpt": [12, 18]}).json()
     assert r["silent"] and r["gain_db"] == 0
-    assert c.post("/api/removed", json={"path": "r.wav", "config": cfg, "excerpt": [0, 200]}).status_code == 400
+    assert c.post("/api/removed", json={"path": "r.wav", "config": cfg, "excerpt": [15, 15.1]}).status_code == 400
