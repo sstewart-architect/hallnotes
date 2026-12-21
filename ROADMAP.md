@@ -3,6 +3,27 @@
 Want to help with something here? See [CONTRIBUTING.md](CONTRIBUTING.md). Items with an issue link have the details
 there; comment on the issue to say you're working on it.
 
+## Direction
+
+Hallnotes is not a DAW and isn't meant to become one: no multitrack editing, plugin hosting or mixing. It does one job,
+taking a live acoustic concert recording to a finished master, and fits beside the DAW an engineer already uses.
+
+What sets it apart:
+- **From one recording to a finished master in a few guided steps,** with suggestions that cite the measurements behind
+  them, for musicians new to mastering.
+- **Reproducible:** a settings file renders the same master every time, to the last bit (`tools/null_test.py` checks
+  this against approved masters).
+- **Tuned for live acoustic recordings:** finding the music and the applause, listing likely noises, repairs that fill
+  from the room around them, and room reduction that doesn't sound underwater on strings.
+
+Where it is heading:
+1. **Working beside a DAW:** export the repaired and cleaned sound, before reverb and loudness, to finish elsewhere;
+   read markers or a cue list from a DAW for the start, the end and the noises.
+2. **Batch:** one settings file for every recording from the same concert
+   ([#37](https://github.com/sstewart-architect/hallnotes/issues/37)).
+3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
+   ceiling (begun in 0.6.4).
+
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform
 - [x] Choose which profiles Compare profiles renders, remembered per project
@@ -68,6 +89,9 @@ there; comment on the issue to say you're working on it.
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Batch: apply one settings file to several recordings from the same concert ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
+- [ ] Export the repaired and cleaned sound (before reverb and loudness) for finishing in a DAW
+- [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
+- [ ] Loudness and true-peak meters while playing
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
