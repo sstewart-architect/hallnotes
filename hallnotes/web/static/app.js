@@ -911,6 +911,8 @@ const PREF_HELP = {
   "Applause fade": "How long the applause fades out after the duck, before the reverb rings out.",
   "Detected times": "Whether new projects start with the detected music start and end, applause duck and fade-out applied. " +
     "Off: a new project covers the whole file and the detected times wait for you to check and apply them.",
+  "Noises listed": "How many of the likeliest noises the Noises tab lists for a recording. Show more adds as many again. " +
+    "Changing it applies to recordings you open from now on.",
 };
 const PREF_NOTE = {
   "Loudness target": "Default -19. Spotify and YouTube play at about -14, Apple Music at -16; classical releases often sit " +
@@ -927,6 +929,7 @@ const PREF_NOTE = {
   "Applause duck": "Default -6 dB.",
   "Applause fade": "Default 5 s; 4 to 6 s sounds natural.",
   "Detected times": "Default off: check the detected times on the waveform first.",
+  "Noises listed": "Default 15. The list is in order of likelihood, so a longer one adds less likely events.",
 };
 function prefNum(P, key, step, opts = {}) {
   const v = opts.idx ? (P[key] || {})[opts.idx] : P[key];
@@ -1002,6 +1005,8 @@ function openPrefs() {
       pf("Applause fade", prefNum(P, "applause_fade_s", 0.5, { cls: "narrow" }), unit("s")),
       pf("Detected times", h("label", { class: "chk" }, h("input", { type: "checkbox", checked: !!P.auto_timing,
         onchange: (e) => { P.auto_timing = e.target.checked; } }), "apply to new projects")),
+      h("h3", {}, "Noises"),
+      pf("Noises listed", prefNum(P, "noise_list_first", 1, { cls: "narrow" }), unit("first, then Show more")),
       h("p", { class: "muted prefs-path" }, `Saved in ${info.path}`),
       saveAs ? h("div", { class: "save-as" },
         h("label", { for: "set-name" }, "Name of the new profile"),
@@ -1186,11 +1191,12 @@ const BAND_NAMES = { low: "low", high: "high", high4k: "very high" };
 function renderNoises() {
   const el = $("#tab-noises"); el.innerHTML = "";
   if (!S.a) return;
-  const nc = S.a.noise_candidates || [];
+  const nc = S.a.noise_candidates || [], more = S.a.more_candidates || [];
   el.append(h("p", { class: "muted" }, `The ${nc.length} events most likely to be noises, most likely first, from the whole recording except the applause. ` +
     "Each plays 3 s at master gain with the event in the middle. Dim markers coincide with loud peaks (often bow accents). " +
     "Detectors also catch pizzicato, bright attacks and extended techniques, so listen first. " +
-    "Tick false positive for an event that is part of the music: its marker turns red."));
+    "Tick false positive for an event that is part of the music: its marker turns red. " +
+    "To repair a sound that isn't listed, select it on the waveform and click Add repair here."));
   const byRank = nc.slice().sort((a, b) => (a.rank ?? a.n) - (b.rank ?? b.n));
   const th = (x, title) => h("th", title ? { title } : {}, x);
   el.append(h("table", {}, h("tr", {}, th("#", "1 = most likely a noise"), th("time"),
@@ -1205,6 +1211,17 @@ function renderNoises() {
         hasRepair(c) ? h("span", { class: "fixed-tag" }, "repair added") : null,
         h("select", { class: "small", onchange: (e) => { if (e.target.value) { addRepair(c.t0 - 0.05, c.t1 + 0.05, e.target.value); showTab("repairs"); } } },
           h("option", { value: "" }, "repair as…"), ...Object.keys(S.presets).map((k) => h("option", { value: k, title: S.presets[k] }, presetName(k))))))))));
+  if (more.length) {
+    const step = Math.max(1, Math.round((S.prefs && S.prefs.prefs && S.prefs.prefs.noise_list_first) || 15));
+    el.append(h("div", { class: "row" }, h("button", { id: "btn-more-noises", class: "small", onclick: () => showMoreNoises(step) },
+      `Show ${Math.min(step, more.length)} more`), h("span", { class: "muted" }, `${more.length} less likely events not listed yet`)));
+  }
+}
+// The next n candidates the detector found (S.a.more_candidates, likeliest first) join the list and the waveform.
+function showMoreNoises(n) {
+  const more = S.a.more_candidates || [];
+  S.a.noise_candidates = [...(S.a.noise_candidates || []), ...more.splice(0, n)].sort((a, b) => a.t0 - b.t0);
+  renderNoises(); drawWave();
 }
 
 // ---------- analysis ----------

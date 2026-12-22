@@ -45,6 +45,7 @@ DEFAULT_PREFS = {
     # Off: a new project covers the whole file; the detected times are offered to apply after checking them.
     "auto_timing": False,
     "ride": None,                  # {"thr_db": -26, "ratio": 1.8}: downward-only ride, keeps quiet parts, lowers peaks
+    "noise_list_first": 15,        # the Noises tab lists this many likeliest noises, and Show more adds as many again
 }
 
 # What each preference may hold: the Preferences dialog and PUT /api/prefs accept nothing else.
@@ -66,6 +67,7 @@ PREF_SPEC = {
     "duck_ramp_s": ("num", 0.005, 1.0),
     "auto_timing": ("bool",),
     "ride": ("ride",),
+    "noise_list_first": ("num", 5, 100),
 }
 
 # Sound presets: named sets of preferences for a kind of sound. In Preferences one fills in the defaults for new

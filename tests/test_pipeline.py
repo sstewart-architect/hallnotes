@@ -924,3 +924,18 @@ def test_render_command_rejects_an_unknown_format(raw, tmp_path, monkeypatch, ca
     with pytest.raises(SystemExit) as e:
         cli.main()
     assert "Unknown format(s): float" in str(e.value) and "master_float" in str(e.value)
+
+
+def test_more_candidates_continue_the_ranking(raw):
+    """Listing fewer first changes nothing about the ranking: the first ones are the likeliest, in time order, and the
+    rest follow, likeliest first, with their ranks continuing; together they are every candidate."""
+    from hallnotes.analysis import analyze
+    every = analyze(raw)
+    a = analyze(raw, max_candidates=1)
+    assert [c["rank"] for c in a["noise_candidates"]] == [1]
+    assert [c["rank"] for c in a["more_candidates"]] == list(range(2, len(every["noise_candidates"]) + 1))
+    key = lambda c: (c["t0"], c["rank"], c["score"])
+    assert sorted(map(key, a["noise_candidates"] + a["more_candidates"])) == sorted(map(key, every["noise_candidates"]))
+    assert every["more_candidates"] == []
+    recs, _ = recommend(dict(a), {})
+    assert "under Show more" in next(r for r in recs if r["id"] == "noises")["reason"]

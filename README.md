@@ -186,7 +186,9 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
   master level: stronger band reduction (down to ~60 Hz rumble)."* Targets and thresholds are your
   defaults, set in the app, with sound profiles (presets and your own) to start from.
 - **Noise candidates you can hear.** A transient detector finds coughs, clicks, breaths, rustles and thumps
-  anywhere outside the applause, and lists the 15 most likely, most likely first. Note entrances, where the
+  anywhere outside the applause, and lists the 15 most likely, most likely first (**Show more** adds the next 15;
+  change how many under **Edit defaults and profiles…**). To repair a sound that isn't listed, select it and click
+  **Add repair here**. Note entrances, where the
   level rises and stays up, are pushed down the list. Click a marker to hear 3 seconds at master level, then
   repair it with a preset that has worked on real recordings: cough, knock, broadband burst, click, low
   thud (below 350 Hz only), pitched noise, or clamp to room. Tick **aggressive** for a noise the preset leaves

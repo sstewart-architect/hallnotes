@@ -350,3 +350,13 @@ def test_engineer_exports_start_unticked(app):
         ["master", "cd", "mp3", "web", "master_float", "cleaned"]
     assert app.js("showFormats(null); chosenFormats()") == ["master", "cd", "mp3", "web"]
     assert "48 kHz" in app.page.locator("#fmt-master-float").text_content()
+
+
+def test_show_more_noises(app):
+    """Show more adds the next candidates to the list and the waveform, with their ranks."""
+    app.js("S.a.more_candidates = S.a.noise_candidates.sort((a, b) => a.rank - b.rank).splice(1); renderNoises()")
+    assert app.page.locator("#tab-noises tr").count() == 2            # the header and one candidate
+    app.js("showTab('noises')")
+    app.page.click("#btn-more-noises")
+    assert app.page.locator("#tab-noises tr").count() == 1 + app.js("S.a.noise_candidates.length")
+    assert app.js("S.a.noise_candidates.length") >= 2 and app.page.locator("#btn-more-noises").count() == 0
