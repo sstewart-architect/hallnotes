@@ -47,7 +47,7 @@ from .analysis import analyze
 from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
                           delete_set, load_ui, save_ui)
 from .recommend import recommend, preset_settings
-from .dsp.repair import PRESETS as REPAIR_PRESETS, apply_repair
+from .dsp.repair import PRESETS as REPAIR_PRESETS, AGGRESSIVE as REPAIR_AGGRESSIVE, apply_repair, decough
 
 AUDIO_EXT = project.AUDIO_EXT
 STATIC = Path(__file__).parent / "web" / "static"
@@ -252,8 +252,25 @@ def info():
     interface remembers."""
     return {"version": __version__, "root": str(STATE["root"]),
             "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
+            "repair_values": _repair_values(),
             "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"},
             "ui": load_ui(_ui_path())}
+
+
+REPAIR_ADJUSTABLE = ("lowcut", "thr_db", "ramp", "refmode", "mode")   # the repair values the Adjust controls show
+
+
+def _repair_values():
+    """What the Adjust controls of a repair start from. For each preset: the values it uses (decough's defaults where it
+    sets none), the top of its frequency range (below_hz, None for none) and its analysis window n. And Aggressive: all
+    the values it sets and how far it extends the times, so that adjusting an aggressive repair keeps its sound."""
+    import inspect
+    base = {k: p.default for k, p in inspect.signature(decough).parameters.items() if k in REPAIR_ADJUSTABLE}
+    return {"presets": {k: dict(base, **{p: v["params"][p] for p in REPAIR_ADJUSTABLE if p in v["params"]},
+                                 below_hz=v.get("below_hz"), n=v["params"].get("n", 2048))
+                        for k, v in REPAIR_PRESETS.items()},
+            "aggressive": REPAIR_AGGRESSIVE["params"], "extend_s": REPAIR_AGGRESSIVE["extend_s"],
+            "adjustable": list(REPAIR_ADJUSTABLE)}
 
 
 @app.get("/api/files")

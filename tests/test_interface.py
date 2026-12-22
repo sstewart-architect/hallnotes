@@ -256,7 +256,7 @@ def test_a_short_repair_can_be_dragged_after_zoom(app):
     app.drag(app.x(20.2), app.x(20.5))
     app.drag(app.x(20), app.x(19.8))
     assert near(app.repairs[0][0], [19.8, 20.5], 0.02)
-    shown = app.page.eval_on_selector_all("#tab-repairs .repair input:not([type=checkbox])", "(e) => e.map((x) => parseT(x.value))")
+    shown = app.page.eval_on_selector_all("#tab-repairs .repair > .row:first-child input:not([type=checkbox])", "(e) => e.map((x) => parseT(x.value))")
     assert near(shown, app.repairs[0][0], 0.01)         # the Repairs tab follows
 
 
@@ -360,3 +360,22 @@ def test_show_more_noises(app):
     app.page.click("#btn-more-noises")
     assert app.page.locator("#tab-noises tr").count() == 1 + app.js("S.a.noise_candidates.length")
     assert app.js("S.a.noise_candidates.length") >= 2 and app.page.locator("#btn-more-noises").count() == 0
+
+
+def test_adjust_a_repair_and_reset_it(app):
+    """Changing a value under Adjust writes the repair's values into it (an aggressive one becomes adjusted, with
+    Aggressive's values and its wider times); Reset puts the repair back as it was."""
+    app.regions(repairs=[(14.95, 15.05)])
+    app.js("S.cfg.repairs[0].preset = 'burst'; S.cfg.repairs[0].aggressive = true; showTab('repairs'); refresh()")
+    app.page.click("#tab-repairs details.adjust summary")
+    app.page.fill("#tab-repairs input[aria-label='Range to']", "6000")
+    app.page.locator("#tab-repairs input[aria-label='Range to']").dispatch_event("change")
+    r = app.js("S.cfg.repairs[0]")
+    assert r["adjusted"] and not r.get("aggressive") and r["below_hz"] == 6000
+    assert r["params"]["refmode"] == "min" and r["params"]["n"] == 4096 and r["params"]["lowcut"] == 20   # Aggressive's
+    assert near(r["events"][0][0], 14.75, 0.001) and near(r["events"][0][1], 15.25, 0.001)
+    assert "Adjust (changed)" in app.page.locator("#tab-repairs details.adjust summary").text_content()
+    app.page.click("#tab-repairs button:has-text('Reset to burst')")
+    r = app.js("S.cfg.repairs[0]")
+    assert r.get("aggressive") and "adjusted" not in r and "below_hz" not in r and "params" not in r
+    assert near(r["events"][0][0], 14.95, 0.001) and near(r["events"][0][1], 15.05, 0.001)

@@ -335,3 +335,9 @@ dialog.guide dd { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }
 .guide-toc { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; }
 kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-alt); font: 12.5px var(--sans); }
 @media (max-width: 800px) { .steps ol { grid-template-columns: 1fr; gap: 0; } }
+
+/* Adjust on a repair card: the preset's values, folded until opened or changed */
+.repair details.adjust { margin: 6px 0; }
+.repair details.adjust summary { cursor: pointer; color: var(--muted); }
+.repair details.adjust .field { margin-top: 4px; }
+.repair details.adjust input.narrow { width: 5em; }
