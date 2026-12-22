@@ -1,0 +1,193 @@
+# Hallnotes - mastering live acoustic recordings
+# Copyright (C) 2026 Scott Allen Stewart
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The demo: the whole app on one recording, for people trying Hallnotes without installing it (`hallnotes serve
+--demo`, and the container in packaging/demo/).
+
+How it fits together:
+  - setup() runs once, when the server starts. It gets the demo recording, downloaded from a URL
+    ($HALLNOTES_DEMO_URL, a WAV) or, without one, the synthetic recording (hallnotes/synthetic.py), and analyses it
+    in the background. status() says when it is ready, for a website that waits for the container to start.
+  - Each visitor (a browser, known by a cookie) gets a folder of their own under <dir>/visitors/, holding a hard link
+    to the one recording. The server's recordings folder is that visitor's folder for each of their requests
+    (VISITOR_ROOT, set by Visitors), so their project, previews and exports are theirs alone and the rest of the code
+    is unchanged. pipeline.canonical() treats the links as the one recording, so the analysis and the render caches are
+    shared: a setting one visitor has rendered plays at once for the next.
+  - A visitor's folder is deleted after IDLE_S without a request, or by Start over (reset()). At most MAX_VISITORS
+    folders are kept; past that, the longest idle goes first.
+  - The server refuses what would change things for everyone (defaults, profiles, repair presets) and exports only
+    the MP3 (see server.py, "demo").
+
+Known limits: visitors are told apart by a cookie only, so clearing it starts over; one container keeps its visitors
+on its own disk, so a website should run one instance (or sticky sessions).
+"""
+import contextvars
+import os
+import secrets
+import shutil
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+NAME = "hallnotes-demo.wav"        # what the recording is called for every visitor
+COOKIE = "hallnotes_demo"
+IDLE_S = 3600                      # a visitor's project is deleted after an hour without a request
+MAX_VISITORS = 300
+MAX_DOWNLOAD = 2 * 1024 ** 3       # the largest recording setup() will download, in bytes
+
+VISITOR_ROOT = contextvars.ContextVar("hallnotes_visitor_root", default=None)
+STATE = {"on": False, "dir": None, "recording": None, "source": None, "ready": False, "error": None}
+_LOCKS = {}                        # visitor id -> lock: one render at a time per visitor
+_GUARD = threading.Lock()
+
+
+def setup(folder, url=None, warm=None):
+    """Get the recording into `folder`, mark the demo on, and analyse it in the background with warm(path) (the
+    server's analysis, so its cache is filled). Returns the recording's path."""
+    folder = Path(folder).expanduser().resolve()
+    (folder / "visitors").mkdir(parents=True, exist_ok=True)
+    rec = folder / NAME
+    if url:
+        _download(url, rec)
+        STATE["source"] = url
+    else:
+        from .synthetic import make
+        make(str(rec))
+        STATE["source"] = "synthetic"
+    STATE.update(on=True, dir=folder, recording=rec, ready=False, error=None)
+    from . import pipeline
+    pipeline.CANONICAL[:] = [str(rec)]
+
+    def run():
+        try:
+            if warm:
+                warm(rec)
+            STATE["ready"] = True
+        except Exception as e:   # shown by status(), so a website can say what went wrong
+            STATE["error"] = f"{type(e).__name__}: {e}"
+    threading.Thread(target=run, daemon=True, name="demo-analysis").start()
+    threading.Thread(target=_tidy_forever, daemon=True, name="demo-tidy").start()
+    return rec
+
+
+def _download(url, dest):
+    """Fetch the recording to dest (through a temporary name, so a broken download leaves nothing behind), and check
+    that it can be read as audio."""
+    import soundfile as sf
+    if not url.startswith(("https://", "http://")):
+        raise ValueError(f"The demo recording's URL must start with https:// ({url!r}).")
+    tmp = dest.with_suffix(".part")
+    req = urllib.request.Request(url, headers={"User-Agent": "Hallnotes demo"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+        got = 0
+        while chunk := r.read(1 << 20):
+            got += len(chunk)
+            if got > MAX_DOWNLOAD:
+                raise ValueError("The demo recording is larger than 2 GB.")
+            f.write(chunk)
+    sf.info(str(tmp))   # raises if it isn't audio
+    tmp.replace(dest)
+
+
+def status():
+    """Whether the demo can be used yet: what a website checks while the container starts."""
+    return {"ready": STATE["ready"], "error": STATE["error"],
+            "recording": NAME if STATE["on"] else None,
+            "source": "synthetic" if STATE["source"] == "synthetic" else ("url" if STATE["source"] else None)}
+
+
+def new_id():
+    return secrets.token_urlsafe(16)
+
+
+def visitor_folder(vid):
+    """The visitor's own folder, made the first time (a hard link to the recording, or a copy if the disk can't link),
+    and marked as just used."""
+    d = STATE["dir"] / "visitors" / vid
+    rec = d / NAME
+    if not rec.exists():
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            os.link(STATE["recording"], rec)
+        except OSError:
+            shutil.copy2(STATE["recording"], rec)
+    os.utime(d)
+    return d
+
+
+def valid_id(vid):
+    """A cookie value that can name a folder: what new_id() makes, nothing else."""
+    return bool(vid) and len(vid) <= 64 and all(c.isalnum() or c in "-_" for c in vid)
+
+
+def reset(vid):
+    """Start over: delete the visitor's project, previews and exports. Their next request gets a fresh folder."""
+    shutil.rmtree(STATE["dir"] / "visitors" / vid, ignore_errors=True)
+
+
+def render_lock(vid):
+    """One render at a time for each visitor: Compare profiles and a preview from the same browser take turns."""
+    with _GUARD:
+        return _LOCKS.setdefault(vid, threading.Lock())
+
+
+def tidy(now=None):
+    """Delete visitors' folders unused for IDLE_S, then the longest idle ones past MAX_VISITORS. Returns how many."""
+    now = now or time.time()
+    folders = sorted((p for p in (STATE["dir"] / "visitors").iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    gone = [p for p in folders if now - p.stat().st_mtime > IDLE_S]
+    rest = [p for p in folders if p not in gone]
+    gone += rest[:max(0, len(rest) - MAX_VISITORS)]
+    for p in gone:
+        shutil.rmtree(p, ignore_errors=True)
+        _LOCKS.pop(p.name, None)
+    return len(gone)
+
+
+def _tidy_forever():
+    while True:
+        time.sleep(300)
+        try:
+            tidy()
+        except OSError:
+            pass
+
+
+class Visitors:
+    """ASGI middleware: tells visitors apart by a cookie (giving a new one its own), and makes each request's
+    recordings folder that visitor's (VISITOR_ROOT). Only used in the demo."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not STATE["on"] or scope.get("path") == "/api/demo/status":
+            return await self.app(scope, receive, send)   # a website checking on the demo is not a visitor
+        cookies = {}
+        for k, v in scope.get("headers", []):
+            if k == b"cookie":
+                for part in v.decode("latin-1").split(";"):
+                    name, _, val = part.strip().partition("=")
+                    cookies[name] = val
+        vid = cookies.get(COOKIE)
+        fresh = not valid_id(vid)
+        if fresh:
+            vid = new_id()
+        scope.setdefault("state", {})["visitor"] = vid
+        token = VISITOR_ROOT.set(visitor_folder(vid))
+
+        async def send_with_cookie(msg):
+            if fresh and msg["type"] == "http.response.start":
+                secure = "; Secure" if scope.get("scheme") == "https" or _forwarded_https(scope) else ""
+                msg.setdefault("headers", []).append(
+                    (b"set-cookie", f"{COOKIE}={vid}; Path=/; Max-Age={IDLE_S * 24}; HttpOnly; SameSite=Lax{secure}".encode()))
+            await send(msg)
+        try:
+            await self.app(scope, receive, send_with_cookie)
+        finally:
+            VISITOR_ROOT.reset(token)
+
+
+def _forwarded_https(scope):
+    """Behind a load balancer (App Runner), the browser's connection is https even though this one is not."""
+    return any(k == b"x-forwarded-proto" and v == b"https" for k, v in scope.get("headers", []))

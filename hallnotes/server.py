@@ -42,7 +42,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
-from . import pipeline, measure, project, __version__
+from . import pipeline, measure, project, demo, __version__
 from .analysis import analyze
 from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
                           delete_set, load_ui, save_ui, load_repair_presets, save_repair_preset,
@@ -58,13 +58,27 @@ app = FastAPI(title="Hallnotes", version=__version__)
 # Only requests addressed to this machine by name. The server listens on 127.0.0.1 only, but a web page can
 # point its own domain at 127.0.0.1 (DNS rebinding) and would then be treated as the same site; its requests
 # carry its own host name, so they are refused here.
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+# The demo (hallnotes serve --demo) is reached by its website's name and holds nothing of anyone's, so it allows any.
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+app.add_middleware(demo.Visitors)   # in the demo, each visitor's requests work in their own folder
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 # What the server was started with: the recordings folder and the preferences file (None = the usual one).
 STATE = {"root": Path(os.environ.get("HALLNOTES_ROOT", Path.cwd())).resolve(),
          "prefs": os.environ.get("HALLNOTES_PREFS")}
 _ANALYSIS = {}   # measurements already made, by (file, time it was last changed), because analyzing takes a while
 _RENDER_SLOTS = threading.Semaphore(2)  # full renders are memory-hungry; at most 2 at once
 _JOBS = {}   # a render's job name -> {"stage", "since"}: what it is doing now, for /api/progress
+
+
+def _root():
+    """The recordings folder for this request: the one the server was started with, or in the demo the visitor's own."""
+    return demo.VISITOR_ROOT.get() or STATE["root"]
+
+
+def _not_in_demo(what):
+    """Refuse something that would change Hallnotes for every visitor of the demo (their defaults, profiles, presets)."""
+    if demo.STATE["on"]:
+        raise HTTPException(403, f"{what} isn't available in the demo. Download Hallnotes to use it with your recordings.")
 
 
 @contextmanager
@@ -81,6 +95,9 @@ def _render_slot(job=""):
         _JOBS[job] = {"stage": stage, "since": time.time()}
     if job:
         pipeline.on_progress(set_stage)
+    mine = demo.render_lock(_root().name) if demo.STATE["on"] else None   # the demo: one render per visitor
+    if mine:
+        mine.acquire()
     try:
         if not _RENDER_SLOTS.acquire(blocking=False):
             if job:
@@ -93,6 +110,8 @@ def _render_slot(job=""):
         finally:
             _RENDER_SLOTS.release()
     finally:
+        if mine:
+            mine.release()
         pipeline.on_progress(None)
         _JOBS.pop(job, None)
 
@@ -118,11 +137,12 @@ def _safe(rel):
 
     In plain words: the page can only reach files in your recordings folder, whatever it asks for.
 
-    Technically: resolves ".." and links first, then requires the result to be inside STATE["root"]. 400 if it is
+    Technically: resolves ".." and links first, then requires the result to be inside the recordings folder (_root()). 400 if it is
     outside, 404 if it doesn't exist. Every path that comes from the page must go through here.
     """
-    p = (STATE["root"] / rel).resolve()
-    if STATE["root"] not in p.parents and p != STATE["root"]:
+    root = _root()
+    p = (root / rel).resolve()
+    if root not in p.parents and p != root:
         raise HTTPException(400, "path outside root")
     if not p.exists():
         raise HTTPException(404, f"not found: {rel}")
@@ -136,8 +156,8 @@ def _full_cfg(rel, cfg):
     c["src"] = str(_safe(rel))
     for k in ("out_dir",):
         if c.get(k):
-            out = (STATE["root"] / c[k]).resolve()
-            if STATE["root"] not in out.parents and out != STATE["root"]:
+            out = (_root() / c[k]).resolve()
+            if _root() not in out.parents and out != _root():
                 raise HTTPException(400, "out_dir outside root")
             c[k] = str(out)
     return c
@@ -145,7 +165,7 @@ def _full_cfg(rel, cfg):
 
 def _rel_root(p):
     """A path as the page knows it: relative to the recordings folder, with / on every system."""
-    return Path(p).resolve().relative_to(STATE["root"]).as_posix()
+    return Path(p).resolve().relative_to(_root()).as_posix()
 
 
 def _file_url(p):
@@ -252,7 +272,7 @@ class VerifyReq(BaseModel):
 def info():
     """What the page needs once, when it opens: the version, the repair presets, the default settings, and what the
     interface remembers."""
-    return {"version": __version__, "root": str(STATE["root"]),
+    return {"version": __version__, "root": str(_root()), "demo": _demo_info(),
             "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
             "repair_values": _repair_values(),
             "repair_saved": load_repair_presets(_repair_presets_path()),
@@ -285,10 +305,11 @@ def files():
     Looks in every folder under the root, skipping hidden ones, anything Hallnotes made itself, and folders called
     "samples". Stops at 2000."""
     out, projects = [], []
-    for p in sorted(STATE["root"].rglob("*")):
+    root = _root()
+    for p in sorted(root.rglob("*")):
         if p.suffix.lower() in AUDIO_EXT and not any(part.startswith(".") for part in p.parts):
-            rel = str(p.relative_to(STATE["root"]))
-            if (project.FOLDER in p.relative_to(STATE["root"]).parts or "samples" in p.parts
+            rel = p.relative_to(root).as_posix()
+            if (project.FOLDER in p.relative_to(root).parts or "samples" in p.parts
                     or rel.endswith(("_320k.mp3", "_CD_16bit_44k.wav")) or "_master_24bit_" in rel):
                 continue  # hide our own outputs (project folders, exports, approved masters)
             out.append(rel)
@@ -296,7 +317,7 @@ def files():
                 projects.append(rel)
         if len(out) >= 2000:
             break
-    return {"root": str(STATE["root"]), "files": out, "projects": projects}
+    return {"root": str(root), "files": out, "projects": projects}
 
 
 # ---------- preferences and profiles ----------
@@ -309,10 +330,11 @@ def _analysis(src):
     """The measurements of a recording, made once and kept until the file changes. Returns a copy, so that filling in a
     value doesn't change what is kept. The Noises tab lists the preference noise_list_first's number of noises first."""
     first = int(load_prefs(_prefs_path())["noise_list_first"])
-    key = (str(src), src.stat().st_mtime, first)
+    same = Path(pipeline.canonical(str(src)))   # in the demo, every visitor's link to the recording is the one file
+    key = (str(same), same.stat().st_mtime, first)
     if key not in _ANALYSIS:
-        _ANALYSIS[key] = analyze(str(src), max_candidates=first)
-    return dict(_ANALYSIS[key])
+        _ANALYSIS[key] = analyze(str(same), max_candidates=first)
+    return dict(_ANALYSIS[key], path=str(src))
 
 
 def _sets_path():
@@ -380,6 +402,7 @@ def api_prefs():
 @app.post("/api/pref-sets")
 def api_save_set(req: SetReq):
     """Save the values in the dialog as a named profile."""
+    _not_in_demo("Saving a sound profile")
     try:
         name, _ = save_set(_sets_path(), req.name, req.values)
     except ValueError as e:
@@ -390,6 +413,7 @@ def api_save_set(req: SetReq):
 @app.post("/api/pref-sets/delete")
 def api_delete_set(req: PathReq):   # path: the set's name
     """Delete one of your profiles. Built-in ones can't be deleted."""
+    _not_in_demo("Deleting a sound profile")
     try:
         delete_set(_sets_path(), req.path)
     except ValueError as e:
@@ -400,6 +424,7 @@ def api_delete_set(req: PathReq):   # path: the set's name
 @app.post("/api/repair-presets")
 def api_save_repair_preset(req: RepairPresetReq):
     """Save an adjusted repair's values as one of your repair presets, for every recording."""
+    _not_in_demo("Saving a repair preset")
     try:
         name, presets = save_repair_preset(_repair_presets_path(), req.name, req.preset)
     except ValueError as e:
@@ -410,6 +435,7 @@ def api_save_repair_preset(req: RepairPresetReq):
 @app.post("/api/repair-presets/delete")
 def api_delete_repair_preset(req: PathReq):   # path: the preset's name
     """Delete one of your repair presets. Repairs already made with it keep their values."""
+    _not_in_demo("Deleting a repair preset")
     try:
         presets = delete_repair_preset(_repair_presets_path(), req.path)
     except ValueError as e:
@@ -425,6 +451,7 @@ OPEN_URL_PREFIX = "https://github.com/sstewart-architect/hallnotes/issues/new?"
 @app.post("/api/open-url")
 def api_open_url(req: OpenReq):
     """Open a prefilled new issue in the web browser (Propose to Hallnotes). Nothing is sent: GitHub shows the form."""
+    _not_in_demo("Proposing a preset")
     if not req.url.startswith(OPEN_URL_PREFIX) or len(req.url) > 8000:
         raise HTTPException(400, "Only a new Hallnotes issue can be opened from here.")
     import webbrowser
@@ -435,6 +462,7 @@ def api_open_url(req: OpenReq):
 @app.put("/api/prefs")
 def api_save_prefs(req: PrefsReq):
     """Save My defaults. Values the page doesn't send keep what they were."""
+    _not_in_demo("Changing the defaults")
     path = _prefs_path()
     try:
         prefs = save_prefs(dict(load_prefs(path), **req.values), path)
@@ -445,7 +473,9 @@ def api_save_prefs(req: PrefsReq):
 
 @app.put("/api/ui")
 def api_save_ui(req: UiReq):
-    """Save what the interface remembers."""
+    """Save what the interface remembers. The demo keeps nothing: each visitor starts as a new user."""
+    if demo.STATE["on"]:
+        return req.model_dump()
     return save_ui(req.model_dump(), _ui_path())
 
 
@@ -476,7 +506,7 @@ def api_analyze(req: PathReq):
     proj = project.load(src)
     return _np({"analysis": a, "recommendations": recs, "suggested": suggested,
                 "project": _with_urls(src, proj) if proj else None,
-                "project_file": _rel_root(project.project_file(src)) if (STATE["root"] in src.parents) else None})
+                "project_file": _rel_root(project.project_file(src)) if (_root() in src.parents) else None})
 
 
 # ---------- previews ----------
@@ -751,6 +781,8 @@ def api_export(req: CfgReq):
         formats = list(pipeline.EXPORT_FORMATS) + (["web"] if req.config.get("web_version") else [])
     if not formats:
         raise HTTPException(400, "Choose at least one file to export.")
+    if demo.STATE["on"] and set(formats) - set(DEMO_FORMATS):
+        raise HTTPException(403, "The demo exports the MP3 only. Download Hallnotes for the WAV masters.")
     with _render_slot(req.job):
         rep = pipeline.master_and_export(cfg, [f for f in formats if f != "web"])
         if "web" in formats:
@@ -759,7 +791,7 @@ def api_export(req: CfgReq):
     src = Path(cfg["src"])
     rep["project_files"] = [project.rel(src, p) if project.folder(src).resolve() in Path(p).resolve().parents else p
                             for p in rep["files"]]
-    rep["files"] = [_rel_root(p) if STATE["root"] in Path(p).resolve().parents else p for p in rep["files"]]
+    rep["files"] = [_rel_root(p) if _root() in Path(p).resolve().parents else p for p in rep["files"]]
     return _np(rep)
 
 
@@ -796,9 +828,43 @@ def api_start_fresh(req: PathReq):
     src = _safe(req.path)
     dest = project.archive(src)
     removed = project.remove_variants(src)
-    for k in [k for k in _ANALYSIS if k[0] == str(src)]:
+    for k in [k for k in _ANALYSIS if k[0] == str(src) and not demo.STATE["on"]]:   # the demo's is everyone's
         del _ANALYSIS[k]
     return {"archived": _rel_root(dest) if dest else None, "variants_removed": removed}
+
+
+# ---------- the demo ----------
+DEMO_FORMATS = ("mp3",)   # what a demo visitor can export: their own MP3 master
+
+
+def _demo_info():
+    """What the page needs to know in the demo (None outside it): the recording's name, how long a visitor's project is
+    kept, and where to download Hallnotes and send feedback ($HALLNOTES_DEMO_FEEDBACK_URL, else a GitHub issue)."""
+    if not demo.STATE["on"]:
+        return None
+    return {"recording": demo.NAME, "idle_minutes": demo.IDLE_S // 60, "formats": list(DEMO_FORMATS),
+            "download_url": "https://github.com/sstewart-architect/hallnotes/releases/latest",
+            "feedback_url": os.environ.get("HALLNOTES_DEMO_FEEDBACK_URL")
+            or "https://github.com/sstewart-architect/hallnotes/issues/new?template=recording.yml"}
+
+
+@app.get("/api/demo/status")
+def api_demo_status():
+    """Whether the demo is ready: what a website checks, from its own page, while the container starts. Allowed from
+    any site; it says nothing about visitors."""
+    if not demo.STATE["on"]:
+        raise HTTPException(404, "not a demo")
+    return Response(json.dumps(dict(demo.status(), version=__version__)), media_type="application/json",
+                    headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"})
+
+
+@app.post("/api/demo/reset")
+def api_demo_reset():
+    """Start over: delete this visitor's project, previews and exports."""
+    if not demo.STATE["on"]:
+        raise HTTPException(404, "not a demo")
+    demo.reset(_root().name)
+    return {"reset": True}
 
 
 # ---------- pictures ----------
@@ -856,7 +922,7 @@ def api_recording(path: str):
 def api_file(path: str):
     """Audio from a recording's hallnotes folder (variants, the matched original, exports)."""
     p = _safe(path)
-    if project.FOLDER not in p.relative_to(STATE["root"]).parts or not p.is_file():
+    if project.FOLDER not in p.relative_to(_root()).parts or not p.is_file():
         raise HTTPException(404, "only files in a hallnotes folder are served")
     types = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac"}
     if p.suffix.lower() not in types:
@@ -876,18 +942,35 @@ class PageFiles(StaticFiles):
 app.mount("/", PageFiles(directory=STATIC, html=True), name="static")
 
 
-def run(root=None, port=8765, prefs=None, open_browser=True):
-    """Start the server and open the page: what `hallnotes serve` does. Runs until you stop it (Ctrl+C)."""
+def run(root=None, port=8765, prefs=None, open_browser=True, host="127.0.0.1", demo_dir=None):
+    """Start the server and open the page: what `hallnotes serve` does. Runs until you stop it (Ctrl+C).
+
+    With demo_dir, the demo (demo.py): the recording from $HALLNOTES_DEMO_URL (or the synthetic one) in that folder, a
+    folder per visitor, the built-in defaults, and any host name allowed."""
     import uvicorn
     if root:
         STATE["root"] = Path(root).expanduser().resolve()
     if prefs:
         STATE["prefs"] = str(Path(prefs).expanduser())
+    if demo_dir:
+        start_demo(demo_dir, os.environ.get("HALLNOTES_DEMO_URL"))
     url = f"http://127.0.0.1:{port}"
-    print(f"Hallnotes {__version__}: {url}  (root: {STATE['root']})")
+    print(f"Hallnotes {__version__}: {url}  " + (f"(demo: {demo.STATE['source']})" if demo_dir else f"(root: {STATE['root']})"))
     if open_browser:
         threading.Timer(1.0, lambda: __import__("webbrowser").open(url)).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=bool(demo_dir),
+                forwarded_allow_ips="*" if demo_dir else None)
+
+
+def start_demo(folder, url=None):
+    """Turn the server into the demo: get the recording (see demo.setup), use only the built-in defaults (a preferences
+    file in the demo's folder that is never written), and allow any host name."""
+    folder = Path(folder).expanduser().resolve()
+    STATE["root"] = folder
+    STATE["prefs"] = str(folder / "preferences.json")
+    ALLOWED_HOSTS[:] = ["*"]
+    app.middleware_stack = None   # built at the first request with a copy of the host list: build it again
+    return demo.setup(folder, url, warm=_analysis)
 
 
 @app.exception_handler(ValueError)

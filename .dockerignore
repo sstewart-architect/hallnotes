@@ -1,0 +1,9 @@
+# Only what the demo image needs goes to the build (packaging/demo/Dockerfile copies pyproject.toml, README.md, LICENSE,
+# hallnotes/ and packaging/build_ffmpeg.sh). Never private/: it holds personal recordings' settings and notes, and the image is public.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!hallnotes/
+!packaging/build_ffmpeg.sh
+hallnotes/**/__pycache__

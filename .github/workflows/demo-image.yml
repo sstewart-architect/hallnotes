@@ -1,0 +1,100 @@
+# The demo container (packaging/demo/Dockerfile): built and tried on pull requests that touch it, and published for
+# each release as ghcr.io/sstewart-architect/hallnotes-demo:<version> and :latest (Linux on Intel/AMD, which App
+# Runner uses; Apple Silicon Macs run it through Rosetta), so anyone can run it locally:   docker run --rm -p 8080:8080 ghcr.io/sstewart-architect/hallnotes-demo
+#
+# After publishing, it tells the website that hosts the demo, so the hosted demo moves to the new version: a
+# repository_dispatch event "hallnotes-demo-release" (payload: version, image) to the repository named by the variable
+# WEBSITE_REPO (owner/name), sent with the secret WEBSITE_DISPATCH_TOKEN (a fine-grained token with Contents: read and
+# write on that repository only). Without them, that step is skipped.
+name: Demo image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  pull_request:
+    paths: ["packaging/demo/**", ".dockerignore", "hallnotes/demo.py", ".github/workflows/demo-image.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/hallnotes-demo
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: v
+        run: echo "version=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      # First the Intel image alone, loaded here, to try it before anything is published.
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packaging/demo/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: hallnotes-demo:try
+          cache-to: type=gha,mode=max
+          cache-from: type=gha
+
+      - name: Try it (the synthetic recording, analysed, then an MP3 exported)
+        run: |
+          docker run -d --name demo -p 8080:8080 hallnotes-demo:try
+          for i in $(seq 1 90); do
+            s=$(curl -s http://127.0.0.1:8080/api/demo/status || true)
+            echo "$s" | grep -q '"ready": true' && break
+            sleep 2
+          done
+          echo "$s"; echo "$s" | grep -q '"ready": true'
+          curl -sf -c jar -b jar -X POST -H 'Content-Type: application/json' -d '{"path":"hallnotes-demo.wav"}' \
+            http://127.0.0.1:8080/api/analyze > /dev/null
+          curl -sf -c jar -b jar -X POST -H 'Content-Type: application/json' \
+            -d '{"path":"hallnotes-demo.wav","config":{"music":[9.5,35],"formats":["mp3"]}}' \
+            http://127.0.0.1:8080/api/export | grep -q '_320k.mp3'
+          docker rm -f demo
+
+      - name: Sign in to GitHub's registry
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: packaging/demo/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.v.outputs.version }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=The Hallnotes demo: the whole app on one recording
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+          cache-from: type=gha
+
+      - name: Tell the website
+        if: env.PUBLISH == 'true' && vars.WEBSITE_REPO != ''
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          gh api "repos/${{ vars.WEBSITE_REPO }}/dispatches" -f event_type=hallnotes-demo-release \
+            -F "client_payload[version]=${{ steps.v.outputs.version }}" \
+            -F "client_payload[image]=${{ env.IMAGE }}:${{ steps.v.outputs.version }}"

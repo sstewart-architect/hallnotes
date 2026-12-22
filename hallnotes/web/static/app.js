@@ -99,6 +99,7 @@ async function init() {
   S.repairSaved = info.repair_saved || {};
   S.eqInfo = info.eq;   // the bands a piece starts with in the EQ tab (dsp/master.EQ_BANDS)   // your repair presets (Adjust > Save as repair preset…)
   S.defaults = info.defaults || {};
+  S.demo = info.demo;   // the demo (server --demo): one recording, nothing saved for everyone; null in the app
   S.prefs = await api("/api/prefs");   // {prefs, defaults, path, presets}: the Preferences dialog and Sound preset
   HELP["Profile"] = HELP["Profile"].replace("PRESET_ABOUTS",
     presetList().filter(([, p]) => p.builtin).map(([, p]) => `${p.label}: ${p.about}`).join("\n\n"));
@@ -112,6 +113,7 @@ async function init() {
   sel.append(h("option", { value: "" }, `— ${f.files.length} recording${f.files.length === 1 ? "" : "s"} in ${f.root} —`));
   S.withProject = new Set(f.projects || []);
   for (const p of f.files) sel.append(h("option", { value: p }, S.withProject.has(p) ? `${p}  (project)` : p));
+  if (S.demo) setupDemo(sel);
   sel.onchange = analyzeLabel; analyzeLabel();
   renderWelcome(f.files.length);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
@@ -318,7 +320,8 @@ function renderExports() {
       const over = c && c.over ? ` (${(c.true_peak - ceiling).toFixed(1)} dB over the ${ceiling} ceiling)` : "";
       const note = f.includes("_cleaned_") ? " (not limited or levelled: for a DAW)" : "";
       return h("li", { class: over && !c.file.includes("_master_") ? "over" : "" }, `hallnotes/${f}`,
-        c ? h("span", { class: "muted" }, ` · ${c.lufs} LUFS, ${c.true_peak} dBTP${over}${note}`) : null);
+        c ? h("span", { class: "muted" }, ` · ${c.lufs} LUFS, ${c.true_peak} dBTP${over}${note}`) : null,
+        S.demo ? h("a", { href: `/api/file?path=${encodeURIComponent("hallnotes/" + f)}`, download: f.split("/").pop(), class: "demo-dl" }, " Download") : null);
     })),
     masterOver ? h("p", { class: "note" }, "The master's true peak is a little over the ceiling: the limiter turns each sample " +
       "down, but a little can get through between samples. The CD WAV and MP3 are limited again after converting, and checked.") : null);
@@ -610,7 +613,7 @@ function renderSettings() {
   const rv = c.reverb_wet_db == null ? "off" : c.reverb_wet_db === -12 ? "more" : c.reverb_wet_db === -17 ? "slight" : "custom";
   const sound = h("section", { class: "sound-box", "aria-label": "Sound profile: the settings a profile controls" },
     h("div", { class: "sound-head" }, h("h3", {}, "Sound profile"),
-      h("button", { type: "button", class: "quiet small sound-edit", title: "My defaults (what new pieces start with) and your own profiles",
+      S.demo ? null : h("button", { type: "button", class: "quiet small sound-edit", title: "My defaults (what new pieces start with) and your own profiles",
         onclick: openPrefs }, "Edit defaults and profiles…")),
     setPickerRow(),
     field("Reduction", h("select", { onchange: (e) => { c.denoise = e.target.value === "off" ? null : e.target.value; renderSettings(); } },
@@ -1267,9 +1270,9 @@ function adjustPanel(r, i) {
     h("div", { class: "row" },
       r.adjusted ? h("button", { class: "small", onclick: () => { resetRepair(r); refresh(); } },
         `Reset to ${r.before_adjust && r.before_adjust.saved || presetName(r.preset)}${r.before_adjust && r.before_adjust.aggressive ? " (aggressive)" : ""}`) : null,
-      r.adjusted && S.savingPreset !== r ? h("button", { class: "small", title: "Keep these values under a name, to use for this kind of noise on any recording",
+      r.adjusted && S.savingPreset !== r && !S.demo ? h("button", { class: "small", title: "Keep these values under a name, to use for this kind of noise on any recording",
         onclick: () => { S.savingPreset = r; renderRepairs(); const n = $("#tab-repairs input[aria-label='Preset name']"); if (n) n.focus(); } }, "Save as repair preset…") : null,
-      r.saved && !r.adjusted ? h("button", { class: "small", title: "Suggest this preset for everyone: opens a new issue on GitHub, filled in, for you to check and submit",
+      r.saved && !r.adjusted && !S.demo ? h("button", { class: "small", title: "Suggest this preset for everyone: opens a new issue on GitHub, filled in, for you to check and submit",
         onclick: (e) => proposeRepairPreset(r, e.target.closest(".repair").querySelector(".adjust-out")) }, "Propose to Hallnotes") : null),
     S.savingPreset === r ? savePresetForm(r) : null,
     h("div", { class: "adjust-out" }));
@@ -1647,7 +1650,12 @@ function showFormats(list) {
   fmtBoxes().forEach((b) => b.checked = on.has(b.value));
   $("#fmt-master").textContent = S.a ? `24-bit master WAV (${S.a.sr / 1000} kHz)` : "24-bit master WAV";
   $("#fmt-master-float").textContent = S.a ? `32-bit float master WAV (${S.a.sr / 1000} kHz)` : "32-bit float master WAV";
-  $("#btn-export").disabled = !on.size;
+  if (S.demo) fmtBoxes().forEach((b) => {   // the demo exports the MP3 only; the rest are in the app
+    const ok = S.demo.formats.includes(b.value);
+    b.checked = ok; b.disabled = !ok;
+    b.closest("label").title = ok ? "" : "In the app: download Hallnotes to export this";
+  });
+  $("#btn-export").disabled = !chosenFormats().length;
 }
 async function exportFull() {
   if (!S.path) return;
@@ -1662,6 +1670,26 @@ async function exportFull() {
     await saveProject(true);
     status("Exported to the hallnotes folder; nothing next to the recording was changed.", false, $("#export-status"));
   }, { where: "#export-status", button: "#btn-export", progress: true });
+}
+
+// ---------- the demo ----------
+// One recording, chosen for you; a project of your own that the server keeps for S.demo.idle_minutes; nothing that would
+// change Hallnotes for other visitors (defaults, profiles, repair presets). A bar under the header says so.
+function setupDemo(sel) {
+  document.body.classList.add("demo");
+  STEPS[0][1] = "The demo's recording is chosen for you: click Analyze to measure it. Suggested settings are applied for you: read them, and turn off any you don't want.";
+  STEPS[4][1] = "In the demo, the MP3: render the whole piece and download it. The app also writes WAV masters and a cleaned WAV for a DAW.";
+  renderSteps();
+  $("#btn-fresh").hidden = true;   // Start over, in the demo bar, does this for the demo
+  sel.value = S.demo.recording; sel.disabled = true;
+  sel.title = "The demo has one recording. Download Hallnotes to use your own.";
+  $("header").after(h("div", { id: "demo-bar", class: "demo-bar", role: "note" },
+    h("span", {}, h("b", {}, "Demo. "), `Everything works on this one recording. Your changes are yours alone, kept for ` +
+      `${S.demo.idle_minutes} minutes after you stop; nothing you do here changes Hallnotes for anyone else. Exports: the MP3.`),
+    h("button", { type: "button", class: "small", title: "Delete your project, previews and exports, and start from the suggested settings",
+      onclick: async () => { await api("/api/demo/reset", {}); location.reload(); } }, "Start over"),
+    h("a", { href: S.demo.download_url, target: "_blank", rel: "noopener" }, "Download Hallnotes"),
+    h("a", { href: S.demo.feedback_url, target: "_blank", rel: "noopener" }, "Send feedback")));
 }
 
 // ---------- steps, first screen and guide ----------

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A demo container**: the whole app on one recording, with a fresh project for each visitor, nothing saved for everyone, and the MP3 export. `docker run --rm -p 8080:8080 ghcr.io/sstewart-architect/hallnotes-demo`, or `hallnotes serve --demo`. Each release publishes it (#77).
+
 ## [0.7.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.0) · 2026-12-22
 
 Gives the EQ its own tab. It belongs to the piece, not to a sound profile: five faders, a low cut, a response curve with the music's own spectrum shaded behind it, Reset to flat, and changes heard at once while anything plays.

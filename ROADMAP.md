@@ -88,6 +88,10 @@ Where it is heading:
       repairs with measurement checks and spectrograms, noise candidate audition, export
 - [x] CLI: serve / analyze / render
 
+## In the next release
+- [x] A demo container: the whole app on one recording, a fresh project per visitor
+      ([#77](https://github.com/sstewart-architect/hallnotes/issues/77))
+
 ## Next
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls) ([#5](https://github.com/sstewart-architect/hallnotes/issues/5))
 - [ ] Performer credits for the showcase clips

@@ -20,7 +20,7 @@ def main():
     from playwright.sync_api import sync_playwright
     from hallnotes import server
     from hallnotes.desktop import free_port, start_server
-    from tests.synthetic import make
+    from hallnotes.synthetic import make
 
     OUT.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
