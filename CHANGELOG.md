@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+## [0.7.1](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.1) · 2026-12-22
+
+Adds a demo: the whole app in a browser, on a few chosen recordings, without installing Hallnotes.
+
 - **A demo container**: the whole app on a few chosen recordings, with a fresh project for each visitor, nothing saved for everyone, and the MP3 export. `docker run --rm -p 8080:8080 ghcr.io/sstewart-architect/hallnotes-demo`, or `hallnotes serve --demo`. Each release publishes it (#77).
+
+**Mastering output.** Identical with the same settings.
 
 ## [0.7.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.0) · 2026-12-22
 
