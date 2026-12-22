@@ -25,8 +25,8 @@ Where it is heading:
    ceiling (begun in 0.6.4).
 
 ## In the next release
-- [x] An EQ tab for each piece, separate from sound profiles: low cut, bands with adjustable frequencies, a response
-      curve, Reset to flat, and live, level-matched listening with Bypass
+- [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
+      response curve, Reset to flat, and live, level-matched listening with Bypass
 
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform

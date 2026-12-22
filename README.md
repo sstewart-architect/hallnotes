@@ -244,9 +244,9 @@ only re-runs stage 3: about 15–20 seconds for a 4-minute piece.
 
 - **Room reduction** is a slow 1/3-octave band expander. It does not use per-bin spectral gating, which
   flickers between notes and sounds "underwater" on strings.
-- **EQ** (its own tab) is a low cut (off, 40, 60 or 80 Hz, 12 dB per octave) and a list of bands, starting with three
-  broad ones from -6 to +6 dB: a low shelf at 150 Hz, a bell at 1 kHz and a high shelf at 5 kHz, each frequency
-  adjustable. It belongs to the piece, not to a sound profile. Flat by default, and then skipped entirely. While anything
+- **EQ** (its own tab) is a low cut (off, 40, 60 or 80 Hz, 12 dB per octave) and a list of bands, shown as five faders
+  from -6 to +6 dB: a low shelf at 100 Hz, bells (Q 1) at 300 Hz, 1 kHz and 3 kHz, and a high shelf at 8 kHz, each
+  frequency adjustable. It belongs to the piece, not to a sound profile. Flat by default, and then skipped entirely. While anything
   plays, a change is heard at once (the same filters in the browser, level-matched, with **Bypass**); live it comes after
   the hall and limiter, so render to hear it exactly. A 40 Hz low cut is
   suggested when the sound below 40 Hz during the music is more than -30 dB against the music's total (a preference).

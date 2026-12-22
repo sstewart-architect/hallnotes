@@ -192,11 +192,20 @@ def ride(x, sr, thr_db, ratio, att=0.4, rel=2.5, knee=8.0):
 # Bristow-Johnson) and the low cut a Butterworth high-pass, run forwards only (sosfilt), like the air shelf. The page
 # draws the curve and plays the EQ live with the same formulas (eqSections in app.js).
 EQ_TYPES = ("low_shelf", "bell", "high_shelf")
-EQ_BANDS = [{"type": "low_shelf", "hz": 150.0, "gain_db": 0.0},   # the bands a piece starts with
-            {"type": "bell", "hz": 1000.0, "gain_db": 0.0},
-            {"type": "high_shelf", "hz": 5000.0, "gain_db": 0.0}]
+# The bands a piece starts with: low (weight, boom), low mid (warmth or mud), middle (body), high mid (presence: bow,
+# breath, consonants), high (brightness). The bells are Q 1, narrower than one alone would be, so neighbours overlap less:
+# a +6 dB bell adds about 0.8 dB at the next band's centre.
+EQ_BANDS = [{"type": "low_shelf", "hz": 100.0, "gain_db": 0.0},
+            {"type": "bell", "hz": 300.0, "gain_db": 0.0, "q": 1.0},
+            {"type": "bell", "hz": 1000.0, "gain_db": 0.0, "q": 1.0},
+            {"type": "bell", "hz": 3000.0, "gain_db": 0.0, "q": 1.0},
+            {"type": "high_shelf", "hz": 8000.0, "gain_db": 0.0}]
+# The three bands of 0.6.6's Tone (tone_low_db, tone_mid_db, tone_high_db), for reading its settings.
+TONE_066_BANDS = [{"type": "low_shelf", "hz": 150.0, "gain_db": 0.0},
+                  {"type": "bell", "hz": 1000.0, "gain_db": 0.0},
+                  {"type": "high_shelf", "hz": 5000.0, "gain_db": 0.0}]
 EQ_SLOPE = 0.7   # a shelf's slope S, as the air shelf
-EQ_Q = 0.7       # a bell's Q: about two octaves wide
+EQ_Q = 0.7       # a bell's Q when the band gives none: about two octaves wide (Q 1: about 1.4)
 EQ_GAIN_DB = 12.0   # the most a band may lift or cut (the EQ tab offers 6)
 LOW_CUTS = (40, 60, 80)
 
@@ -266,16 +275,16 @@ def eq(x, sr, low_cut_hz=None, bands=()):
     """The EQ: a low cut, then each band in turn. Returns x itself, untouched, when it is flat.
 
     In plain words: the low cut takes away rumble below the music (ventilation, traffic, stage thumps) and leaves the
-    notes above it. The bands tilt the balance: the low shelf warms or thins the bass, the bell brings the body of most
-    instruments and voices forward or back, the high shelf brightens or softens. The ones a piece starts with are broad
-    on purpose: this is for the overall balance, not for fixing one note.
+    notes above it. The bands tilt the balance: the low shelf adds or takes weight, the bells bring a range forward or
+    back (warmth, body, presence), the high shelf brightens or softens. The ones a piece starts with (EQ_BANDS) are
+    broad on purpose: this is for the overall balance, not for fixing one note.
 
     Technically, in this order:
       low cut     2nd-order Butterworth high-pass at low_cut_hz (40, 60 or 80): -3 dB there, 12 dB per octave below.
                   At 40 Hz it takes 0.6 dB off a cello's low C (65 Hz) and 2.8 dB off a double bass's low E (41 Hz);
                   at 80 Hz, 5 dB off the cello's low C.
       low_shelf   half of gain_db at hz, nearly all of it an octave below (slope 0.7 unless the band gives one)
-      bell        the full gain_db at hz, Q 0.7 (about two octaves wide) unless the band gives one
+      bell        the full gain_db at hz, with the band's Q (EQ_BANDS: 1, about 1.4 octaves wide; 0.7 if it gives none)
       high_shelf  half of gain_db at hz, nearly all of it an octave above
     A band at -g dB exactly undoes the same band at +g, which the page uses to play a variant made with another EQ.
     Each runs forwards only (sosfilt), so its phase shift is that of the analogue filter it models.

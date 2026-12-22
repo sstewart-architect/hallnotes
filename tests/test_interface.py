@@ -430,11 +430,20 @@ def test_eq_tab_live_listening_and_reset(app):
     from hallnotes.dsp import master as M
     app.js("showTab('eq')")
     app.page.select_option("#tab-eq select[aria-label='Low cut']", "40")
-    box = "#tab-eq input[aria-label='High gain']"
-    app.page.fill(box, "9")
-    app.page.locator(box).dispatch_event("change")
+    fader = "#tab-eq input[aria-label='High gain']"
+    app.page.fill(fader, "6")
+    app.page.locator(fader).dispatch_event("change")
     c = app.js("S.cfg")
-    assert c["low_cut_hz"] == 40 and [b["gain_db"] for b in c["eq"]] == [0, 0, 6] and app.page.input_value(box) == "6"
+    assert c["low_cut_hz"] == 40 and [b["gain_db"] for b in c["eq"]] == [0, 0, 0, 0, 6] and len(c["eq"]) == 5
+    assert app.page.locator("#tab-eq .eq-fader").count() == 5
+    app.page.locator("#tab-eq input[aria-label='Low mid gain']").dblclick()      # a double-click: back to 0
+    assert app.js("S.cfg.eq[1].gain_db") == 0
+    hz = "#tab-eq input[aria-label='Middle frequency']"
+    app.page.fill(hz, "1200")
+    app.page.locator(hz).dispatch_event("change")
+    assert app.js("S.cfg.eq[2].hz") == 1200
+    app.page.fill(hz, "1000")
+    app.page.locator(hz).dispatch_event("change")
     assert "low cut 40 Hz" in app.js("summary(S.cfg)") and "EQ high +6" in app.js("summary(S.cfg)")
     assert "eq" not in app.js("Object.keys(soundOf(S.cfg))") and "low_cut_hz" not in app.js("Object.keys(soundOf(S.cfg))")
     assert app.page.locator("#eq-curve").count() == 1
@@ -447,7 +456,7 @@ def test_eq_tab_live_listening_and_reset(app):
     assert app.js("eqLevelDb(liveSections(48000).sections, 48000)") > 0.5   # turned down by what it adds
     app.js("S.variants = [{ label: 'A', cfg: clone(S.cfg) }]; S.active = 0")
     assert app.js("liveSections(48000).sections.length") == 0       # a variant with this EQ already has it
-    app.js("S.variants[0].cfg.eq[2].gain_db = 2; S.variants[0].cfg.low_cut_hz = 60")
+    app.js("S.variants[0].cfg.eq[4].gain_db = 2; S.variants[0].cfg.low_cut_hz = 60")
     assert app.js("liveSections(48000).sections.length") == 3       # +6 played, its +2 undone, our low cut
     assert "60 Hz low cut" in app.js("liveSections(48000).note")
     app.js("S.active = -1; S.variants = []; renderVariants(); renderEq()")
@@ -458,4 +467,5 @@ def test_eq_tab_live_listening_and_reset(app):
     c = app.js("S.cfg")
     assert c["low_cut_hz"] is None and c["eq"] == [] and app.js("isFlatEq(S.cfg)")
     assert app.page.is_disabled("#tab-eq button:text-is('Reset to flat')")
-    assert app.js("eqBands({ tone_high_db: 2 })[2].gain_db") == 2     # a variant or project from 0.6.6
+    old = app.js("eqBands({ tone_high_db: 2 })")                     # a variant or project from 0.6.6: its 3 bands
+    assert [b["hz"] for b in old] == [150, 1000, 5000] and old[2]["gain_db"] == 2

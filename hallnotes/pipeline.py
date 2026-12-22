@@ -103,12 +103,12 @@ def normalize(cfg):
 
 
 def _old_tone(c):
-    """Settings from 0.6.6 kept the EQ as three named gains (tone_low_db, tone_mid_db, tone_high_db, for the bands now in
-    master.EQ_BANDS): turn them into the list of bands, unless the settings already have one. Changes c in place."""
+    """Settings from 0.6.6 kept the EQ as three named gains (tone_low_db, tone_mid_db, tone_high_db, for the bands in
+    master.TONE_066_BANDS): turn them into the list of bands, unless the settings already have one. Changes c in place."""
     old = {k: c.pop(k) for k in ("tone_low_db", "tone_mid_db", "tone_high_db") if k in c}
     if any(old.values()) and not c.get("eq"):
         c["eq"] = [dict(b, gain_db=float(old.get(k) or 0)) for b, k in
-                   zip(M.EQ_BANDS, ("tone_low_db", "tone_mid_db", "tone_high_db"))]
+                   zip(M.TONE_066_BANDS, ("tone_low_db", "tone_mid_db", "tone_high_db"))]
 
 
 def _key(*parts):

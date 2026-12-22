@@ -21,8 +21,12 @@
 // second-order section [b0, b1, b2, 1, a1, a2], played with an IIRFilterNode at the audio context's sample rate.
 
 // ---------- the filters ----------
-const EQ_NAMES = { low_shelf: "Low", bell: "Middle", high_shelf: "High" };
-const EQ_KIND = { low_shelf: "below", bell: "around", high_shelf: "above" };   // a shelf, a bell, a shelf
+// A band's name: by its place among the five a piece starts with, or by its kind for 0.6.6's three.
+const EQ_FIVE = ["Low", "Low mid", "Middle", "High mid", "High"];
+function bandName(bands, i) {
+  if (bands.length === EQ_FIVE.length) return EQ_FIVE[i];
+  return { low_shelf: "Low", high_shelf: "High" }[bands[i].type] || (bands.length === 3 ? "Middle" : `Band ${i + 1}`);
+}
 function shelfSection(sr, fc, g, high, S) {
   const A = 10 ** (g / 40), w = 2 * Math.PI * fc / sr, cw = Math.cos(w);
   const al = Math.sin(w) / 2 * Math.sqrt((A + 1 / A) * (1 / S - 1) + 2), sq = 2 * Math.sqrt(A) * al, sg = high ? 1 : -1;
@@ -49,7 +53,8 @@ function bandSection(sr, b, sign = 1) {
 function eqBands(c) {
   if (c && c.eq && c.eq.length) return c.eq;
   const old = c ? [c.tone_low_db, c.tone_mid_db, c.tone_high_db] : [];
-  return eqInfo().bands.map((b, i) => Object.assign({}, b, { gain_db: old[i] || 0 }));
+  if (old.some((g) => g)) return (eqInfo().tone_066 || []).map((b, i) => Object.assign({}, b, { gain_db: old[i] || 0 }));
+  return eqInfo().bands.map((b) => Object.assign({}, b));
 }
 const isFlatEq = (c) => !c.low_cut_hz && eqBands(c).every((b) => !b.gain_db);
 function eqSections(sr, c) {
@@ -80,41 +85,54 @@ const EQ_HELP = {
   "Low cut": "Takes away rumble below the music: ventilation, traffic, the stage. Below the frequency chosen the sound " +
     "falls away gently (12 dB per octave). 40 Hz takes 0.6 dB off a cello's low C and 2.8 dB off a double bass's low E; " +
     "60 and 80 Hz reach further into the bass. Suggested at 40 Hz when the analysis finds a lot of rumble.",
-  "Low": "Lifts or lowers everything below the frequency (150 Hz to start with), from -6 to +6 dB: more warmth, or less boom.",
-  "Middle": "Lifts or lowers a broad band around the frequency (1 kHz to start with), about two octaves wide, from -6 to " +
-    "+6 dB: the body of most instruments and voices. Lower it a little for a boxy room.",
-  "High": "Lifts or lowers everything above the frequency (5 kHz to start with), from -6 to +6 dB: brightness, or less " +
-    "edge. Air above 10 kHz, in Settings, stays as it is.",
+  "Bands": "Each fader lifts or lowers a range of pitch, from -6 to +6 dB; 0 changes nothing, and a double-click puts a " +
+    "fader back to 0. The frequency under it moves the range.\n" +
+    "Low (a shelf: everything below 100 Hz): weight, or less boom.\n" +
+    "Low mid (around 300 Hz): warmth, or less mud in a boomy hall.\n" +
+    "Middle (around 1 kHz): the body of most instruments and voices; lower it a little for a boxy room.\n" +
+    "High mid (around 3 kHz): presence, the bow, breath and consonants; lower it for harshness.\n" +
+    "High (a shelf: everything above 8 kHz): brightness, or less edge. Air in Settings, above 10 kHz, stays as it is.\n" +
+    "Small steps, 1 or 2 dB, are usually enough.",
 };
-// A band changed: the whole list is written into the settings, so a flat piece gets the starting bands.
-function setBand(i, key, value) {
+// A band changed: the whole list is written into the settings (an untouched, flat EQ is stored as an empty list).
+function setBand(i, key, value, done = true) {
   const bands = eqBands(S.cfg).map((b) => Object.assign({}, b));
   bands[i][key] = value;
-  S.cfg.eq = bands.every((b) => !b.gain_db) && bands.every((b, j) => b.hz === eqInfo().bands[j]?.hz) ? [] : bands;
+  const start = eqInfo().bands;
+  S.cfg.eq = bands.length === start.length && bands.every((b, j) => !b.gain_db && b.hz === start[j].hz) ? [] : bands;
   delete S.cfg.tone_low_db; delete S.cfg.tone_mid_db; delete S.cfg.tone_high_db;
-  eqChanged();
+  if (done) eqChanged();
+  else { drawEqCurve(); liveEq(true); }   // while a fader moves: hear and see it, keep the fader under the mouse
 }
 function eqChanged() { markDirty(); renderEq(); liveEq(true); }
 function resetEq() { S.cfg.low_cut_hz = null; S.cfg.eq = []; eqChanged(); }
+// One fader: its value on top, the upright slider (up is louder), its name, and its frequency.
+function fader(bands, i) {
+  const b = bands[i], name = bandName(bands, i), fmtDb = (v) => `${v > 0 ? "+" : ""}${v}`;
+  const val = h("div", { class: "eq-val" }, fmtDb(b.gain_db));
+  const slider = h("input", { type: "range", min: -6, max: 6, step: 0.5, value: b.gain_db, "aria-label": `${name} gain`,
+    title: `${name}: ${b.type === "bell" ? "around" : b.type === "low_shelf" ? "below" : "above"} ${b.hz} Hz. Double-click for 0.`,
+    oninput: (e) => { val.textContent = fmtDb(+e.target.value); setBand(i, "gain_db", +e.target.value, false); },
+    onchange: (e) => setBand(i, "gain_db", +e.target.value),
+    ondblclick: () => setBand(i, "gain_db", 0) });
+  const hz = h("input", { type: "number", min: 20, max: 20000, step: 10, value: b.hz, "aria-label": `${name} frequency`,
+    onchange: (e) => { const v = Math.max(20, Math.min(20000, Math.round(parseFloat(e.target.value) || b.hz))); e.target.value = v; setBand(i, "hz", v); } });
+  return h("div", { class: "eq-fader" }, val, slider, h("div", { class: "eq-name" }, name), hz, h("div", { class: "muted eq-unit" }, "Hz"));
+}
 function renderEq() {
   const el = $("#tab-eq");
   if (!el) return;
   el.innerHTML = "";
   if (!S.a) return;
-  const c = S.cfg, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const num = (value, label, step, lo, hi, set) => h("input", { type: "number", class: "narrow", step, min: lo, max: hi,
-    "aria-label": label, value, onchange: (e) => {
-      const v = clamp(Math.round((parseFloat(e.target.value) || 0) / step) * step, lo, hi); e.target.value = v; set(v);
-    } });
+  const c = S.cfg, bands = eqBands(c);
   const f = (label, ...kids) => infoField(label, EQ_HELP[label], null, kids);
   el.append(h("p", { class: "muted" }, "Shapes the tone of this piece, after room reduction and before the hall. It is " +
       "separate from the sound profile: choosing a profile never changes it. While anything plays you hear it at once."),
     f("Low cut", h("select", { "aria-label": "Low cut", onchange: (e) => { c.low_cut_hz = e.target.value === "off" ? null : +e.target.value; eqChanged(); } },
       ...["off", ...eqInfo().low_cuts].map((v) => h("option", { value: v, selected: String(c.low_cut_hz ?? "off") === String(v) }, v === "off" ? "off" : `${v} Hz`)))),
-    ...eqBands(c).map((b, i) => f(EQ_NAMES[b.type] || b.type,
-      num(b.gain_db, `${EQ_NAMES[b.type]} gain`, 0.5, -6, 6, (v) => setBand(i, "gain_db", v)), h("span", { class: "muted" }, `dB ${EQ_KIND[b.type]}`),
-      num(b.hz, `${EQ_NAMES[b.type]} frequency`, 10, 20, 20000, (v) => setBand(i, "hz", v)), h("span", { class: "muted" }, "Hz"))),
-    h("canvas", { id: "eq-curve", class: "eq-curve", width: 600, height: 180, "aria-label": "The EQ's response, from 20 Hz to 20 kHz" }),
+    h("canvas", { id: "eq-curve", class: "eq-curve", width: 600, height: 160, "aria-label": "The EQ's response, from 20 Hz to 20 kHz" }),
+    f("Bands"),
+    h("div", { class: "eq-faders" }, ...bands.map((_, i) => fader(bands, i))),
     h("div", { class: "row" },
       h("button", { class: "small", disabled: isFlatEq(c), title: "No low cut and every band at 0 dB: no effect at all", onclick: resetEq }, "Reset to flat"),
       h("button", { id: "eq-bypass", class: `small ${S.eqBypass ? "on" : ""}`, "aria-pressed": String(!!S.eqBypass),

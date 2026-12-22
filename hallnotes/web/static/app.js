@@ -1438,7 +1438,8 @@ const nRepairs = (n) => (n === 1 ? "1 repair" : `${n} repairs`);
 function summary(c) {
   const dn = c.denoise == null ? "no room reduction" : `room ${typeof c.denoise === "string" ? c.denoise : "custom"}${c.opening ? ` + opening ${c.opening.over_db} dB` : ""}`;
   const rv = c.reverb_wet_db == null ? "no reverb" : `reverb ${c.reverb_wet_db}`;
-  const eqs = eqBands(c).filter((b) => b.gain_db).map((b) => `${(EQ_NAMES[b.type] || b.type).toLowerCase()} ${b.gain_db > 0 ? "+" : ""}${b.gain_db}`);
+  const eqb = eqBands(c), eqs = eqb.map((b, i) => [b, bandName(eqb, i)]).filter(([b]) => b.gain_db)
+    .map(([b, n]) => `${n.toLowerCase()} ${b.gain_db > 0 ? "+" : ""}${b.gain_db}`);
   return [dn, c.low_cut_hz ? `low cut ${c.low_cut_hz} Hz` : null, eqs.length ? `EQ ${eqs.join(" ")}` : null, rv,
     c.air_db ? `air +${c.air_db}` : "no air", c.widen_db ? `width +${c.widen_db}` : null,
     c.compress ? `comp ${c.compress.ratio}:1` : null, c.ride ? `ride ${c.ride.thr_db}/${c.ride.ratio}` : null,

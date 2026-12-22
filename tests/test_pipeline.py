@@ -1017,9 +1017,11 @@ def test_open_url_opens_only_a_new_hallnotes_issue(monkeypatch):
 
 
 # ---------- EQ (the EQ tab) ----------
-def bands(low=0.0, mid=0.0, high=0.0):
+def bands(*gains, start=None):
+    """The starting bands (master.EQ_BANDS, or another list) with these gains, in order; missing ones at 0 dB."""
     from hallnotes.dsp import master as M
-    return [dict(b, gain_db=g) for b, g in zip(M.EQ_BANDS, (low, mid, high))]
+    start = start or M.EQ_BANDS
+    return [dict(b, gain_db=float(gains[i]) if i < len(gains) else 0.0) for i, b in enumerate(start)]
 
 
 def test_flat_eq_changes_nothing():
@@ -1033,21 +1035,25 @@ def test_flat_eq_changes_nothing():
 
 @pytest.mark.parametrize("sr", [44100, 48000, 96000])
 def test_each_eq_band_changes_its_own_range(sr):
-    """Each starting band reaches about its full gain in its own range and leaves the others within a fraction of a dB;
-    a band at -g undoes the same band at +g exactly; the low cut is -3 dB at its frequency."""
+    """Each of the five starting bands reaches about its full gain in its own range and leaves distant ranges within a
+    0.15 dB; a shelf is at half its gain at its frequency; a band at -g undoes the same band at +g exactly; the low
+    cut is -3 dB at its frequency."""
     from scipy.signal import sosfreqz
     from hallnotes.dsp import master as M
-    def gain(f, low_cut=None, **kw):
-        _, h = sosfreqz(M.eq_sos(sr, low_cut, bands(**kw)), worN=np.array([float(f)]), fs=sr)
+    def gain(f, *gains, low_cut=None):
+        _, h = sosfreqz(M.eq_sos(sr, low_cut, bands(*gains)), worN=np.array([float(f)]), fs=sr)
         return 20 * np.log10(abs(h[0]))
     for db in (6.0, -6.0):
-        assert gain(40, low=db) == pytest.approx(db, abs=0.3) and abs(gain(3000, low=db)) < 0.1
-        assert gain(1000, mid=db) == pytest.approx(db, abs=0.05)
-        assert abs(gain(40, mid=db)) < 0.1 and abs(gain(15000, mid=db)) < 0.15
-        assert gain(15000, high=db) == pytest.approx(db, abs=0.3) and abs(gain(300, high=db)) < 0.1
-        assert gain(150, low=db) == pytest.approx(db / 2, abs=0.1) and gain(5000, high=db) == pytest.approx(db / 2, abs=0.1)
+        assert gain(30, db) == pytest.approx(db, abs=0.5) and gain(100, db) == pytest.approx(db / 2, abs=0.1)
+        assert abs(gain(1000, db)) < 0.1
+        for i, hz, far in ((1, 300, (30, 3000)), (2, 1000, (60, 16000)), (3, 3000, (150, 20000))):
+            g = [0.0] * 5; g[i] = db
+            assert gain(hz, *g) == pytest.approx(db, abs=0.05) and all(abs(gain(f, *g)) < 0.15 for f in far)
+        top = min(16000, 0.4 * sr)
+        assert gain(top, 0, 0, 0, 0, db) == pytest.approx(db, abs=1.0) and abs(gain(1000, 0, 0, 0, 0, db)) < 0.1   # most of it an octave up
+        assert gain(8000, 0, 0, 0, 0, db) == pytest.approx(db / 2, abs=0.1)
     f = np.geomspace(20, 20000, 60)
-    _, h = sosfreqz(np.vstack([M.eq_sos(sr, None, bands(4, -3, 2)), M.eq_sos(sr, None, bands(-4, 3, -2))]), worN=f, fs=sr)
+    _, h = sosfreqz(np.vstack([M.eq_sos(sr, None, bands(4, -3, 2, 1, -2)), M.eq_sos(sr, None, bands(-4, 3, -2, -1, 2))]), worN=f, fs=sr)
     assert np.abs(20 * np.log10(np.abs(h))).max() < 1e-9
     assert gain(40, low_cut=40) == pytest.approx(-3.0, abs=0.05)
     assert gain(65, low_cut=40) == pytest.approx(-0.6, abs=0.1) and gain(20, low_cut=40) < -12
@@ -1057,6 +1063,7 @@ def test_eq_is_checked():
     """Only the low cuts offered and bands of a known type, 20 Hz to 20 kHz and -12 to +12 dB, can be rendered."""
     from hallnotes.dsp import master as M
     M.check_eq(60, bands(2) + [{"type": "bell", "hz": 3000, "gain_db": -12, "q": 2.0}])
+    assert len(M.EQ_BANDS) == 5 and [b["type"] for b in M.EQ_BANDS] == ["low_shelf", "bell", "bell", "bell", "high_shelf"]
     for low_cut, b in ((50, []), (None, [{"type": "notch", "hz": 100, "gain_db": 1}]),
                        (None, [{"type": "bell", "hz": 10, "gain_db": 1}]), (None, [{"type": "bell", "hz": 100, "gain_db": 13}]),
                        (None, [{"type": "bell", "hz": 100, "gain_db": True}]), (None, [{"type": "bell", "hz": 100, "gain_db": 1, "q": 0}])):
@@ -1081,16 +1088,18 @@ def test_eq_is_in_the_master(raw):
     base = {"src": raw, "denoise": None, "reverb_wet_db": None, "air_db": 0, "music": None, "fade_in": 0}
     flat, _, _ = pipeline._prelimit(pipeline.normalize(base))
     zero, _, _ = pipeline._prelimit(pipeline.normalize(dict(base, low_cut_hz=None, eq=bands())))
-    bright, _, _ = pipeline._prelimit(pipeline.normalize(dict(base, eq=bands(high=6.0))))
+    bright, _, _ = pipeline._prelimit(pipeline.normalize(dict(base, eq=bands(0, 0, 0, 0, 6.0))))
+    from hallnotes.dsp import master as M
+    tone, _, _ = pipeline._prelimit(pipeline.normalize(dict(base, eq=bands(0, 0, 6.0, start=M.TONE_066_BANDS))))
     old, _, _ = pipeline._prelimit(pipeline.normalize(dict(base, tone_low_db=0, tone_mid_db=0.0, tone_high_db=6.0)))
-    assert np.array_equal(flat, zero) and np.array_equal(bright, old)
+    assert np.array_equal(flat, zero) and np.array_equal(tone, old)
     sr = sf.info(raw).samplerate
     def tilt(y):   # amplitude above 8 kHz against below 2 kHz: the loudness gain changes both alike
         f, m = np.fft.rfftfreq(len(y), 1 / sr), np.abs(np.fft.rfft(y[:, 0]))
         return m[f > 8000].sum() / m[(f > 50) & (f < 2000)].sum()
     assert tilt(bright) > 1.6 * tilt(flat)     # +6 dB is 2x in amplitude
     c = pipeline.normalize({"src": raw, "tone_low_db": 2.0})
-    assert "tone_low_db" not in c and c["eq"][0]["gain_db"] == 2.0 and c["eq"][2]["gain_db"] == 0
+    assert "tone_low_db" not in c and [(b["hz"], b["gain_db"]) for b in c["eq"]] == [(150, 2.0), (1000, 0), (5000, 0)]
     assert pipeline.normalize({"src": raw, "tone_low_db": 0})["eq"] == []
 
 
