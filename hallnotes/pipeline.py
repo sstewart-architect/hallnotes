@@ -8,7 +8,7 @@ loudness. Each step is kept, so when you change the reverb, the slow first steps
 recording is only ever read.
 
     RAW --[1 repairs]--> repaired --[2 room reduction + opening]--> cleaned
-        --[3 trim, fades/duck, tone, reverb, compression, air, width, loudness, limiter]--> master
+        --[3 trim, fades/duck, EQ, reverb, compression, air, width, loudness, limiter]--> master
 
 Stages 1 and 2 are slow and cached (memory + disk), keyed by the settings they depend on, so
 changing reverb or loudness only re-runs stage 3.
@@ -75,10 +75,8 @@ DEFAULTS = {
     "compress": None,         # {"thr_db": -36, "ratio": 2}
     "ride": None,             # {"thr_db": -26, "ratio": 1.8} downward-only, before loudness
     "air_db": 1.5,
-    "low_cut_hz": None,       # Tone: null = off, else a high-pass at this frequency (40, 60 or 80 in the app)
-    "tone_low_db": 0.0,       # Tone: low shelf at 150 Hz, -6 to +6
-    "tone_mid_db": 0.0,       # Tone: bell at 1 kHz
-    "tone_high_db": 0.0,      # Tone: high shelf at 5 kHz
+    "low_cut_hz": None,       # EQ: null = off, else a high-pass at 40, 60 or 80 Hz
+    "eq": [],                 # EQ: bands [{"type": "low_shelf"|"bell"|"high_shelf", "hz", "gain_db"}]; see dsp/master.eq
     "widen_db": 0,
     "target_lufs": -19.0,
     "ceiling_db": -1.3,
@@ -97,10 +95,20 @@ def normalize(cfg):
     pre_roll, if given, decides where the master starts, and replaces the start and end in `trim`."""
     c = copy.deepcopy(DEFAULTS)
     c.update(copy.deepcopy(cfg or {}))
+    _old_tone(c)
     if c["pre_roll"] is not None:   # the master starts pre_roll s before the music; the fade-out decides the end
         head = (c["music"] or [0.0])[0] - float(c["pre_roll"])
         c["trim"] = [round(head, 6), None] if head > 0 else None
     return c
+
+
+def _old_tone(c):
+    """Settings from 0.6.6 kept the EQ as three named gains (tone_low_db, tone_mid_db, tone_high_db, for the bands now in
+    master.EQ_BANDS): turn them into the list of bands, unless the settings already have one. Changes c in place."""
+    old = {k: c.pop(k) for k in ("tone_low_db", "tone_mid_db", "tone_high_db") if k in c}
+    if any(old.values()) and not c.get("eq"):
+        c["eq"] = [dict(b, gain_db=float(old.get(k) or 0)) for b, k in
+                   zip(M.EQ_BANDS, ("tone_low_db", "tone_mid_db", "tone_high_db"))]
 
 
 def _key(*parts):
@@ -275,7 +283,7 @@ def _prelimit(c):
     """
     sr = sf.info(c["src"]).samplerate
     y, _ = stage_clean(c, sr)
-    _stage("fades, tone, reverb, air and width")
+    _stage("fades, EQ, reverb, air and width")
     y = y.copy()
     raw_dur = len(y) / sr
     if c["fade_out"] and c["fade_out"][1] is None:  # null end = end of the file
@@ -290,7 +298,7 @@ def _prelimit(c):
     music = sh(c["music"]) or [0.0, dur]
     music = [max(0.0, music[0]), min(dur, music[1])]
     y = M.fades(y, sr, c["fade_in"], sh(c["fade_out"]), sh(c["duck"]))
-    y = M.tone(y, sr, c["low_cut_hz"], c["tone_low_db"], c["tone_mid_db"], c["tone_high_db"])   # flat: unchanged
+    y = M.eq(y, sr, c["low_cut_hz"], c["eq"])   # flat: unchanged
     if c["reverb_wet_db"] is not None:
         y = M.reverb(y, sr, c["reverb_wet_db"], music, rt60=c["reverb_rt60"])
     else:

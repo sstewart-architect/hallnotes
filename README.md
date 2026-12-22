@@ -235,7 +235,7 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
 ## The processing chain
 
 ```
-RAW ──1 repairs──▶ ──2 room reduction (+ quiet-opening pass)──▶ ──3 head cut · fades/applause duck · tone · hall reverb ·
+RAW ──1 repairs──▶ ──2 room reduction (+ quiet-opening pass)──▶ ──3 head cut · fades/applause duck · EQ · hall reverb ·
      (cached)          (cached)                                     air shelf · width · loudness · true-peak limiter
 ```
 
@@ -244,8 +244,11 @@ only re-runs stage 3: about 15–20 seconds for a 4-minute piece.
 
 - **Room reduction** is a slow 1/3-octave band expander. It does not use per-bin spectral gating, which
   flickers between notes and sounds "underwater" on strings.
-- **Tone** is a low cut (off, 40, 60 or 80 Hz, 12 dB per octave) and three broad bands from -6 to +6 dB: a low shelf
-  at 150 Hz, a bell at 1 kHz and a high shelf at 5 kHz. Flat by default, and then skipped entirely. A 40 Hz low cut is
+- **EQ** (its own tab) is a low cut (off, 40, 60 or 80 Hz, 12 dB per octave) and a list of bands, starting with three
+  broad ones from -6 to +6 dB: a low shelf at 150 Hz, a bell at 1 kHz and a high shelf at 5 kHz, each frequency
+  adjustable. It belongs to the piece, not to a sound profile. Flat by default, and then skipped entirely. While anything
+  plays, a change is heard at once (the same filters in the browser, level-matched, with **Bypass**); live it comes after
+  the hall and limiter, so render to hear it exactly. A 40 Hz low cut is
   suggested when the sound below 40 Hz during the music is more than -30 dB against the music's total (a preference).
 - **Reverb** is a synthetic hall (RT60 2.1 s, 22 ms predelay). Nothing below 180 Hz feeds it.
 - **No compression by default**, because it lifts the room noise in quiet passages. A downward-only "ride"
@@ -270,8 +273,8 @@ and takes them as minutes:seconds, like the waveform.
 ## Sound profiles and defaults
 
 Each piece's **Sound profile** box (Settings tab) holds the values a profile controls: room reduction, opening
-reduction, reverb, air, tone (low cut and three bands), width, downward ride and loudness. Its **Profile** menu says
-where they come from:
+reduction, reverb, air, width, downward ride and loudness (the EQ belongs to the piece, in its own tab). Its
+**Profile** menu says where they come from:
 
 - **My defaults**: what every new piece starts with.
 - **A preset**: a built-in profile for a kind of sound (below).

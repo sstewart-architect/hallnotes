@@ -96,7 +96,8 @@ async function init() {
   $(".brand").title = `Hallnotes ${S.version}`;
   S.presets = info.repair_presets;
   S.repairValues = info.repair_values;   // what Adjust starts from (server._repair_values)
-  S.repairSaved = info.repair_saved || {};   // your repair presets (Adjust > Save as repair preset…)
+  S.repairSaved = info.repair_saved || {};
+  S.eqInfo = info.eq;   // the bands a piece starts with in the EQ tab (dsp/master.EQ_BANDS)   // your repair presets (Adjust > Save as repair preset…)
   S.defaults = info.defaults || {};
   S.prefs = await api("/api/prefs");   // {prefs, defaults, path, presets}: the Preferences dialog and Sound preset
   HELP["Profile"] = HELP["Profile"].replace("PRESET_ABOUTS",
@@ -115,7 +116,7 @@ async function init() {
   renderWelcome(f.files.length);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   $("#analyze").onclick = analyze;
-  setupWaveView(); setupWaveMouse(); setupPlayer();
+  setupWaveView(); setupWaveMouse(); setupPlayer(); setupEq();
   $("#btn-preview").onclick = renderPreview;
   $("#btn-orig").onclick = () => playClip(S.sel[0], S.sel[1], 0);
   fmtBoxes().forEach((b) => b.addEventListener("change", () => { $("#btn-export").disabled = !chosenFormats().length; markDirty(); }));
@@ -195,7 +196,7 @@ async function analyze() {
   });
 }
 
-function refresh() { renderRecs(); renderSettings(); renderRepairs(); renderNoises(); renderAnalysis(); drawWave(); markDirty(); }
+function refresh() { renderRecs(); renderSettings(); renderEq(); liveEq(); renderRepairs(); renderNoises(); renderAnalysis(); drawWave(); markDirty(); }
 
 // ---------- project ----------
 // The project saves itself: a change marks it dirty and it is saved a moment later (one save for a burst of
@@ -537,26 +538,6 @@ function tnum(obj, key, idx, opts = {}) {
 function toggle(label, on, onChange) {
   return h("label", { class: "chk" }, h("input", { type: "checkbox", checked: on, onchange: (e) => { onChange(e.target.checked); renderSettings(); drawWave(); } }), label);
 }
-// The Tone group (dsp/master.tone), in Settings and in the Defaults dialog: a low cut, and Low, Middle and High from
-// -6 to +6 dB. Flat puts all of them back to off.
-const TONE_KEYS = [["tone_low_db", "low", "below about 150 Hz"], ["tone_mid_db", "middle", "around 1 kHz"],
-  ["tone_high_db", "high", "above about 5 kHz"]];
-const isFlat = (o) => !o.low_cut_hz && TONE_KEYS.every(([k]) => !o[k]);
-function lowCutSelect(o, after) {
-  return h("select", { "aria-label": "Low cut", onchange: (e) => { o.low_cut_hz = e.target.value === "off" ? null : +e.target.value; after(); } },
-    ...["off", 40, 60, 80].map((v) => h("option", { value: v, selected: String(o.low_cut_hz ?? "off") === String(v) }, v === "off" ? "off" : `${v} Hz`)));
-}
-// One row per band ("Tone low", "Tone middle", "Tone high"), made with the caller's row function (field or pf); the
-// last one has the Flat button.
-function toneRows(o, row, flatten) {
-  return TONE_KEYS.map(([k, label, where], i) => row(`Tone ${label}`, h("input", { type: "number", step: 0.5, min: -6, max: 6,
-      "aria-label": `Tone ${label}`, value: o[k] ?? 0, onchange: (e) => {
-        const v = Math.max(-6, Math.min(6, Math.round((parseFloat(e.target.value) || 0) * 2) / 2));
-        o[k] = v; e.target.value = v;
-      } }), h("span", { class: "muted" }, `dB ${where}`),
-    i === 2 ? h("button", { type: "button", class: "small", disabled: isFlat(o), title: "Low cut off and all three bands at 0 dB",
-      onclick: () => { o.low_cut_hz = null; TONE_KEYS.forEach(([key]) => { o[key] = 0; }); flatten(); } }, "Flat") : null));
-}
 // What each setting does and how, shown by its "i" button.
 const HELP = {
   "Title": "The title written into the MP3 and website MP3 tags, which music players show. The WAV files have no tags, and " +
@@ -592,15 +573,6 @@ const HELP = {
     "measured over the music span. Nothing below 180 Hz feeds it, so the bass stays clear. RT60 is how long the hall takes to " +
     "die away (60 dB quieter), 2.1 s by default.",
   "Air shelf 10 kHz": "Raises everything above about 10 kHz by this many dB, for the openness distant microphones lose. 0 is off.",
-  "Low cut": "Takes away rumble below the music: ventilation, traffic, the stage. Below the frequency chosen the sound " +
-    "falls away gently (12 dB per octave). 40 Hz takes 0.6 dB off a cello's low C and 2.8 dB off a double bass's low E; " +
-    "60 and 80 Hz reach further into the bass. Off by default; suggested when the analysis finds a lot of rumble.",
-  "Tone low": "Lifts or lowers everything below about 150 Hz, from -6 to +6 dB: more warmth, or less boom. 0 changes " +
-    "nothing. Broad on purpose, like the tone controls of a good amplifier: for the whole recording, not one note.",
-  "Tone middle": "Lifts or lowers a broad band around 1 kHz, from -6 to +6 dB: the body of most instruments and voices. " +
-    "Lower it a little for a boxy or honky room. 0 changes nothing.",
-  "Tone high": "Lifts or lowers everything above about 5 kHz, from -6 to +6 dB: brightness, or less edge. Air above " +
-    "10 kHz stays as it is. 0 changes nothing. Flat puts all three bands and the low cut back to off.",
   "Width (side)": "Widens a narrow, near-mono recording: the difference between left and right (the side) is raised by this many dB " +
     "above 150 Hz, so the bass stays centred. 0 is off. Use it only when the recording sounds mono.",
   "Compression": "Evens out loud and soft passages by turning down whatever is above the threshold, by the ratio. Off by default: " +
@@ -650,8 +622,6 @@ function renderSettings() {
       ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
       rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null, h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: "2.1" })),
     field("Air shelf 10 kHz", num(c, "air_db", null, 0.5), h("span", { class: "muted" }, "dB")),
-    field("Low cut", lowCutSelect(c, () => renderSettings())),
-    ...toneRows(c, field, () => { markDirty(); renderSettings(); }),
     field("Width (side)", num(c, "widen_db", null, 0.5), h("span", { class: "muted" }, "dB above 150 Hz")),
     field("Downward ride", toggle("on (keeps quiet parts, lowers peaks)", !!c.ride, (on) => c.ride = on ? keptOr("ride", { thr_db: -26, ratio: 1.8 }) : null)),
     c.ride ? field("", h("span", { class: "muted" }, "thr"), num(c.ride, "thr_db", null, 1), h("span", { class: "muted" }, "ratio"), num(c.ride, "ratio", null, 0.1)) : null,
@@ -709,11 +679,9 @@ function setOptions(selected) {
   return [...sets.filter(([, p]) => p.defaults).map(opt), h("optgroup", { label: "Presets" }, ...sets.filter(([, p]) => p.builtin).map(opt)),
     mine.length ? h("optgroup", { label: "Your profiles" }, ...mine.map(opt)) : null];
 }
-const SET_KEYS = ["denoise", "opening", "reverb_wet_db", "air_db", "widen_db", "ride", "target_lufs", "ceiling_db",
-  "low_cut_hz", "tone_low_db", "tone_mid_db", "tone_high_db"];
+const SET_KEYS = ["denoise", "opening", "reverb_wet_db", "air_db", "widen_db", "ride", "target_lufs", "ceiling_db"];
 const SET_NAMES = { denoise: "Room reduction", opening: "Opening reduction", reverb_wet_db: "Reverb", air_db: "Air",
-  widen_db: "Width", ride: "Downward ride", target_lufs: "Loudness target", ceiling_db: "Ceiling", low_cut_hz: "Low cut",
-  tone_low_db: "Tone low", tone_mid_db: "Tone middle", tone_high_db: "Tone high" };
+  widen_db: "Width", ride: "Downward ride", target_lufs: "Loudness target", ceiling_db: "Ceiling" };
 // A set decides whether the opening gets extra reduction and how much (over_db). Where the opening is (its noise
 // region and end time) belongs to the piece, so a piece that already has an opening keeps its times.
 function withSet(cfg, settings) {
@@ -747,8 +715,7 @@ function keepOpening() {
 const openingTimes = () => clone(S.openingKeep) ||
   { region: S.cfg.noise_region || S.a.quietest_second, end: r2((S.a.music_start || 0) + 10) };
 // The part of a setting a set controls, for comparing a piece with a set.
-// A tone band missing from a project saved before Tone existed is flat (0), as in pipeline.DEFAULTS.
-const setPart = (k, v) => (k === "opening" ? (v ? { over_db: v.over_db } : null) : k.startsWith("tone_") ? (v || 0) : (v ?? null));
+const setPart = (k, v) => (k === "opening" ? (v ? { over_db: v.over_db } : null) : (v ?? null));
 const setChanges = (cfg, settings) => SET_KEYS.filter((k) => !same(setPart(k, cfg[k]), setPart(k, settings[k])));
 // Each set worked out for this recording: fetched once per recording, cleared when Preferences change the sets.
 async function setsForPiece() {
@@ -936,12 +903,6 @@ const PREF_HELP = {
   "Reverb": "The synthetic hall added to new projects, in dB of hall relative to the direct sound. Slight is -17, more is -12. " +
     "Off adds none.",
   "Air shelf": "Raises everything above about 10 kHz, for the openness distant microphones lose. 0 is off.",
-  "Low cut": "A low cut for every new project, or off. Off, one is still suggested at 40 Hz for a recording with a lot " +
-    "of rumble: when the sound below 40 Hz during the music is more than the dB given against the music's total.",
-  "Tone low": "Everything below about 150 Hz for new projects, from -6 to +6 dB. 0 changes nothing.",
-  "Tone middle": "A broad band around 1 kHz for new projects, from -6 to +6 dB. 0 changes nothing.",
-  "Tone high": "Everything above about 5 kHz for new projects, from -6 to +6 dB. 0 changes nothing. Flat sets the three " +
-    "bands and the low cut back to off.",
   "Width": "Raises the side (left minus right) above 150 Hz by this many dB, but only for recordings whose left/right " +
     "correlation is above the threshold: those that sound nearly mono. 0 never widens.",
   "Room reduction": "The room-noise reduction suggested for new projects. Light treats hiss above about 900 Hz, up to 6 dB; " +
@@ -955,6 +916,8 @@ const PREF_HELP = {
   "Applause fade": "How long the applause fades out after the duck, before the reverb rings out.",
   "Detected times": "Whether new projects start with the detected music start and end, applause duck and fade-out applied. " +
     "Off: a new project covers the whole file and the detected times wait for you to check and apply them.",
+  "Low cut suggested": "A 40 Hz low cut (in the EQ tab) is suggested for a recording when the sound below 40 Hz during " +
+    "the music is more than this many dB against the music's total. The EQ itself belongs to each piece and starts flat.",
   "Noises listed": "How many of the likeliest noises the Noises tab lists for a recording. Show more adds as many again. " +
     "Changing it applies to recordings you open from now on.",
 };
@@ -965,9 +928,6 @@ const PREF_NOTE = {
   "Downward ride": "Default off. -26 dB and 1.8 kept a quiet opening untouched when a loud piece went to -14.",
   "Reverb": "Default more (-12). Slight for a room with some warmth; off when the hall already sounds right.",
   "Air shelf": "Default +1.5. Up to about 3; more also brings up hiss.",
-  "Low cut": "Default off, suggested above -30 dB: of four concert recordings, only one with clear rumble was above it " +
-    "(-25 dB); the others were at -36 to -50.",
-  "Tone high": "Default flat, as are low and middle.",
   "Width": "Default +3 dB, only above 0.9 correlation (near mono). Wider recordings are left alone.",
   "Room reduction": "Default stronger. Light if stronger makes soft high notes sound dull.",
   "Quiet room": "Default -75 dBFS. Raise it (e.g. -70) to leave more rooms untouched.",
@@ -976,6 +936,8 @@ const PREF_NOTE = {
   "Applause duck": "Default -6 dB.",
   "Applause fade": "Default 5 s; 4 to 6 s sounds natural.",
   "Detected times": "Default off: check the detected times on the waveform first.",
+  "Low cut suggested": "Default -30 dB: of four concert recordings, only one with clear rumble was above it (-25 dB); " +
+    "the others were at -36 to -50.",
   "Noises listed": "Default 15. The list is in order of likelihood, so a longer one adds less likely events.",
 };
 function prefNum(P, key, step, opts = {}) {
@@ -1038,9 +1000,6 @@ function openPrefs() {
         ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
         rv === "custom" ? [prefNum(P, "reverb_wet_db", 0.5, { cls: "narrow" }), unit("dB")] : null),
       pf("Air shelf", prefNum(P, "air_db", 0.5), unit("dB at 10 kHz")),
-      pf("Low cut", lowCutSelect(P, () => redraw()), unit("suggested above"),
-        prefNum(P, "low_cut_suggest_db", 1, { cls: "narrow", label: "Low cut suggested above" }), unit("dB of rumble")),
-      ...toneRows(P, pf, () => redraw()),
       pf("Width", prefNum(P, "widen_db", 0.5, { cls: "narrow" }), unit("dB, when L/R correlation is above"),
         prefNum(P, "widen_corr_above", 0.01, { cls: "narrow", label: "Correlation threshold" })),
       h("h3", {}, "Room noise"),
@@ -1049,6 +1008,8 @@ function openPrefs() {
         ...["off", "light", "stronger"].map((o) => h("option", { value: o, selected: o === (P.denoise_default ?? "off") }, o)))),
       pf("Quiet room", unit("leave alone below"), prefNum(P, "quiet_room_at_target_db", 1, { cls: "narrow" }), unit("dBFS at master level")),
       pf("Opening over", prefNum(P, "opening_over_db", 0.5, { cls: "narrow" }), unit("dB")),
+      pf("Low cut suggested", unit("above"), prefNum(P, "low_cut_suggest_db", 1, { cls: "narrow", label: "Low cut suggested above" }),
+        unit("dB of rumble below 40 Hz")),
       h("h3", {}, "Start and end"),
       pf("Room before music", prefNum(P, "head_room_s", 0.1, { cls: "narrow" }), unit("s")),
       pf("Applause duck", prefNum(P, "duck_db_ensemble", 1, { cls: "narrow" }), unit("dB")),
@@ -1477,8 +1438,8 @@ const nRepairs = (n) => (n === 1 ? "1 repair" : `${n} repairs`);
 function summary(c) {
   const dn = c.denoise == null ? "no room reduction" : `room ${typeof c.denoise === "string" ? c.denoise : "custom"}${c.opening ? ` + opening ${c.opening.over_db} dB` : ""}`;
   const rv = c.reverb_wet_db == null ? "no reverb" : `reverb ${c.reverb_wet_db}`;
-  const tone = TONE_KEYS.filter(([k]) => c[k]).map(([k, l]) => `${l} ${c[k] > 0 ? "+" : ""}${c[k]}`);
-  return [dn, c.low_cut_hz ? `low cut ${c.low_cut_hz} Hz` : null, tone.length ? `tone ${tone.join(" ")}` : null, rv,
+  const eqs = eqBands(c).filter((b) => b.gain_db).map((b) => `${(EQ_NAMES[b.type] || b.type).toLowerCase()} ${b.gain_db > 0 ? "+" : ""}${b.gain_db}`);
+  return [dn, c.low_cut_hz ? `low cut ${c.low_cut_hz} Hz` : null, eqs.length ? `EQ ${eqs.join(" ")}` : null, rv,
     c.air_db ? `air +${c.air_db}` : "no air", c.widen_db ? `width +${c.widen_db}` : null,
     c.compress ? `comp ${c.compress.ratio}:1` : null, c.ride ? `ride ${c.ride.thr_db}/${c.ride.ratio}` : null,
     `${c.target_lufs} LUFS`, nRepairs((c.repairs || []).filter((r) => r.enabled !== false).length)].filter(Boolean).join(" · ");

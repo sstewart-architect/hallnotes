@@ -48,6 +48,7 @@ from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS
                           delete_set, load_ui, save_ui, load_repair_presets, save_repair_preset,
                           delete_repair_preset)
 from .recommend import recommend, preset_settings
+from .dsp import master
 from .dsp.repair import PRESETS as REPAIR_PRESETS, AGGRESSIVE as REPAIR_AGGRESSIVE, apply_repair, decough
 
 AUDIO_EXT = project.AUDIO_EXT
@@ -255,6 +256,7 @@ def info():
             "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
             "repair_values": _repair_values(),
             "repair_saved": load_repair_presets(_repair_presets_path()),
+            "eq": {"bands": master.EQ_BANDS, "slope": master.EQ_SLOPE, "q": master.EQ_Q, "low_cuts": master.LOW_CUTS},
             "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"},
             "ui": load_ui(_ui_path())}
 

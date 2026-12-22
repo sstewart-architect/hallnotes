@@ -36,8 +36,7 @@ Times are seconds in the RAW recording.
 from .preferences import DEFAULT_PREFS
 
 # The piece's settings a sound preset sets (Settings > Sound preset)
-PRESET_SETTINGS = ("denoise", "opening", "widen_db", "reverb_wet_db", "air_db", "ride", "target_lufs", "ceiling_db",
-                   "low_cut_hz", "tone_low_db", "tone_mid_db", "tone_high_db")
+PRESET_SETTINGS = ("denoise", "opening", "widen_db", "reverb_wet_db", "air_db", "ride", "target_lufs", "ceiling_db")
 
 
 def ts(t):
@@ -104,8 +103,7 @@ def _config(a, P, R, sample):
         "music": [a["music_start"], a["music_end"]] if auto else [0.0, round(a["duration"], 2)],
         "widen_db": value("widen"),
         "reverb_wet_db": P["reverb_wet_db"], "air_db": P["air_db"], "compress": None,
-        "low_cut_hz": value("low_cut"),
-        "tone_low_db": P["tone_low_db"], "tone_mid_db": P["tone_mid_db"], "tone_high_db": P["tone_high_db"],
+        "low_cut_hz": value("low_cut"), "eq": [],   # the EQ starts flat; a low cut only if there is rumble
         "ride": dict(P["ride"]) if P["ride"] else None,
         "target_lufs": P["target_lufs"], "ceiling_db": P["ceiling_db"],
         "duck": value("duck") if auto else None, "fade_out": value("fade_out") if auto else None, "repairs": [],
@@ -308,20 +306,18 @@ def _width(a, P):
 def _low_cut(a, P):
     """Whether to cut the rumble below the music.
 
-    In plain words: a low cut (Settings > Tone) takes away what is below the lowest notes: ventilation, traffic, the
-    stage. It is suggested when there is a lot of it during the music; otherwise your preferences decide.
+    In plain words: a low cut (the EQ tab) takes away what is below the lowest notes: ventilation, traffic, the stage.
+    It is suggested when there is a lot of it during the music.
 
-    Technically: a's sub40_in_music_db is the 10-40 Hz share of the music's power. A low cut set in the preferences is
-    kept as it is. Without one, a share above low_cut_suggest_db suggests 40 Hz, the lowest choice, which takes 2.8 dB
-    off a double bass's low E. A recording analysed before this measurement existed gets no suggestion.
+    Technically: a's sub40_in_music_db is the 10-40 Hz share of the music's power. Above low_cut_suggest_db it suggests
+    40 Hz, the lowest choice, which takes 2.8 dB off a double bass's low E. A recording analysed before this
+    measurement existed gets no suggestion.
     """
     sub, thr = a.get("sub40_in_music_db"), P["low_cut_suggest_db"]
     ev = dict(sub40_in_music_db=sub, threshold_db=thr)
-    if P["low_cut_hz"]:
-        return [rec("low_cut", "low_cut_hz", P["low_cut_hz"], f"Low cut at {P['low_cut_hz']:g} Hz: your preferences set one.", ev)]
     if sub is not None and sub > thr:
-        return [rec("low_cut", "low_cut_hz", 40, f"Rumble: the sound below 40 Hz is {sub:g} dB against the music's total, above "
-                    f"your limit of {thr:g} dB. A 40 Hz low cut takes it away and keeps the notes above it.", ev)]
+        return [rec("low_cut", "low_cut_hz", 40, f"Rumble: the sound below 40 Hz is {sub:g} dB against the music's total, "
+                    f"above your limit of {thr:g} dB. A 40 Hz low cut takes it away and keeps the notes above it.", ev)]
     why = f"the sound below 40 Hz is {sub:g} dB against the music's total, within your limit of {thr:g} dB" if sub is not None else "not measured"
     return [rec("low_cut", "low_cut_hz", None, f"No low cut: little rumble below the music ({why}).", ev, "info")]
 

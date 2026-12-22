@@ -346,3 +346,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; backg
 .repair .save-preset input { flex: 1; min-width: 8em; }
 .repair-presets { margin: 4px 0; padding-left: 18px; font-size: 13px; }
 .repair-presets li { margin: 2px 0; }
+
+/* The EQ tab: its response curve */
+.eq-curve { width: 100%; height: auto; margin: 10px 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--well); }
+#tab-eq input[type=number] { width: 5.2em; }
+#tab-eq input[aria-label$="frequency"] { width: 5.5em; }
