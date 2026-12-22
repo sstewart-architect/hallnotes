@@ -203,6 +203,11 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
   whether it compares the noise with the louder or the quieter side, and whether it clamps or fills with room sound.
   They start at the preset's values. Changing one makes the repair "adjusted" (an aggressive one keeps Aggressive's
   values and its wider times), and **Reset** goes back. The preset itself never changes.
+- **Your own repair presets.** **Save as repair preset…** on an adjusted repair keeps its values under a name, such as
+  "Page turn", in the repair menus for every recording. A repair made with one keeps its own copy of the values, so a
+  project renders the same on another computer or after the preset changes. Delete them in **Edit defaults and
+  profiles…**. **Propose to Hallnotes** opens a new GitHub issue filled in with the preset's values and what **Verify**
+  measured, for you to check and submit; nothing is sent without you.
 - **Repairs you can hear and measure.** **Before** and **After** play 3 seconds around the noise at master
   level, with and without the repair, and keep your place when you switch. Only the repair runs, on those
   seconds, so it plays at once. **Verify** shows band envelopes before and after: bands the noise hit should

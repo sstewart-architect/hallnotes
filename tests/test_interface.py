@@ -379,3 +379,43 @@ def test_adjust_a_repair_and_reset_it(app):
     r = app.js("S.cfg.repairs[0]")
     assert r.get("aggressive") and "adjusted" not in r and "below_hz" not in r and "params" not in r
     assert near(r["events"][0][0], 14.95, 0.001) and near(r["events"][0][1], 15.05, 0.001)
+
+
+def test_save_a_repair_preset_use_it_propose_and_delete(app, monkeypatch):
+    """Save as repair preset keeps an adjusted repair's values under a name; the repair then uses it, and so can a new
+    one. Propose to Hallnotes opens a filled-in issue. Deleting the preset in Defaults leaves the repairs' values."""
+    import webbrowser
+    from urllib.parse import urlparse, parse_qs
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    app.page.on("dialog", lambda d: d.accept())
+    app.regions(repairs=[(14.95, 15.05)])
+    app.js("showTab('repairs')")
+    app.page.click("#tab-repairs details.adjust summary")
+    app.page.fill("#tab-repairs input[aria-label='Range to']", "6000")
+    app.page.locator("#tab-repairs input[aria-label='Range to']").dispatch_event("change")
+    app.page.click("#tab-repairs button:has-text('Save as repair preset')")
+    app.page.fill("#tab-repairs input[aria-label='Preset name']", "Page turn")
+    app.page.fill("#tab-repairs input[aria-label=\"What it's for\"]", "rustle above 4 kHz")
+    app.page.click("#tab-repairs button:has-text('Save preset')")
+    app.page.wait_for_function("S.cfg.repairs[0].saved === 'Page turn'")
+    r = app.js("S.cfg.repairs[0]")
+    assert not r.get("adjusted") and r["below_hz"] == 6000 and r["preset"] == "burst"
+    assert app.js("S.repairSaved['Page turn'].about") == "rustle above 4 kHz"
+    assert 'Your preset "Page turn": rustle above 4 kHz, based on burst' in app.page.inner_text("#tab-repairs .repair")
+    assert app.js("fetch('/api/info').then((r) => r.json()).then((i) => Object.keys(i.repair_saved))") == ["Page turn"]
+    app.js("addRepair(20, 20.1, 'u:Page turn')")
+    s = app.js("S.cfg.repairs.find((x) => x.events[0][0] === 20)")
+    assert s["saved"] == "Page turn" and s["params"] == r["params"] and s["below_hz"] == 6000
+    app.js("showTab('repairs')")
+    app.page.locator("#tab-repairs button:has-text('Propose to Hallnotes')").first.click()
+    app.page.wait_for_function("document.querySelector('.adjust-out p')")
+    q = parse_qs(urlparse(opened[0]).query)
+    assert q["template"] == ["repair-preset.yml"] and q["name"] == ["Page turn"] and q["base"] == ["burst"]
+    assert json.loads(q["values"][0])["below_hz"] == 6000 and " Hz: " in q["verify"][0]
+    app.js("openPrefs()")
+    app.page.click("#prefs-dlg .repair-presets button:has-text('Delete')")
+    app.page.wait_for_function("Object.keys(S.repairSaved).length === 0")
+    app.js("document.querySelector('#prefs-dlg').close()")
+    assert app.js("S.cfg.repairs[0].params")["lowcut"] == r["params"]["lowcut"]
+    assert "Page turn" in app.page.inner_text("#tab-repairs select")   # still named on the repairs made with it

@@ -10,6 +10,7 @@ not facts, so they are kept apart from the rules that use them (recommend.py). Y
 Technically: everything is plain JSON in three files next to each other:
   preferences.json       "My defaults": only the values that differ from DEFAULT_PREFS
   preference-sets.json   your named profiles, each with every value
+  repair-presets.json    your own repair presets (Adjust > Save as repair preset), each a built-in preset plus values
   interface.json         what the interface remembers, such as hiding the steps
 In the code and the files a profile is called a "set", or a "preset" when it is built in.
 
@@ -249,6 +250,89 @@ def delete_set(path, name):
     del sets[name]
     _write_json(path, sets)
     return sets
+
+
+# ---------- your repair presets ----------
+# A repair you adjusted, kept under a name (Adjust > Save as repair preset…), to use on any recording:
+# {name: {"base": a built-in preset's key, "params": {...}, "below_hz": Hz or None, "about": "what it's for"}}.
+# A repair made with one keeps its own copy of these values, so a project renders the same on another computer or
+# after the preset is changed or deleted. The built-in presets (dsp/repair.PRESETS) are never changed.
+REPAIR_PRESET_TEXT = 200   # the longest "what it's for", in characters
+
+
+def _repair_names():
+    """The built-in repair presets' keys and the names the menus show for them, in lower case: a preset of yours
+    can't use one."""
+    from .dsp.repair import PRESETS
+    return {k.casefold() for k in PRESETS} | {k.replace("_", " ").casefold() for k in PRESETS} | {"cough"}
+
+
+def check_repair_preset(entry):
+    """A repair preset as it may be saved, or ValueError with a message for the person.
+
+    Technically: base must be a key of repair.PRESETS; params may hold only decough's own arguments, each a number,
+    a word, a list of numbers or empty (no windows: those belong to one noise); below_hz is None or 20 to 100000 Hz.
+    """
+    import inspect
+    from .dsp.repair import PRESETS, decough
+    if not isinstance(entry, dict) or entry.get("base") not in PRESETS:
+        raise ValueError("a repair preset must start from one of the built-in presets")
+    allowed = set(inspect.signature(decough).parameters) - {"x", "sr", "events", "windows"}
+    params = entry.get("params") or {}
+    if not isinstance(params, dict) or set(params) - allowed:
+        raise ValueError(f"unknown repair values: {', '.join(sorted(set(params) - allowed)) if isinstance(params, dict) else params}")
+    ok = lambda v: v is None or (isinstance(v, (int, float, str)) and not isinstance(v, bool)) or \
+        (isinstance(v, list) and all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in v))
+    if not all(ok(v) for v in params.values()):
+        raise ValueError("each repair value must be a number, a word, a list of numbers or empty")
+    below = entry.get("below_hz")
+    if below is not None and (isinstance(below, bool) or not isinstance(below, (int, float)) or not 20 <= below <= 100000):
+        raise ValueError("the top of the range must be between 20 and 100000 Hz, or empty")
+    about = " ".join(str(entry.get("about") or "").split())[:REPAIR_PRESET_TEXT]
+    return {"base": entry["base"], "params": dict(params), "below_hz": below, "about": about}
+
+
+def load_repair_presets(path):
+    """Your repair presets, {name: preset}. A missing or damaged file gives none, and a damaged entry is left out."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for name, entry in (d.items() if isinstance(d, dict) else []):
+        try:
+            out[name] = check_repair_preset(entry)
+        except ValueError:
+            pass
+    return out
+
+
+def save_repair_preset(path, name, entry):
+    """Save a repair preset under a name, replacing one with the same name. Returns (name as saved, all of them).
+
+    The name is trimmed, must be 1 to 40 characters, and can't be a built-in preset's (capitals don't matter). Raises
+    ValueError with a message for the person if the name or the values aren't valid.
+    """
+    name = " ".join(str(name).split())
+    if not name or len(name) > 40:
+        raise ValueError("a repair preset needs a name of 1 to 40 characters")
+    if name.casefold() in _repair_names():
+        raise ValueError(f"'{name}' is a built-in preset's name; choose another")
+    presets = load_repair_presets(path)
+    presets[name] = check_repair_preset(entry)
+    _write_json(path, presets)
+    return name, presets
+
+
+def delete_repair_preset(path, name):
+    """Delete one of your repair presets. Returns the ones left. Raises ValueError if there is none with that name.
+    Repairs already made with it keep their values."""
+    presets = load_repair_presets(path)
+    if name not in presets:
+        raise ValueError(f"there is no repair preset called '{name}'")
+    del presets[name]
+    _write_json(path, presets)
+    return presets
 
 
 # ---------- writing ----------

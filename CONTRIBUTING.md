@@ -123,6 +123,12 @@ To help it go smoothly:
 
 A repair preset changes only if no known case of its kind gets worse.
 
+**Proposing a repair preset.** In the app, adjust a repair, click **Save as repair preset…**, then **Propose to
+Hallnotes** on a repair that uses it. That opens a "Repair preset proposal" issue with its values and the Verify
+numbers; no audio is needed. The maintainer tries it with `tools/repair_eval.py` on the known noises of its kind, and
+adds it (or changes an existing preset) only if none of them gets worse. A new kind of noise with no known cases yet
+needs a recording report first, with the times of a few examples.
+
 ### Pull requests
 
 - Keep each one to a single change, and say what it does and how you checked it.

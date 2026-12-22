@@ -4,6 +4,7 @@
 
 - **Show more noise candidates.** The Noises tab lists the 15 likeliest, then **Show 15 more** adds the next ones; how many come first is a default. It also says how to repair a sound that isn't listed (#61).
 - **Adjust a repair.** Each repair card has an **Adjust** section: the frequency range it works in, its strength, the fade at each edge, which side it compares with, and clamp or fill. **Reset** puts it back to its preset (#62).
+- **Your own repair presets.** **Save as repair preset…** keeps an adjusted repair's values under a name for every recording; **Propose to Hallnotes** opens a filled-in GitHub issue to suggest one for everyone (#63).
 - **This changelog** (#50), thanks to @jwalith4418-Mj.
 
 **Mastering output.** Identical with the same settings; only repairs you adjust change.
