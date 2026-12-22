@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## [0.7.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.0) · 2026-12-22
+
+Gives the EQ its own tab. It belongs to the piece, not to a sound profile: five faders, a low cut, a response curve, Reset to flat, and changes heard at once while anything plays.
+
+**Older versions.** Projects from 0.6.6 open with their tone settings as the same bands, so they sound the same. A project saved by 0.7.0 and opened again in 0.6.6 loses its EQ. Sound profiles saved by 0.6.6 drop their tone values: set the EQ on each piece instead.
+
+Details:
+
 - **An EQ tab.** The low cut and bands moved out of the sound profile into their own tab: they belong to the piece, so choosing a profile never changes them and nothing becomes Custom. **Reset to flat** takes them back to no effect. Five faders (Low, Low mid, Middle, High mid, High) set the bands, each frequency can be changed, a curve shows the response, and while anything plays you hear changes at once, level-matched, with **Bypass** to compare. The EQ is stored as a list of bands, ready for more; settings from 0.6.6 are read as the same bands, and profiles saved by 0.6.6 drop their tone values.
 
 **Mastering output.** Identical with the same settings.
