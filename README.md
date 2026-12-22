@@ -140,6 +140,8 @@ it runs on needs nothing installed first. It opens in its own window, asks for y
 time, and remembers it (change it with **Hallnotes > Choose Recordings Folder…**). To change what new pieces start
 with, see [Sound profiles and defaults](#sound-profiles-and-defaults).
 
+See the [changelog](CHANGELOG.md) for release changes and their effect on masters.
+
 **Download:** each [release](https://github.com/sstewart-architect/hallnotes/releases) has two DMGs, built by
 GitHub Actions from the tagged source: `Hallnotes-<version>-apple-silicon.dmg` for M1 and later Macs, and
 `Hallnotes-<version>-intel.dmg` for Intel Macs. Open the DMG and drag Hallnotes into Applications, then open it as

@@ -126,6 +126,7 @@ A repair preset changes only if no known case of its kind gets worse.
 ### Pull requests
 
 - Keep each one to a single change, and say what it does and how you checked it.
+- For user-visible changes, add a line under Unreleased in [CHANGELOG.md](CHANGELOG.md).
 - Add or update tests when behaviour changes, and the README when people will notice.
 - For interface changes, include a screenshot, and add a test to `tests/test_interface.py` if it can be tested there.
 - The tests must pass. GitHub runs them on your pull request; on your first one, the maintainer may have to
