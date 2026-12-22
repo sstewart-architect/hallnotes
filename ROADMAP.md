@@ -26,6 +26,8 @@ Where it is heading:
 
 ## In the next release
 - [x] Repairs: show more noise candidates than the first 15 ([#61](https://github.com/sstewart-architect/hallnotes/issues/61))
+- [x] Repairs: adjust a repair's frequency range, strength, fades and reference side ([#62](https://github.com/sstewart-architect/hallnotes/issues/62))
+- [x] Repairs: save your own repair presets, and propose one to the project ([#63](https://github.com/sstewart-architect/hallnotes/issues/63))
 
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform
@@ -95,8 +97,6 @@ Where it is heading:
 - [ ] Batch: apply one settings file to several recordings from the same concert ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
 - [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
 - [ ] Loudness and true-peak meters while playing
-- [ ] Repairs: adjust a repair's frequency range, strength, fades and reference side ([#62](https://github.com/sstewart-architect/hallnotes/issues/62))
-- [ ] Repairs: save your own repair presets, and propose one to the project ([#63](https://github.com/sstewart-architect/hallnotes/issues/63))
 - [ ] Repairs: find more noises like one you marked ([#64](https://github.com/sstewart-architect/hallnotes/issues/64))
 - [ ] Repairs: spectral selection, a box on the spectrogram ([#65](https://github.com/sstewart-architect/hallnotes/issues/65), after [#8](https://github.com/sstewart-architect/hallnotes/issues/8))
 - [ ] A simple tone EQ: low cut and three broad bands, flat by default ([#58](https://github.com/sstewart-architect/hallnotes/issues/58))

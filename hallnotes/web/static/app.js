@@ -96,6 +96,7 @@ async function init() {
   $(".brand").title = `Hallnotes ${S.version}`;
   S.presets = info.repair_presets;
   S.repairValues = info.repair_values;   // what Adjust starts from (server._repair_values)
+  S.repairSaved = info.repair_saved || {};   // your repair presets (Adjust > Save as repair preset…)
   S.defaults = info.defaults || {};
   S.prefs = await api("/api/prefs");   // {prefs, defaults, path, presets}: the Preferences dialog and Sound preset
   HELP["Profile"] = HELP["Profile"].replace("PRESET_ABOUTS",
@@ -1008,6 +1009,19 @@ function openPrefs() {
         onchange: (e) => { P.auto_timing = e.target.checked; } }), "apply to new projects")),
       h("h3", {}, "Noises"),
       pf("Noises listed", prefNum(P, "noise_list_first", 1, { cls: "narrow" }), unit("first, then Show more")),
+      h("h3", {}, "Your repair presets"),
+      Object.keys(S.repairSaved || {}).length ? h("ul", { class: "repair-presets" },
+        ...Object.entries(S.repairSaved).sort(([a], [b]) => a.localeCompare(b)).map(([n, p]) => h("li", {},
+          h("span", {}, n), h("span", { class: "muted" }, ` based on ${presetName(p.base)}${p.about ? ": " + p.about : ""} `),
+          h("button", { type: "button", class: "quiet small", onclick: async () => {
+            if (!confirm(`Delete the repair preset "${n}"? Repairs already made with it keep their values.`)) return;
+            try {
+              const r = await api("/api/repair-presets/delete", { path: n });
+              S.repairSaved = r.repair_saved; redraw(); renderRepairs(); renderNoises();
+              $("#prefs-status").textContent = `Deleted the repair preset "${n}".`;
+            } catch (e) { $("#prefs-status").textContent = e.message; }
+          } }, "Delete"))))
+        : h("p", { class: "muted" }, "None yet. Adjust a repair, then click Save as repair preset… to keep its values for that kind of noise."),
       h("p", { class: "muted prefs-path" }, `Saved in ${info.path}`),
       saveAs ? h("div", { class: "save-as" },
         h("label", { for: "set-name" }, "Name of the new profile"),
@@ -1062,7 +1076,9 @@ function openPrefs() {
 // ---------- repairs ----------
 function addRepair(a, b, preset) {
   S.cfg.repairs = S.cfg.repairs || [];
-  S.cfg.repairs.push({ preset, events: [[r3(a), r3(b)]], enabled: true });
+  const r = { preset, events: [[r3(a), r3(b)]], enabled: true };
+  if (preset.startsWith("u:")) useSavedPreset(r, preset.slice(2));
+  S.cfg.repairs.push(r);
   S.cfg.repairs.sort((x, y) => x.events[0][0] - y.events[0][0]);
   refresh();
 }
@@ -1074,6 +1090,66 @@ function repairChanged(i) {
 }
 // Names shown in the menus. Settings files keep the preset keys (cough_fill, low_thud…).
 const presetName = (k) => ({ cough_fill: "cough" })[k] || k.replace(/_/g, " ");
+// ---------- your repair presets ----------
+// A preset of yours is a built-in preset plus the values you adjusted (preferences.save_repair_preset). Choosing one
+// copies its values into the repair, which keeps its name in `saved`: the project then renders the same anywhere, and
+// changing or deleting the preset later leaves repairs already made with it alone.
+function repairOptions(selected) {
+  const mine = Object.keys(S.repairSaved || {}).sort((a, b) => a.localeCompare(b));
+  if (selected && selected.startsWith("u:") && !mine.includes(selected.slice(2))) mine.push(selected.slice(2));  // deleted since
+  return [...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === selected, title: lab }, presetName(k))),
+    mine.length ? h("optgroup", { label: "Your presets" }, ...mine.map((n) => h("option", { value: "u:" + n, selected: "u:" + n === selected,
+      title: (S.repairSaved[n] || {}).about || "" }, n))) : null];
+}
+function useSavedPreset(r, name) {
+  const p = S.repairSaved[name];
+  if (!p) return;
+  r.preset = p.base; r.params = JSON.parse(JSON.stringify(p.params));
+  if (p.below_hz != null) r.below_hz = p.below_hz; else delete r.below_hz;
+  r.saved = name;
+  delete r.aggressive; delete r.adjusted; delete r.before_adjust;
+}
+// The repair card's menu: a built-in preset (any values of yours are dropped) or one of your presets.
+function chooseRepairPreset(r, i, value) {
+  if (r.adjusted) resetRepair(r);
+  if (value.startsWith("u:")) useSavedPreset(r, value.slice(2));
+  else {
+    if (r.saved) { delete r.params; delete r.below_hz; delete r.saved; }
+    r.preset = value;
+  }
+  repairChanged(i);
+}
+// Save as repair preset…: the adjusted repair's values under a name, for every recording. The repair then uses it.
+async function saveRepairPreset(r, name, about) {
+  const v = repairValues(r), params = Object.assign({}, r.params);
+  ADJ().forEach((k) => { params[k] = v[k]; });
+  const res = await api("/api/repair-presets", { name, preset: { base: r.preset, params, below_hz: v.below_hz ?? null, about } });
+  S.repairSaved = res.repair_saved;
+  r.saved = res.name; r.params = params;
+  if (v.below_hz != null) r.below_hz = v.below_hz; else delete r.below_hz;
+  delete r.adjusted; delete r.before_adjust; S.savingPreset = null;
+  markDirty(); refresh();
+  return res.name;
+}
+// Propose to Hallnotes: a new issue on GitHub, filled in from the repair preset and what Verify measures for this
+// repair. It opens in the web browser, where you read it and submit it yourself; nothing is sent from here.
+function proposalUrl(name, p, rows) {
+  const q = new URLSearchParams({ template: "repair-preset.yml", title: `Repair preset: ${name}`, name,
+    noise: p.about || "", base: p.base, values: JSON.stringify({ params: p.params, below_hz: p.below_hz }, null, 1),
+    verify: (rows || []).map((x) => `${x.band} Hz: ${x.orig_max} -> ${x.fixed_max} dB (surroundings ${x.sur_min} to ${x.sur_max}): ${x.state}`).join("\n"),
+    version: S.version || "" });
+  return "https://github.com/sstewart-architect/hallnotes/issues/new?" + q.toString();
+}
+async function proposeRepairPreset(r, out) {
+  const p = S.repairSaved[r.saved];
+  if (!p) { out.replaceChildren(h("p", { class: "bad" }, `"${r.saved}" is no longer one of your presets.`)); return; }
+  await busy("Measuring the repair for the proposal…", async () => {
+    const res = await api("/api/verify", { path: S.path, config: S.cfg, event: r.events[0] });
+    await api("/api/open-url", { url: proposalUrl(r.saved, p, res.rows) });
+    out.replaceChildren(h("p", { class: "muted" }, "A new issue opened in your web browser, filled in with this preset's " +
+      "values and what Verify measured here. Read it, say what the noise is if you haven't, and click Submit there."));
+  });
+}
 function renderRepairs() {
   const el = $("#tab-repairs"); el.innerHTML = "";
   if (!S.a) return;
@@ -1085,11 +1161,12 @@ function renderRepairs() {
       h("div", { class: "row" },
         h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); markDirty(); } }),
         tnum(ev, 0, null), "–", tnum(ev, 1, null),
-        h("select", { onchange: (e) => { if (r.adjusted) resetRepair(r); r.preset = e.target.value; repairChanged(i); } },
-          ...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === r.preset, title: lab }, presetName(k)))),
+        h("select", { onchange: (e) => chooseRepairPreset(r, i, e.target.value) }, ...repairOptions(r.saved ? "u:" + r.saved : r.preset)),
         h("label", { class: "chk", title: "For a noise the preset leaves audible: reaches 0.2 s further each side and pulls the whole region down to the level around it, at every frequency. Only what sounds both before and after is kept, so a note that starts or stops under the noise can be lowered too." },
           h("input", { type: "checkbox", checked: !!r.aggressive, onchange: (e) => { r.aggressive = e.target.checked || undefined; repairChanged(i); } }), "aggressive")),
-      h("div", { class: "muted", style: "margin:4px 0" }, (S.presets[r.preset] || "custom parameters") +
+      h("div", { class: "muted", style: "margin:4px 0" }, (r.saved ? `Your preset "${r.saved}"` +
+          ((S.repairSaved[r.saved] || {}).about ? `: ${S.repairSaved[r.saved].about}` : "") + `, based on ${presetName(r.preset)}`
+          : S.presets[r.preset] || "custom parameters") +
         (r.adjusted ? ", adjusted (see Adjust)." : "") +
         (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the quieter side around it at every frequency." : "")),
       adjustPanel(r, i),
@@ -1123,7 +1200,7 @@ function repairValues(r) {
 function adjustRepair(i, key, value) {
   const r = S.cfg.repairs[i], V = S.repairValues, v = repairValues(r);
   if (!r.adjusted) r.before_adjust = JSON.parse(JSON.stringify({ events: r.events, aggressive: !!r.aggressive,
-    params: r.params ?? null, below_hz: r.below_hz ?? null }));
+    params: r.params ?? null, below_hz: r.below_hz ?? null, saved: r.saved ?? null }));
   if (r.aggressive) {   // what Aggressive did, written out: its values (a click keeps its short window) and wider times
     const agg = Object.assign({}, V.aggressive);
     if ((V.presets[r.preset] || {}).n < 2048) { delete agg.n; delete agg.hop; delete agg.smooth; }
@@ -1144,6 +1221,7 @@ function resetRepair(r) {
   if (b.aggressive) r.aggressive = true; else delete r.aggressive;
   if (b.params) r.params = b.params; else delete r.params;
   if (b.below_hz != null) r.below_hz = b.below_hz; else delete r.below_hz;
+  if (b.saved) r.saved = b.saved; else delete r.saved;
   delete r.adjusted; delete r.before_adjust;
 }
 const REPAIR_HELP = {
@@ -1177,8 +1255,32 @@ function adjustPanel(r, i) {
     f("Fade", num("ramp", 5, 1000, { label: "Fade", empty: 0.03 }), unit("ms")),
     f("Compare with", sel("refmode", "Compare with", [["max", "the louder side (keeps notes)"], ["min", "the quieter side (removes more)"]])),
     f("Method", sel("mode", "Method", [["clamp", "clamp to the surroundings"], ["fill", "fill with room sound"]])),
-    r.adjusted ? h("div", { class: "row" }, h("button", { class: "small", onclick: () => { resetRepair(r); refresh(); } },
-      `Reset to ${presetName(r.preset)}${r.before_adjust && r.before_adjust.aggressive ? " (aggressive)" : ""}`)) : null);
+    h("div", { class: "row" },
+      r.adjusted ? h("button", { class: "small", onclick: () => { resetRepair(r); refresh(); } },
+        `Reset to ${r.before_adjust && r.before_adjust.saved || presetName(r.preset)}${r.before_adjust && r.before_adjust.aggressive ? " (aggressive)" : ""}`) : null,
+      r.adjusted && S.savingPreset !== r ? h("button", { class: "small", title: "Keep these values under a name, to use for this kind of noise on any recording",
+        onclick: () => { S.savingPreset = r; renderRepairs(); const n = $("#tab-repairs input[aria-label='Preset name']"); if (n) n.focus(); } }, "Save as repair preset…") : null,
+      r.saved && !r.adjusted ? h("button", { class: "small", title: "Suggest this preset for everyone: opens a new issue on GitHub, filled in, for you to check and submit",
+        onclick: (e) => proposeRepairPreset(r, e.target.closest(".repair").querySelector(".adjust-out")) }, "Propose to Hallnotes") : null),
+    S.savingPreset === r ? savePresetForm(r) : null,
+    h("div", { class: "adjust-out" }));
+}
+// The name and "what it's for" of a new repair preset; the same name as one of yours replaces it.
+function savePresetForm(r) {
+  const name = h("input", { type: "text", maxlength: 40, "aria-label": "Preset name", placeholder: "e.g. Page turn", value: r.saved || "" });
+  const about = h("input", { type: "text", maxlength: 200, "aria-label": "What it's for", placeholder: "what it's for (optional)",
+    value: (S.repairSaved[r.saved] || {}).about || "" });
+  const msg = h("span", { class: "muted", role: "status" });
+  const save = async () => {
+    const n = name.value.trim().replace(/\s+/g, " ");
+    if (!n) { msg.textContent = "Give the preset a name first."; name.focus(); return; }
+    if (S.repairSaved[n] && !confirm(`Replace your repair preset "${n}" with these values?`)) return;
+    try { await saveRepairPreset(r, n, about.value); } catch (e) { msg.textContent = e.message; }
+  };
+  name.onkeydown = about.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } };
+  return h("div", { class: "save-preset" }, name, about,
+    h("button", { class: "small primary", onclick: save }, "Save preset"),
+    h("button", { class: "small", onclick: () => { S.savingPreset = null; renderRepairs(); } }, "Cancel"), msg);
 }
 // Before / after of a repair: the RAW around the event, and the same seconds with the repairs applied (only
 // the repairs run, on a few seconds). Switching keeps the place, like the variants.
@@ -1287,7 +1389,7 @@ function renderNoises() {
         h("button", { class: "small", onclick: () => auditionCandidate(c) }, "Play"),
         hasRepair(c) ? h("span", { class: "fixed-tag" }, "repair added") : null,
         h("select", { class: "small", onchange: (e) => { if (e.target.value) { addRepair(c.t0 - 0.05, c.t1 + 0.05, e.target.value); showTab("repairs"); } } },
-          h("option", { value: "" }, "repair as…"), ...Object.keys(S.presets).map((k) => h("option", { value: k, title: S.presets[k] }, presetName(k))))))))));
+          h("option", { value: "" }, "repair as…"), ...repairOptions(null))))))));
   if (more.length) {
     const step = Math.max(1, Math.round((S.prefs && S.prefs.prefs && S.prefs.prefs.noise_list_first) || 15));
     el.append(h("div", { class: "row" }, h("button", { id: "btn-more-noises", class: "small", onclick: () => showMoreNoises(step) },

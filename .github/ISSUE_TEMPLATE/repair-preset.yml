@@ -1,0 +1,55 @@
+name: Repair preset proposal
+description: Suggest one of your own repair presets for everyone. Propose to Hallnotes in the app fills this in.
+title: "Repair preset: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing a preset. You don't need to share any audio. Everything you post here is public.
+
+        How a proposal is accepted: a maintainer tries it on the known noises with `tools/repair_eval.py`. It's added
+        (or an existing preset is changed) only if no case of its kind gets worse. See CONTRIBUTING.md.
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      placeholder: "Page turn"
+    validations:
+      required: true
+  - type: textarea
+    id: noise
+    attributes:
+      label: What kind of noise is it for?
+      description: The noise, the instruments around it, and why the built-in presets weren't enough.
+      placeholder: "A page turn during a soft viola passage. Burst left the rustle above 4 kHz."
+    validations:
+      required: true
+  - type: input
+    id: base
+    attributes:
+      label: Built-in preset it starts from
+      placeholder: "burst"
+    validations:
+      required: true
+  - type: textarea
+    id: values
+    attributes:
+      label: Values
+      description: The preset's values, as Hallnotes saves them.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: Verify, before and after
+      description: What Verify measured on a noise this preset repaired (band, level before, after, surroundings).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Hallnotes version
+      placeholder: "0.6.5"
+    validations:
+      required: true

@@ -967,3 +967,50 @@ def test_info_has_what_adjust_starts_from():
     assert set(v["presets"]) == set(PRESETS) and v["extend_s"] == AGGRESSIVE["extend_s"]
     assert v["presets"]["burst"]["lowcut"] == 900 and v["presets"]["low_thud"]["below_hz"] == 350
     assert v["presets"]["knock"]["thr_db"] == 0.0 and v["presets"]["click"]["n"] == 256
+
+
+def test_repair_presets_save_render_and_delete(raw, own_prefs_file):
+    """Your repair presets: a name that isn't a built-in's, a built-in to start from and only decough's own values; kept
+    in repair-presets.json next to the preferences; a repair made from one renders exactly as the adjusted repair it
+    came from; deleting it leaves no trace in the list."""
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    from hallnotes.dsp.repair import apply_repair
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    values = {"base": "burst", "params": {"lowcut": 2000, "thr_db": -10, "ramp": 0.04, "refmode": "max", "mode": "clamp"},
+              "below_hz": 6000, "about": "  A page   turn "}
+    save = lambda name, p=values: client.post("/api/repair-presets", json={"name": name, "preset": p})
+    for bad in ("burst", "Cough", "low thud", "Low_Thud", "  ", "x" * 41):
+        assert save(bad).status_code == 400, bad
+    assert save("Page turn", dict(values, base="nothing")).status_code == 400
+    assert save("Page turn", dict(values, params={"events": [[1, 2]]})).status_code == 400
+    assert save("Page turn", dict(values, below_hz=5)).status_code == 400
+    r = save("  Page  turn ").json()
+    assert r["name"] == "Page turn" and r["repair_saved"]["Page turn"]["about"] == "A page turn"
+    assert own_prefs_file.with_name("repair-presets.json").is_file()
+    saved = client.get("/api/info").json()["repair_saved"]["Page turn"]        # read again from the file
+    assert saved["base"] == "burst" and saved["below_hz"] == 6000 and saved["params"] == values["params"]
+    x, sr = pipeline.load(raw)
+    ev = [[14.98, 15.02]]
+    adjusted = apply_repair(x, sr, {"preset": "burst", "events": ev, "params": values["params"], "below_hz": 6000})
+    from_saved = apply_repair(x, sr, {"preset": saved["base"], "events": ev, "params": saved["params"],
+                                      "below_hz": saved["below_hz"], "saved": "Page turn"})
+    assert np.array_equal(adjusted, from_saved) and not np.array_equal(adjusted, x)
+    assert client.post("/api/repair-presets/delete", json={"path": "Page turn"}).status_code == 200
+    assert client.get("/api/info").json()["repair_saved"] == {}
+    assert client.post("/api/repair-presets/delete", json={"path": "Page turn"}).status_code == 400
+
+
+def test_open_url_opens_only_a_new_hallnotes_issue(monkeypatch):
+    """Propose to Hallnotes asks the server to open the prefilled issue; nothing else can be opened that way."""
+    import webbrowser
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    for bad in ("https://example.com/", "https://github.com/sstewart-architect/hallnotes/issues/new",
+                "file:///etc/passwd", server.OPEN_URL_PREFIX + "x" * 8000):
+        assert client.post("/api/open-url", json={"url": bad}).status_code == 400
+    good = server.OPEN_URL_PREFIX + "template=repair-preset.yml&name=Page+turn"
+    assert client.post("/api/open-url", json={"url": good}).status_code == 200 and opened == [good]

@@ -340,4 +340,9 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; backg
 .repair details.adjust { margin: 6px 0; }
 .repair details.adjust summary { cursor: pointer; color: var(--muted); }
 .repair details.adjust .field { margin-top: 4px; }
-.repair details.adjust input.narrow { width: 5em; }
+.repair details.adjust input.narrow { width: 6em; }
+.repair .save-preset { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; padding: 8px;
+  border: 1px solid var(--accent-dim); border-radius: 6px; background: var(--accent-wash); }
+.repair .save-preset input { flex: 1; min-width: 8em; }
+.repair-presets { margin: 4px 0; padding-left: 18px; font-size: 13px; }
+.repair-presets li { margin: 2px 0; }

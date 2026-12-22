@@ -45,7 +45,8 @@ from pydantic import BaseModel
 from . import pipeline, measure, project, __version__
 from .analysis import analyze
 from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
-                          delete_set, load_ui, save_ui)
+                          delete_set, load_ui, save_ui, load_repair_presets, save_repair_preset,
+                          delete_repair_preset)
 from .recommend import recommend, preset_settings
 from .dsp.repair import PRESETS as REPAIR_PRESETS, AGGRESSIVE as REPAIR_AGGRESSIVE, apply_repair, decough
 
@@ -253,6 +254,7 @@ def info():
     return {"version": __version__, "root": str(STATE["root"]),
             "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
             "repair_values": _repair_values(),
+            "repair_saved": load_repair_presets(_repair_presets_path()),
             "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"},
             "ui": load_ui(_ui_path())}
 
@@ -326,6 +328,11 @@ def _all_sets():
     return out
 
 
+def _repair_presets_path():
+    """Your repair presets live next to the preferences file in use."""
+    return _prefs_path().with_name("repair-presets.json")
+
+
 def _ui_path():
     """What the interface remembers (the steps hidden), next to the preferences file. Kept here, not in browser
     storage: the Mac app uses a new port each time it opens, and the browser would treat that as a new site."""
@@ -345,6 +352,15 @@ class SetReq(BaseModel):
     values: dict
 
 
+class RepairPresetReq(BaseModel):
+    name: str
+    preset: dict   # {"base", "params", "below_hz", "about"}
+
+
+class OpenReq(BaseModel):
+    url: str
+
+
 class SoundPresetReq(BaseModel):
     path: str
     preset: str
@@ -355,7 +371,7 @@ def api_prefs():
     """Everything the Defaults dialog and the Profile menu show."""
     path = _prefs_path()
     return {"prefs": load_prefs(path), "defaults": DEFAULT_PREFS, "path": str(path), "sets_path": str(_sets_path()),
-            "presets": _all_sets()}
+            "presets": _all_sets(), "repair_saved": load_repair_presets(_repair_presets_path())}
 
 
 @app.post("/api/pref-sets")
@@ -376,6 +392,41 @@ def api_delete_set(req: PathReq):   # path: the set's name
     except ValueError as e:
         raise HTTPException(400, f"Profile not deleted: {e}.")
     return {"presets": _all_sets()}
+
+
+@app.post("/api/repair-presets")
+def api_save_repair_preset(req: RepairPresetReq):
+    """Save an adjusted repair's values as one of your repair presets, for every recording."""
+    try:
+        name, presets = save_repair_preset(_repair_presets_path(), req.name, req.preset)
+    except ValueError as e:
+        raise HTTPException(400, f"Repair preset not saved: {e}.")
+    return {"name": name, "repair_saved": presets}
+
+
+@app.post("/api/repair-presets/delete")
+def api_delete_repair_preset(req: PathReq):   # path: the preset's name
+    """Delete one of your repair presets. Repairs already made with it keep their values."""
+    try:
+        presets = delete_repair_preset(_repair_presets_path(), req.path)
+    except ValueError as e:
+        raise HTTPException(400, f"Repair preset not deleted: {e}.")
+    return {"repair_saved": presets}
+
+
+# Pages the app may open in the web browser: only a new issue on the Hallnotes project, which you then read and submit
+# yourself. The Mac app's window can't open links itself, so the server opens them.
+OPEN_URL_PREFIX = "https://github.com/sstewart-architect/hallnotes/issues/new?"
+
+
+@app.post("/api/open-url")
+def api_open_url(req: OpenReq):
+    """Open a prefilled new issue in the web browser (Propose to Hallnotes). Nothing is sent: GitHub shows the form."""
+    if not req.url.startswith(OPEN_URL_PREFIX) or len(req.url) > 8000:
+        raise HTTPException(400, "Only a new Hallnotes issue can be opened from here.")
+    import webbrowser
+    webbrowser.open(req.url)
+    return {"opened": True}
 
 
 @app.put("/api/prefs")
