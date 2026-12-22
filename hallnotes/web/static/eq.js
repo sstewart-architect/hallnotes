@@ -149,6 +149,7 @@ function renderEq() {
     f("Low cut", h("select", { "aria-label": "Low cut", onchange: (e) => { c.low_cut_hz = e.target.value === "off" ? null : +e.target.value; eqChanged(); } },
       ...["off", ...eqInfo().low_cuts].map((v) => h("option", { value: v, selected: String(c.low_cut_hz ?? "off") === String(v) }, v === "off" ? "off" : `${v} Hz`)))),
     h("canvas", { id: "eq-curve", class: "eq-curve", width: 600, height: 160, "aria-label": "The EQ's response, from 20 Hz to 20 kHz" }),
+    spectrumNote(),
     f("Bands"),
     h("div", { class: "eq-faders" }, ...bands.map((_, i) => fader(bands, i))),
     h("div", { class: "row" },
@@ -160,6 +161,24 @@ function renderEq() {
   drawEqCurve();
 }
 // The curve: gain in dB against frequency on octaves, 20 Hz to 20 kHz, -12 to +12 dB, with the zero line.
+// Under the curve: what the shaded shape behind it is.
+function spectrumNote() {
+  if (!(S.a && S.a.music_spectrum)) return null;
+  return h("p", { class: "muted small-note" }, "Shaded behind the curve: where the music's sound is, averaged over the " +
+    "music, from its loudest range (top) to 30 dB below. Its peaks are mostly the piece's own notes; a room's boom can " +
+    "add one, so judge by ear.");
+}
+// The music's spectrum (analysis.music_spectrum), on its own scale: 0 dB (its loudest third of an octave) at the top,
+// -30 dB at the bottom, as a faint filled shape.
+function drawSpectrum(g, W, H, x, fill) {
+  const sp = S.a && S.a.music_spectrum;
+  if (!sp) return;
+  const y = (db) => 6 + Math.min(30, -db) / 30 * (H - 20);
+  g.save(); g.globalAlpha = 0.18; g.fillStyle = fill; g.beginPath(); g.moveTo(x(sp.hz[0]), H - 14);
+  sp.hz.forEach((f, i) => g.lineTo(x(f), y(sp.db[i])));
+  g.lineTo(x(sp.hz[sp.hz.length - 1]), H - 14); g.closePath(); g.fill();
+  g.restore();
+}
 function drawEqCurve() {
   const cv = $("#eq-curve");
   if (!cv) return;
@@ -172,6 +191,7 @@ function drawEqCurve() {
     g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), H); g.stroke();
     g.fillText(f >= 1000 ? `${f / 1000}k` : String(f), x(f) + 2, H - 3);
   }
+  drawSpectrum(g, W, H, x, accent);
   for (const db of [-6, 0, 6]) { g.beginPath(); g.moveTo(0, y(db)); g.lineTo(W, y(db)); g.stroke(); g.fillText(`${db > 0 ? "+" : ""}${db}`, 2, y(db) - 2); }
   g.strokeStyle = accent; g.lineWidth = 2; g.beginPath();
   for (let i = 0; i <= W; i++) { const f = 20 * 1000 ** (i / W), v = y(Math.max(-12, Math.min(12, eqGainDb(secs, f, sr)))); i ? g.lineTo(i, v) : g.moveTo(i, v); }

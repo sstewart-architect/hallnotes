@@ -1137,3 +1137,22 @@ def test_old_profiles_drop_their_eq(own_prefs_file):
     path = own_prefs_file.with_name("preference-sets.json")
     path.write_text(_json.dumps({"Warm": {"air_db": 1.0, "low_cut_hz": 40, "tone_low_db": 2.0}}))
     assert load_sets(path) == {"Warm": {"air_db": 1.0}}
+
+
+def test_music_spectrum_shows_where_the_sound_is(analysis):
+    """The EQ tab's shaded spectrum: thirds of an octave from 50 Hz, 0 dB at the loudest band. A 440 Hz tone with a
+    quieter 2 kHz one (-12 dB) puts the top band at 400 Hz (the third containing 440) and the 2 kHz band about 19 dB
+    below it: a density, so a tone in a band 5 times wider reads 7 dB lower;
+    a short recording still gives a level for every band. The analysis carries it."""
+    from hallnotes.analysis import music_spectrum
+    sr = 48000
+    t = np.arange(5 * sr) / sr
+    x = (np.sin(2 * np.pi * 440 * t) + 0.25 * np.sin(2 * np.pi * 2000 * t))[:, None] * np.ones(2) * 0.3
+    s = music_spectrum(x, sr, 0.0, 5.0)
+    assert s["hz"][0] == 50 and s["hz"][-1] <= 12000 and len(s["hz"]) == len(s["db"])
+    top = s["hz"][int(np.argmax(s["db"]))]
+    assert top == 400 and max(s["db"]) == 0
+    assert s["db"][s["hz"].index(2016)] == pytest.approx(-12.0 - 10 * np.log10(2016 / 400), abs=1.0)
+    short = music_spectrum(x[:2000], sr, 0.0, 0.04)
+    assert all(np.isfinite(short["db"])) and len(short["db"]) == len(s["db"])
+    assert set(analysis["music_spectrum"]) == {"hz", "db"}

@@ -45,7 +45,7 @@ Changing this file? Run tools/noise_eval.py before and after, and compare the mu
 """
 import numpy as np
 import soundfile as sf
-from scipy.signal import stft
+from scipy.signal import stft, welch
 from scipy.ndimage import median_filter, uniform_filter1d
 
 from . import measure
@@ -383,13 +383,40 @@ def _sub40_in_music(F, start, end):
     """How much of the music's sound is rumble, below the lowest notes.
 
     In plain words: almost no instrument plays below 40 Hz (a double bass's lowest E is 41 Hz), so sound down there
-    during the music is mostly ventilation, traffic or the stage. A lot of it suggests a low cut (Settings > Tone).
+    during the music is mostly ventilation, traffic or the stage. A lot of it suggests a low cut (the EQ tab).
 
     Technically: the power in 10-40 Hz (the `sub` band of _features) as a share of all the power, both averaged over
     the frames from the music start to its end, in dB. Around -40 to -50 dB in a quiet hall; -25 in one with clear rumble.
     """
     s = slice(int(start / HOP_S), max(int(start / HOP_S) + 1, int(end / HOP_S)))
     return round(float(_db(F["sub"][s].mean() / max(F["all"][s].mean(), 1e-20))), 1)
+
+
+def music_spectrum(x, sr, start, end):
+    """The music's average spectrum in thirds of an octave.
+
+    In plain words: how the music's sound is spread from low to high, which the EQ tab draws behind its curve. Its
+    peaks are mostly the piece's own notes (music centred on a key puts its energy at a few pitches); a room's boom can
+    add one. The two can't be told apart from these numbers, so nothing is suggested from them: it is there to look at
+    while you listen. On four approved concert recordings of strings, neighbouring bands differed by up to about 13 dB.
+
+    Technically: Welch's average power spectrum (16384-point Hann windows, half overlap) of the left and right channels
+    averaged, from start to end, averaged over bands a third of an octave wide centred on 50 Hz * 2^(k/3) up to 12 kHz
+    (the mean power density, so a band's level doesn't depend on how many frequency bins fall in it).
+    Returns hz (the centres, rounded) and db (each band's level against the loudest band, so 0 at the top).
+    """
+    a, b = int(max(0.0, start) * sr), int(end * sr)
+    if b - a < 16384:
+        a, b = 0, len(x)
+    y = x[a:b].mean(axis=1) if x.ndim > 1 else x[a:b]
+    f, P = welch(y, sr, nperseg=min(16384, len(y)))
+    cen = 50.0 * 2 ** (np.arange(int(np.log2(12000 / 50) * 3) + 1) / 3)
+    cen = cen[cen * 2 ** (1 / 6) < sr / 2]
+    def band(c):   # a band too narrow to hold a bin (a short recording) takes the nearest one
+        sel = (f >= c * 2 ** (-1 / 6)) & (f < c * 2 ** (1 / 6))
+        return P[sel].mean() if sel.any() else P[np.argmin(np.abs(f - c))]
+    L = np.array([10 * np.log10(band(c) + 1e-30) for c in cen])
+    return {"hz": [int(round(c)) for c in cen], "db": np.round(L - L.max(), 1).tolist()}
 
 
 def analyze(path, max_candidates=15):
@@ -415,6 +442,7 @@ def analyze(path, max_candidates=15):
     start, end, applause, level = find_structure(lv, F, dur)
     res.update(_structure_report(x, sr, lv, start, end, applause, res, dur))
     res["sub40_in_music_db"] = _sub40_in_music(F, start, end)
+    res["music_spectrum"] = music_spectrum(x, sr, start, end)
     res["room_at_target_dbfs"] = None  # filled by recommend() with the chosen target
 
     every = noise_candidates(x, sr, F, lv, start, end, _frames_in(applause, len(lv)), None)
