@@ -24,11 +24,11 @@ Where it is heading:
 3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
    ceiling (begun in 0.6.4).
 
-## In the next release
+## 0.7 (this version)
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
-      response curve, Reset to flat, and live, level-matched listening with Bypass
+      response curve with the music's spectrum behind it, Reset to flat, and live, level-matched listening with Bypass
 
-## 0.6 (this version)
+## 0.6
 - [x] Drag the edges of repairs and of the noise sample on the waveform
 - [x] Choose which profiles Compare profiles renders, remembered per project
 - [x] Install with pipx from GitHub, and a clear message when ffmpeg is missing
