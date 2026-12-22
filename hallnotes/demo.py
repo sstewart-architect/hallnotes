@@ -1,17 +1,18 @@
 # Hallnotes - mastering live acoustic recordings
 # Copyright (C) 2026 Scott Allen Stewart
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The demo: the whole app on one recording, for people trying Hallnotes without installing it (`hallnotes serve
---demo`, and the container in packaging/demo/).
+"""The demo: the whole app on a few chosen recordings, for people trying Hallnotes without installing it
+(`hallnotes serve --demo`, and the container in packaging/demo/).
 
 How it fits together:
-  - setup() runs once, when the server starts. It gets the demo recording, downloaded from a URL
-    ($HALLNOTES_DEMO_URL, a WAV) or, without one, the synthetic recording (hallnotes/synthetic.py), and analyses it
-    in the background. status() says when it is ready, for a website that waits for the container to start.
+  - setup() runs once, when the server starts. It gets the demo recordings, downloaded from URLs ($HALLNOTES_DEMO_URL:
+    one or more WAVs, separated by spaces; each keeps its file name, which visitors see) or, without any, the synthetic
+    recording (hallnotes/synthetic.py), and analyses them in the background. status() says when they are ready, for a
+    website that waits for the container to start.
   - Each visitor (a browser, known by a cookie) gets a folder of their own under <dir>/visitors/, holding a hard link
-    to the one recording. The server's recordings folder is that visitor's folder for each of their requests
-    (VISITOR_ROOT, set by Visitors), so their project, previews and exports are theirs alone and the rest of the code
-    is unchanged. pipeline.canonical() treats the links as the one recording, so the analysis and the render caches are
+    to each recording. The server's recordings folder is that visitor's folder for each of their requests
+    (VISITOR_ROOT, set by Visitors), so their projects, previews and exports are theirs alone and the rest of the code
+    is unchanged. pipeline.canonical() treats each link as its recording, so the analyses and the render caches are
     shared: a setting one visitor has rendered plays at once for the next.
   - A visitor's folder is deleted after IDLE_S without a request, or by Start over (reset()). At most MAX_VISITORS
     folders are kept; past that, the longest idle goes first.
@@ -30,45 +31,69 @@ import time
 import urllib.request
 from pathlib import Path
 
-NAME = "hallnotes-demo.wav"        # what the recording is called for every visitor
+NAME = "hallnotes-demo.wav"        # the synthetic recording's name, when no URL is given
 COOKIE = "hallnotes_demo"
 IDLE_S = 3600                      # a visitor's project is deleted after an hour without a request
 MAX_VISITORS = 300
 MAX_DOWNLOAD = 2 * 1024 ** 3       # the largest recording setup() will download, in bytes
 
 VISITOR_ROOT = contextvars.ContextVar("hallnotes_visitor_root", default=None)
-STATE = {"on": False, "dir": None, "recording": None, "source": None, "ready": False, "error": None}
+STATE = {"on": False, "dir": None, "recordings": [], "source": None, "ready": False, "error": None}
 _LOCKS = {}                        # visitor id -> lock: one render at a time per visitor
 _GUARD = threading.Lock()
 
 
-def setup(folder, url=None, warm=None):
-    """Get the recording into `folder`, mark the demo on, and analyse it in the background with warm(path) (the
-    server's analysis, so its cache is filled). Returns the recording's path."""
+def setup(folder, urls=None, warm=None):
+    """Get the recordings into `folder`, mark the demo on, and analyse them in the background with warm(path) (the
+    server's analysis, so its cache is filled). urls: a list, or one string of URLs separated by spaces. Returns the
+    recordings' paths, in the order given."""
     folder = Path(folder).expanduser().resolve()
     (folder / "visitors").mkdir(parents=True, exist_ok=True)
-    rec = folder / NAME
-    if url:
-        _download(url, rec)
-        STATE["source"] = url
+    urls = urls.split() if isinstance(urls, str) else list(urls or [])
+    if urls:
+        names = file_names(urls)
+        recs = [folder / n for n in names]
+        for url, rec in zip(urls, recs):
+            _download(url, rec)
+        STATE["source"] = "url"
     else:
         from .synthetic import make
-        make(str(rec))
+        recs = [folder / NAME]
+        make(str(recs[0]))
         STATE["source"] = "synthetic"
-    STATE.update(on=True, dir=folder, recording=rec, ready=False, error=None)
+    STATE.update(on=True, dir=folder, recordings=recs, ready=False, error=None)
     from . import pipeline
-    pipeline.CANONICAL[:] = [str(rec)]
+    pipeline.CANONICAL[:] = [str(r) for r in recs]
 
     def run():
         try:
-            if warm:
-                warm(rec)
+            for rec in recs:
+                if warm:
+                    warm(rec)
             STATE["ready"] = True
         except Exception as e:   # shown by status(), so a website can say what went wrong
             STATE["error"] = f"{type(e).__name__}: {e}"
     threading.Thread(target=run, daemon=True, name="demo-analysis").start()
     threading.Thread(target=_tidy_forever, daemon=True, name="demo-tidy").start()
-    return rec
+    return recs
+
+
+def file_names(urls):
+    """What each recording is called for visitors: the file name at the end of its URL, with characters that don't
+    belong in a file name replaced, ".wav" added if it has no audio extension, and a number added to a repeat."""
+    from urllib.parse import unquote, urlparse
+    from .project import AUDIO_EXT
+    names = []
+    for url in urls:
+        n = unquote(urlparse(url).path.rsplit("/", 1)[-1]).strip() or "demo"
+        n = "".join(c if c.isalnum() or c in " -_.,()'&" else "-" for c in n).lstrip(".") or "demo"
+        if Path(n).suffix.lower() not in AUDIO_EXT:
+            n += ".wav"
+        stem, ext, k = Path(n).stem, Path(n).suffix, 2
+        while n in names:
+            n, k = f"{stem} {k}{ext}", k + 1
+        names.append(n)
+    return names
 
 
 def _download(url, dest):
@@ -92,9 +117,12 @@ def _download(url, dest):
 
 def status():
     """Whether the demo can be used yet: what a website checks while the container starts."""
-    return {"ready": STATE["ready"], "error": STATE["error"],
-            "recording": NAME if STATE["on"] else None,
-            "source": "synthetic" if STATE["source"] == "synthetic" else ("url" if STATE["source"] else None)}
+    return {"ready": STATE["ready"], "error": STATE["error"], "recordings": names(), "source": STATE["source"]}
+
+
+def names():
+    """The recordings' names, as visitors see them, in the order they were given."""
+    return [r.name for r in STATE["recordings"]]
 
 
 def new_id():
@@ -102,16 +130,17 @@ def new_id():
 
 
 def visitor_folder(vid):
-    """The visitor's own folder, made the first time (a hard link to the recording, or a copy if the disk can't link),
+    """The visitor's own folder, made the first time (a hard link to each recording, or a copy if the disk can't link),
     and marked as just used."""
     d = STATE["dir"] / "visitors" / vid
-    rec = d / NAME
-    if not rec.exists():
-        d.mkdir(parents=True, exist_ok=True)
-        try:
-            os.link(STATE["recording"], rec)
-        except OSError:
-            shutil.copy2(STATE["recording"], rec)
+    d.mkdir(parents=True, exist_ok=True)
+    for src in STATE["recordings"]:
+        rec = d / src.name
+        if not rec.exists():
+            try:
+                os.link(src, rec)
+            except OSError:
+                shutil.copy2(src, rec)
     os.utime(d)
     return d
 
@@ -122,7 +151,7 @@ def valid_id(vid):
 
 
 def reset(vid):
-    """Start over: delete the visitor's project, previews and exports. Their next request gets a fresh folder."""
+    """Start over: delete the visitor's projects, previews and exports. Their next request gets a fresh folder."""
     shutil.rmtree(STATE["dir"] / "visitors" / vid, ignore_errors=True)
 
 

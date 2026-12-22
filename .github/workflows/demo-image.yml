@@ -86,7 +86,7 @@ jobs:
             ${{ env.IMAGE }}:latest
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=The Hallnotes demo: the whole app on one recording
+            org.opencontainers.image.description=The Hallnotes demo: the whole app on a few chosen recordings
             org.opencontainers.image.licenses=GPL-3.0-or-later
           cache-from: type=gha
 

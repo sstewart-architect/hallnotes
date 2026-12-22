@@ -317,6 +317,9 @@ def files():
                 projects.append(rel)
         if len(out) >= 2000:
             break
+    if demo.STATE["on"]:   # the demo's recordings, in the order they were given
+        order = {n: i for i, n in enumerate(demo.names())}
+        out.sort(key=lambda f: order.get(f, len(order)))
     return {"root": str(root), "files": out, "projects": projects}
 
 
@@ -838,11 +841,11 @@ DEMO_FORMATS = ("mp3",)   # what a demo visitor can export: their own MP3 master
 
 
 def _demo_info():
-    """What the page needs to know in the demo (None outside it): the recording's name, how long a visitor's project is
-    kept, and where to download Hallnotes and send feedback ($HALLNOTES_DEMO_FEEDBACK_URL, else a GitHub issue)."""
+    """What the page needs to know in the demo (None outside it): the recordings' names, how long a visitor's projects
+    are kept, and where to download Hallnotes and send feedback ($HALLNOTES_DEMO_FEEDBACK_URL, else a GitHub issue)."""
     if not demo.STATE["on"]:
         return None
-    return {"recording": demo.NAME, "idle_minutes": demo.IDLE_S // 60, "formats": list(DEMO_FORMATS),
+    return {"recordings": demo.names(), "idle_minutes": demo.IDLE_S // 60, "formats": list(DEMO_FORMATS),
             "download_url": "https://github.com/sstewart-architect/hallnotes/releases/latest",
             "feedback_url": os.environ.get("HALLNOTES_DEMO_FEEDBACK_URL")
             or "https://github.com/sstewart-architect/hallnotes/issues/new?template=recording.yml"}
@@ -945,7 +948,7 @@ app.mount("/", PageFiles(directory=STATIC, html=True), name="static")
 def run(root=None, port=8765, prefs=None, open_browser=True, host="127.0.0.1", demo_dir=None):
     """Start the server and open the page: what `hallnotes serve` does. Runs until you stop it (Ctrl+C).
 
-    With demo_dir, the demo (demo.py): the recording from $HALLNOTES_DEMO_URL (or the synthetic one) in that folder, a
+    With demo_dir, the demo (demo.py): the recordings from $HALLNOTES_DEMO_URL (or the synthetic one) in that folder, a
     folder per visitor, the built-in defaults, and any host name allowed."""
     import uvicorn
     if root:
@@ -962,15 +965,15 @@ def run(root=None, port=8765, prefs=None, open_browser=True, host="127.0.0.1", d
                 forwarded_allow_ips="*" if demo_dir else None)
 
 
-def start_demo(folder, url=None):
-    """Turn the server into the demo: get the recording (see demo.setup), use only the built-in defaults (a preferences
+def start_demo(folder, urls=None):
+    """Turn the server into the demo: get the recordings (see demo.setup), use only the built-in defaults (a preferences
     file in the demo's folder that is never written), and allow any host name."""
     folder = Path(folder).expanduser().resolve()
     STATE["root"] = folder
     STATE["prefs"] = str(folder / "preferences.json")
     ALLOWED_HOSTS[:] = ["*"]
     app.middleware_stack = None   # built at the first request with a copy of the host list: build it again
-    return demo.setup(folder, url, warm=_analysis)
+    return demo.setup(folder, urls, warm=_analysis)
 
 
 @app.exception_handler(ValueError)

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A demo container**: the whole app on one recording, with a fresh project for each visitor, nothing saved for everyone, and the MP3 export. `docker run --rm -p 8080:8080 ghcr.io/sstewart-architect/hallnotes-demo`, or `hallnotes serve --demo`. Each release publishes it (#77).
+- **A demo container**: the whole app on a few chosen recordings, with a fresh project for each visitor, nothing saved for everyone, and the MP3 export. `docker run --rm -p 8080:8080 ghcr.io/sstewart-architect/hallnotes-demo`, or `hallnotes serve --demo`. Each release publishes it (#77).
 
 ## [0.7.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.0) · 2026-12-22
 

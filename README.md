@@ -179,7 +179,7 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
 
 ## Try the demo
 
-The demo is the whole app on one recording, in a container: nothing to install but Docker (or Podman), and a good way
+The demo is the whole app on a few chosen recordings, in a container: nothing to install but Docker (or Podman), and a good way
 to get to know Hallnotes before using it on your own recordings.
 
 ```bash
@@ -189,8 +189,9 @@ docker run --rm -p 8080:8080 ghcr.io/sstewart-architect/hallnotes-demo
 Then open http://localhost:8080 and click **Analyze**. Everything works: repairs, room reduction, the EQ, Compare
 profiles, previews. Each browser gets its own project, kept for an hour after its last use (**Start over** clears it),
 and exports the MP3 only. Defaults, sound profiles and repair presets can't be saved. Without a recording given, it uses
-a synthetic one (42 s, with a click at 0:15 and a low thump at 0:21); to use your own, pass a URL to a WAV:
-`-e HALLNOTES_DEMO_URL=https://…/recording.wav`. Without Docker: `hallnotes serve --demo`.
+a synthetic one (42 s, with a click at 0:15 and a low thump at 0:21); to use your own, pass the URLs of one or more
+WAVs, separated by spaces: `-e HALLNOTES_DEMO_URL="https://…/First.wav https://…/Second.wav"`. Visitors choose between
+them by file name, in that order, and each keeps its own project. Without Docker: `hallnotes serve --demo`.
 
 Each release publishes the image ([.github/workflows/demo-image.yml](.github/workflows/demo-image.yml)) and can tell a
 website that hosts the demo to move to the new version (see the top of that workflow). A website can check

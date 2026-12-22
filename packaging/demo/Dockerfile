@@ -1,12 +1,13 @@
-# The Hallnotes demo: the whole app on one recording, a fresh project for each visitor (hallnotes/demo.py).
+# The Hallnotes demo: the whole app on a few recordings, a fresh project for each visitor (hallnotes/demo.py).
 #
 #   docker build -f packaging/demo/Dockerfile -t hallnotes-demo .
 #   docker run --rm -p 8080:8080 hallnotes-demo                      # the synthetic recording
-#   docker run --rm -p 8080:8080 -e HALLNOTES_DEMO_URL=https://example.org/hallnotes-demo.wav hallnotes-demo
+#   docker run --rm -p 8080:8080 -e HALLNOTES_DEMO_URL="https://example.org/One.wav https://example.org/Two.wav" hallnotes-demo
 #
 # then open http://localhost:8080. Each release publishes it as ghcr.io/sstewart-architect/hallnotes-demo
 # (.github/workflows/demo-image.yml). Settings, all optional:
-#   HALLNOTES_DEMO_URL           the recording to download when the container starts (a WAV); else a synthetic one
+#   HALLNOTES_DEMO_URL           the recordings to download when the container starts: WAV URLs separated by spaces,
+#                                each listed under its file name, in this order; else a synthetic one
 #   HALLNOTES_DEMO_FEEDBACK_URL  where the demo's Send feedback link goes; else a GitHub issue form
 # The container keeps its visitors on its own disk: run one instance (or sticky sessions) behind a load balancer.
 #

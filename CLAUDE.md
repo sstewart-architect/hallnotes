@@ -31,7 +31,7 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   checks a new ffmpeg against the reference loudness numbers.
 - `hallnotes/cli.py` `hallnotes serve | analyze | render` (render takes a project file or a settings JSON).
 - `hallnotes/demo.py` + `packaging/demo/` the demo (`hallnotes serve --demo`, a container published per release by
-  `.github/workflows/demo-image.yml`): one recording, a folder per visitor (cookie), saving for everyone refused, MP3
+  `.github/workflows/demo-image.yml`): its recordings ($HALLNOTES_DEMO_URL), a folder per visitor (cookie), saving for everyone refused, MP3
   export only. `.dockerignore` lets only the package in: never `private/`.
 - `tests/` pytest on a synthetic recording (`hallnotes/synthetic.py`, also the demo's default); no real audio in the repo. `test_interface.py` drives
   the interface in Chrome with Playwright: skipped without them, except on GitHub (`CI` set), where it must run.

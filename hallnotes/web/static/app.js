@@ -1673,18 +1673,24 @@ async function exportFull() {
 }
 
 // ---------- the demo ----------
-// One recording, chosen for you; a project of your own that the server keeps for S.demo.idle_minutes; nothing that would
-// change Hallnotes for other visitors (defaults, profiles, repair presets). A bar under the header says so.
+// The demo's recordings only (the first chosen for you; one alone can't be changed); projects of your own that the server
+// keeps for S.demo.idle_minutes; nothing that would change Hallnotes for other visitors (defaults, profiles, repair
+// presets). A bar under the header says so.
 function setupDemo(sel) {
   document.body.classList.add("demo");
-  STEPS[0][1] = "The demo's recording is chosen for you: click Analyze to measure it. Suggested settings are applied for you: read them, and turn off any you don't want.";
+  const recs = S.demo.recordings, one = recs.length === 1;
+  STEPS[0][1] = (one ? "The demo's recording is chosen for you: click Analyze to measure it."
+    : `Choose one of the demo's ${recs.length} recordings at the top (the first is chosen for you), then click Analyze to measure it.`) +
+    " Suggested settings are applied for you: read them, and turn off any you don't want.";
   STEPS[4][1] = "In the demo, the MP3: render the whole piece and download it. The app also writes WAV masters and a cleaned WAV for a DAW.";
   renderSteps();
   $("#btn-fresh").hidden = true;   // Start over, in the demo bar, does this for the demo
-  sel.value = S.demo.recording; sel.disabled = true;
-  sel.title = "The demo has one recording. Download Hallnotes to use your own.";
+  sel.options[0].textContent = one ? "— the demo's recording —" : `— the demo's ${recs.length} recordings —`;   // not the server's folder
+  if (!sel.value) sel.value = recs[0];
+  sel.disabled = one;
+  sel.title = (one ? "The demo has one recording." : "The demo's recordings: each keeps its own project.") + " Download Hallnotes to use your own.";
   $("header").after(h("div", { id: "demo-bar", class: "demo-bar", role: "note" },
-    h("span", {}, h("b", {}, "Demo. "), `Everything works on this one recording. Your changes are yours alone, kept for ` +
+    h("span", {}, h("b", {}, "Demo. "), `Everything works on ${one ? "this recording" : `these ${recs.length} recordings`}. Your changes are yours alone, kept for ` +
       `${S.demo.idle_minutes} minutes after you stop; nothing you do here changes Hallnotes for anyone else. Exports: the MP3.`),
     h("button", { type: "button", class: "small", title: "Delete your project, previews and exports, and start from the suggested settings",
       onclick: async () => { await api("/api/demo/reset", {}); location.reload(); } }, "Start over"),

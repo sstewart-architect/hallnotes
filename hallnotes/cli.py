@@ -18,7 +18,7 @@ def main(argv=None):
     s.add_argument("--no-browser", action="store_true")
     s.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 in a container")
     s.add_argument("--demo", nargs="?", const="hallnotes-demo", metavar="FOLDER",
-                   help="the demo: one recording ($HALLNOTES_DEMO_URL, a WAV, or else a synthetic one) kept in FOLDER, "
+                   help="the demo: its recordings ($HALLNOTES_DEMO_URL, WAVs separated by spaces, or else a synthetic one) kept in FOLDER, "
                         "a fresh project for each visitor, nothing saved for everyone, MP3 export only")
     a = sub.add_parser("analyze", help="print analysis + recommendations for one file")
     a.add_argument("file")

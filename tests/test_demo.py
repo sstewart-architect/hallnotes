@@ -1,7 +1,7 @@
 # Hallnotes - mastering live acoustic recordings
 # Copyright (C) 2026 Scott Allen Stewart
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The demo (hallnotes serve --demo): one recording, a project per visitor, nothing saved for everyone, the MP3 only."""
+"""The demo (hallnotes serve --demo): its recordings, a project per visitor, nothing saved for everyone, the MP3 only."""
 import time
 
 import pytest
@@ -18,7 +18,7 @@ def demo_site(tmp_path, monkeypatch):
     for k, v in list(demo.STATE.items()):
         monkeypatch.setitem(demo.STATE, k, v)
     hosts, canonical = list(server.ALLOWED_HOSTS), list(pipeline.CANONICAL)
-    rec = server.start_demo(tmp_path / "demo")
+    rec, = server.start_demo(tmp_path / "demo")
     for _ in range(600):
         if demo.STATE["ready"] or demo.STATE["error"]:
             break
@@ -36,7 +36,7 @@ def test_each_visitor_has_their_own_project(demo_site):
     rec, client = demo_site
     a, b = client(), client()
     info = a.get("/api/info").json()
-    assert info["demo"]["recording"] == demo.NAME and info["demo"]["formats"] == ["mp3"]
+    assert info["demo"]["recordings"] == [demo.NAME] and info["demo"]["formats"] == ["mp3"]
     assert demo.COOKIE in a.cookies
     assert a.get("/api/files").json()["files"] == [demo.NAME]
     ra = a.post("/api/analyze", json={"path": demo.NAME}).json()
@@ -86,7 +86,7 @@ def test_status_and_start_over(demo_site):
     c = client()
     before = len(list((demo.STATE["dir"] / "visitors").iterdir()))
     s = c.get("/api/demo/status")
-    assert s.json()["ready"] and s.json()["recording"] == demo.NAME and s.json()["source"] == "synthetic"
+    assert s.json()["ready"] and s.json()["recordings"] == [demo.NAME] and s.json()["source"] == "synthetic"
     assert s.headers["access-control-allow-origin"] == "*" and "set-cookie" not in s.headers
     assert len(list((demo.STATE["dir"] / "visitors").iterdir())) == before
     c.get("/api/info")
@@ -110,3 +110,36 @@ def test_outside_the_demo_nothing_changes(tmp_path):
     c = TestClient(server.app, base_url="http://127.0.0.1")
     assert c.get("/api/demo/status").status_code == 404 and c.get("/api/info").json()["demo"] is None
     assert TestClient(server.app, base_url="http://evil.example").get("/api/info").status_code == 400
+
+
+def test_several_recordings(tmp_path, monkeypatch):
+    """Several URLs: each recording keeps its file name (made safe), visitors get a link to each, listed in the order
+    given, and each shares its own caches."""
+    from fastapi.testclient import TestClient
+    from hallnotes.synthetic import make
+    monkeypatch.setitem(server.STATE, "root", server.STATE["root"])
+    monkeypatch.setitem(server.STATE, "prefs", server.STATE["prefs"])
+    for k, v in list(demo.STATE.items()):
+        monkeypatch.setitem(demo.STATE, k, v)
+    monkeypatch.setattr(demo, "_download", lambda url, dest: make(str(dest)))
+    hosts, canonical = list(server.ALLOWED_HOSTS), list(pipeline.CANONICAL)
+    urls = "https://example.org/z/Second%20one.wav https://example.org/a/first:one.wav https://example.org/b/Second%20one.wav"
+    try:
+        recs = server.start_demo(tmp_path / "demo", urls)
+        names = ["Second one.wav", "first-one.wav", "Second one 2.wav"]
+        assert [r.name for r in recs] == names and demo.file_names(["https://x.org/noext"]) == ["noext.wav"]
+        for _ in range(900):
+            if demo.STATE["ready"] or demo.STATE["error"]:
+                break
+            time.sleep(0.1)
+        assert demo.STATE["ready"], demo.STATE["error"]
+        c = TestClient(server.app, base_url="http://try.example.org")
+        assert c.get("/api/files").json()["files"] == names
+        assert c.get("/api/info").json()["demo"]["recordings"] == names
+        assert c.get("/api/demo/status").json()["recordings"] == names
+        mine = demo.STATE["dir"] / "visitors" / c.cookies[demo.COOKIE]
+        assert [pipeline.canonical(str(mine / n)) for n in names] == [str(r) for r in recs]
+    finally:
+        server.ALLOWED_HOSTS[:] = hosts
+        pipeline.CANONICAL[:] = canonical
+        server.app.middleware_stack = None

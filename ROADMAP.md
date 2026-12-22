@@ -89,7 +89,7 @@ Where it is heading:
 - [x] CLI: serve / analyze / render
 
 ## In the next release
-- [x] A demo container: the whole app on one recording, a fresh project per visitor
+- [x] A demo container: the whole app on a few chosen recordings, a fresh project per visitor
       ([#77](https://github.com/sstewart-architect/hallnotes/issues/77))
 
 ## Next
