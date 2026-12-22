@@ -819,7 +819,7 @@ def test_a_render_reports_its_stages(raw, tmp_path):
         pipeline.web_version(cfg)
     finally:
         pipeline.on_progress(None)
-    order = ["reading the recording and repairing", "room reduction", "fades, reverb, air and width",
+    order = ["reading the recording and repairing", "room reduction", "fades, tone, reverb, air and width",
              "measuring the loudness", "limiting the peaks", "writing the master", "converting to 44.1 kHz",
              "writing and checking the MP3"]
     assert [s for s in seen if s in order] == order, seen
@@ -1014,3 +1014,92 @@ def test_open_url_opens_only_a_new_hallnotes_issue(monkeypatch):
         assert client.post("/api/open-url", json={"url": bad}).status_code == 400
     good = server.OPEN_URL_PREFIX + "template=repair-preset.yml&name=Page+turn"
     assert client.post("/api/open-url", json={"url": good}).status_code == 200 and opened == [good]
+
+
+# ---------- tone (#58) ----------
+def test_flat_tone_changes_nothing():
+    """With the low cut off and every band at 0 dB, tone() returns the samples themselves: no filter runs, so a project
+    without tone settings renders exactly as before."""
+    from hallnotes.dsp import master as M
+    x = np.random.default_rng(1).standard_normal((4800, 2))
+    assert M.tone(x, 48000) is x and M.tone(x, 48000, None, 0.0, 0, -0.0) is x
+    assert M.tone_sos(48000) is None and pipeline.DEFAULTS["low_cut_hz"] is None
+    assert all(pipeline.DEFAULTS[k] == 0 for k in ("tone_low_db", "tone_mid_db", "tone_high_db"))
+
+
+@pytest.mark.parametrize("sr", [44100, 48000, 96000])
+def test_each_tone_band_changes_its_own_range(sr):
+    """Each band reaches about its full gain in its own range, and leaves the other ranges within a fraction of a dB."""
+    from scipy.signal import sosfreqz
+    from hallnotes.dsp import master as M
+    def gain(f, **kw):
+        _, h = sosfreqz(M.tone_sos(sr, **kw), worN=np.array([float(f)]), fs=sr)
+        return 20 * np.log10(abs(h[0]))
+    for db in (6.0, -6.0):
+        assert gain(40, low_db=db) == pytest.approx(db, abs=0.3) and abs(gain(3000, low_db=db)) < 0.1
+        assert gain(1000, mid_db=db) == pytest.approx(db, abs=0.05)
+        assert abs(gain(40, mid_db=db)) < 0.1 and abs(gain(15000, mid_db=db)) < 0.15
+        assert gain(15000, high_db=db) == pytest.approx(db, abs=0.3) and abs(gain(300, high_db=db)) < 0.1
+        assert gain(150, low_db=db) == pytest.approx(db / 2, abs=0.1) and gain(5000, high_db=db) == pytest.approx(db / 2, abs=0.1)
+    assert gain(40, low_cut_hz=40) == pytest.approx(-3.0, abs=0.05)   # Butterworth: -3 dB at the cut
+    assert gain(65, low_cut_hz=40) == pytest.approx(-0.6, abs=0.1) and gain(20, low_cut_hz=40) < -12
+
+
+def test_low_cut_removes_a_20_hz_tone():
+    """A 40 Hz low cut takes a 20 Hz rumble down by more than 10 dB and leaves a 1 kHz note as it was."""
+    from hallnotes.dsp import master as M
+    sr = 48000
+    t = np.arange(4 * sr) / sr
+    level = lambda y, f: 20 * np.log10(abs(np.fft.rfft(y[sr:, 0])[int(f * 3)]) + 1e-12)   # 3 s: bins 1/3 Hz apart
+    x = np.stack([0.3 * np.sin(2 * np.pi * 20 * t) + 0.1 * np.sin(2 * np.pi * 1000 * t)] * 2, axis=1)
+    y = M.tone(x, sr, low_cut_hz=40)
+    assert level(x, 20) - level(y, 20) > 10 and abs(level(x, 1000) - level(y, 1000)) < 0.05
+
+
+def test_tone_is_in_the_master(raw):
+    """The finished sound uses the tone settings (after room reduction, before the hall): +6 dB High brightens it, and
+    the flat settings give the same samples as settings with no tone keys at all."""
+    base = {"src": raw, "denoise": None, "reverb_wet_db": None, "air_db": 0, "music": None, "fade_in": 0}
+    flat, _, _ = pipeline._prelimit(pipeline.normalize(base))
+    keys, _, _ = pipeline._prelimit(pipeline.normalize(dict(base, low_cut_hz=None, tone_low_db=0, tone_mid_db=0, tone_high_db=0)))
+    bright, _, _ = pipeline._prelimit(pipeline.normalize(dict(base, tone_high_db=6.0)))
+    assert np.array_equal(flat, keys)
+    sr = sf.info(raw).samplerate
+    def tilt(y):   # amplitude above 8 kHz against below 2 kHz: the loudness gain changes both alike
+        f, m = np.fft.rfftfreq(len(y), 1 / sr), np.abs(np.fft.rfft(y[:, 0]))
+        return m[f > 8000].sum() / m[(f > 50) & (f < 2000)].sum()
+    assert tilt(bright) > 1.6 * tilt(flat)     # +6 dB is 2x in amplitude
+
+
+def test_low_cut_suggested_for_rumble_only():
+    """A low cut is suggested (40 Hz) only when the sound below 40 Hz in the music is above the preference; one set in
+    the preferences is kept; the tone bands come from the preferences; an older analysis without the measurement gets none."""
+    from hallnotes.analysis import _features, _sub40_in_music
+    from hallnotes.recommend import _low_cut, PRESET_SETTINGS
+    from hallnotes.preferences import DEFAULT_PREFS, SOUND_PRESETS
+    rule = lambda sub, **p: _low_cut({"sub40_in_music_db": sub}, dict(DEFAULT_PREFS, **p))[0]
+    r = rule(-24.6)
+    assert r["value"] == 40 and r["level"] == "suggest" and "-24.6 dB" in r["reason"] and "-30 dB" in r["reason"]
+    assert rule(-36.5)["value"] is None and rule(-36.5)["level"] == "info"
+    assert rule(-36.5, low_cut_suggest_db=-40)["value"] == 40
+    assert rule(-45, low_cut_hz=60)["value"] == 60
+    assert _low_cut({}, DEFAULT_PREFS)[0]["value"] is None
+    assert {"low_cut_hz", "tone_low_db", "tone_mid_db", "tone_high_db"} <= set(PRESET_SETTINGS)
+    assert all(p["prefs"]["low_cut_hz"] is None and p["prefs"]["tone_high_db"] == 0 for p in SOUND_PRESETS.values())
+    # the measurement: a 20 Hz rumble under a note raises it by far more than the threshold's margin
+    sr = 48000
+    t = np.arange(10 * sr) / sr
+    note = np.stack([0.2 * np.sin(2 * np.pi * 440 * t)] * 2, axis=1)
+    rumble = note + np.stack([0.1 * np.sin(2 * np.pi * 20 * t)] * 2, axis=1)
+    quiet = _sub40_in_music(_features(note, sr)[1], 1.0, 9.0)
+    loud = _sub40_in_music(_features(rumble, sr)[1], 1.0, 9.0)
+    assert quiet < -40 and loud > -15
+
+
+def test_tone_preferences_are_checked():
+    """The Defaults dialog can only save a low cut of off, 40, 60 or 80 Hz, and bands from -6 to +6 dB."""
+    from hallnotes.preferences import check_prefs
+    assert check_prefs({"low_cut_hz": 60, "tone_mid_db": -6, "tone_high_db": 2.5})["tone_high_db"] == 2.5
+    for bad in ({"low_cut_hz": 50}, {"tone_low_db": 6.5}, {"tone_mid_db": True}, {"low_cut_suggest_db": 0}):
+        with pytest.raises(ValueError):
+            check_prefs(bad)

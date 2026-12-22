@@ -379,6 +379,19 @@ def peaks(x, sr, n=4000):
     return {"min": np.round(m.min(1), 4).tolist(), "max": np.round(m.max(1), 4).tolist(), "dt": blk / sr}
 
 
+def _sub40_in_music(F, start, end):
+    """How much of the music's sound is rumble, below the lowest notes.
+
+    In plain words: almost no instrument plays below 40 Hz (a double bass's lowest E is 41 Hz), so sound down there
+    during the music is mostly ventilation, traffic or the stage. A lot of it suggests a low cut (Settings > Tone).
+
+    Technically: the power in 10-40 Hz (the `sub` band of _features) as a share of all the power, both averaged over
+    the frames from the music start to its end, in dB. Around -40 to -50 dB in a quiet hall; -25 in one with clear rumble.
+    """
+    s = slice(int(start / HOP_S), max(int(start / HOP_S) + 1, int(end / HOP_S)))
+    return round(float(_db(F["sub"][s].mean() / max(F["all"][s].mean(), 1e-20))), 1)
+
+
 def analyze(path, max_candidates=15):
     """Measure a recording. Returns a dict of numbers, times (seconds in the recording) and noise candidates, which the
     Analysis tab shows and recommend.py reads. Nothing is changed or written.
@@ -401,6 +414,7 @@ def analyze(path, max_candidates=15):
 
     start, end, applause, level = find_structure(lv, F, dur)
     res.update(_structure_report(x, sr, lv, start, end, applause, res, dur))
+    res["sub40_in_music_db"] = _sub40_in_music(F, start, end)
     res["room_at_target_dbfs"] = None  # filled by recommend() with the chosen target
 
     every = noise_candidates(x, sr, F, lv, start, end, _frames_in(applause, len(lv)), None)

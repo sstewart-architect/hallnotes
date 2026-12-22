@@ -32,6 +32,14 @@ DEFAULT_PREFS = {
     "ceiling_db": -1.3,            # true peak
     "reverb_wet_db": -12,          # "more"; -17 = "slight"
     "air_db": 1.5,
+    # Tone (dsp/master.tone): flat by default. A low cut is suggested for a recording whose 10-40 Hz share of the music's
+    # power is above low_cut_suggest_db: of four approved concert masters, only one with clear rumble below 25 Hz was
+    # above -30 dB (-24.6); the others were at -36 to -50 dB.
+    "low_cut_hz": None,
+    "tone_low_db": 0.0,
+    "tone_mid_db": 0.0,
+    "tone_high_db": 0.0,
+    "low_cut_suggest_db": -30.0,
     "widen_corr_above": 0.9,       # widen only near-mono sources
     "widen_db": 3.0,
     "quiet_room_at_target_db": -75,  # room this quiet at master level -> offer no room reduction
@@ -56,6 +64,11 @@ PREF_SPEC = {
     "ceiling_db": ("num", -6.0, 0.0),
     "reverb_wet_db": ("num_or_none", -30.0, -3.0),
     "air_db": ("num", 0.0, 6.0),
+    "low_cut_hz": ("choice", None, 40, 60, 80),
+    "tone_low_db": ("num", -6.0, 6.0),
+    "tone_mid_db": ("num", -6.0, 6.0),
+    "tone_high_db": ("num", -6.0, 6.0),
+    "low_cut_suggest_db": ("num", -60.0, -10.0),
     "widen_corr_above": ("num", 0.5, 1.0),
     "widen_db": ("num", 0.0, 6.0),
     "quiet_room_at_target_db": ("num", -100.0, -50.0),
@@ -82,7 +95,8 @@ SOUND_PRESETS = {
                  "-19 LUFS with a -1.3 dBTP ceiling. -19 was chosen over -16 and -14 even for loud sources, to keep "
                  "the dynamics and room noise low.",
         "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": -12, "air_db": 1.5, "widen_db": 3.0,
-                  "denoise_default": "stronger", "ride": None},
+                  "denoise_default": "stronger", "ride": None,
+                  "low_cut_hz": None, "tone_low_db": 0.0, "tone_mid_db": 0.0, "tone_high_db": 0.0},
     },
     "intimate": {
         "label": "Intimate",
@@ -90,7 +104,8 @@ SOUND_PRESETS = {
                  "and chamber music in a room that already has some warmth. It's the 'slight' alternative offered "
                  "in the opening comparisons.",
         "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": -17, "air_db": 1.0, "widen_db": 3.0,
-                  "denoise_default": "stronger", "ride": None},
+                  "denoise_default": "stronger", "ride": None,
+                  "low_cut_hz": None, "tone_low_db": 0.0, "tone_mid_db": 0.0, "tone_high_db": 0.0},
     },
     "natural": {
         "label": "Natural, no additions",
@@ -98,7 +113,8 @@ SOUND_PRESETS = {
                  "900 Hz). Closest to what the microphones heard. For auditions and competitions that forbid "
                  "processing beyond level, archival copies, or a hall that already sounds right.",
         "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": None, "air_db": 0.0, "widen_db": 0.0,
-                  "denoise_default": "light", "ride": None},
+                  "denoise_default": "light", "ride": None,
+                  "low_cut_hz": None, "tone_low_db": 0.0, "tone_mid_db": 0.0, "tone_high_db": 0.0},
     },
     "streaming": {
         "label": "Louder for streaming",
@@ -107,7 +123,8 @@ SOUND_PRESETS = {
                  "first, so the limiter works less and quiet openings keep their level; it was used this way on a "
                  "loud orchestral premiere mastered at -14. Hall, air and width as Concert hall.",
         "prefs": {"target_lufs": -14.0, "ceiling_db": -1.3, "reverb_wet_db": -12, "air_db": 1.5, "widen_db": 3.0,
-                  "denoise_default": "stronger", "ride": {"thr_db": -26.0, "ratio": 1.8}},
+                  "denoise_default": "stronger", "ride": {"thr_db": -26.0, "ratio": 1.8},
+                  "low_cut_hz": None, "tone_low_db": 0.0, "tone_mid_db": 0.0, "tone_high_db": 0.0},
     },
 }
 

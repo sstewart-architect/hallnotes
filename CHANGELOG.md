@@ -5,9 +5,10 @@
 - **Show more noise candidates.** The Noises tab lists the 15 likeliest, then **Show 15 more** adds the next ones; how many come first is a default. It also says how to repair a sound that isn't listed (#61).
 - **Adjust a repair.** Each repair card has an **Adjust** section: the frequency range it works in, its strength, the fade at each edge, which side it compares with, and clamp or fill. **Reset** puts it back to its preset (#62).
 - **Your own repair presets.** **Save as repair preset…** keeps an adjusted repair's values under a name for every recording; **Propose to Hallnotes** opens a filled-in GitHub issue to suggest one for everyone (#63).
+- **Tone.** A low cut (off, 40, 60 or 80 Hz) and Low, Middle and High from -6 to +6 dB in the Sound profile box, flat by default, with a **Flat** button. A 40 Hz low cut is suggested for a recording with a lot of rumble below the music (#58).
 - **This changelog** (#50), thanks to @jwalith4418-Mj.
 
-**Mastering output.** Identical with the same settings; only repairs you adjust change.
+**Mastering output.** Identical with the same settings, since Tone is flat by default; only repairs you adjust change. A new project of a recording with a lot of rumble gets a 40 Hz low cut suggested.
 
 ## [0.6.5](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.6.5) · 2026-12-22
 

@@ -25,6 +25,7 @@ Where it is heading:
    ceiling (begun in 0.6.4).
 
 ## In the next release
+- [x] A simple tone EQ: low cut and three broad bands, flat by default ([#58](https://github.com/sstewart-architect/hallnotes/issues/58))
 - [x] Repairs: show more noise candidates than the first 15 ([#61](https://github.com/sstewart-architect/hallnotes/issues/61))
 - [x] Repairs: adjust a repair's frequency range, strength, fades and reference side ([#62](https://github.com/sstewart-architect/hallnotes/issues/62))
 - [x] Repairs: save your own repair presets, and propose one to the project ([#63](https://github.com/sstewart-architect/hallnotes/issues/63))
@@ -99,7 +100,6 @@ Where it is heading:
 - [ ] Loudness and true-peak meters while playing
 - [ ] Repairs: find more noises like one you marked ([#64](https://github.com/sstewart-architect/hallnotes/issues/64))
 - [ ] Repairs: spectral selection, a box on the spectrogram ([#65](https://github.com/sstewart-architect/hallnotes/issues/65), after [#8](https://github.com/sstewart-architect/hallnotes/issues/8))
-- [ ] A simple tone EQ: low cut and three broad bands, flat by default ([#58](https://github.com/sstewart-architect/hallnotes/issues/58))
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)

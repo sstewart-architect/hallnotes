@@ -8,7 +8,7 @@ loudness. Each step is kept, so when you change the reverb, the slow first steps
 recording is only ever read.
 
     RAW --[1 repairs]--> repaired --[2 room reduction + opening]--> cleaned
-        --[3 trim, fades/duck, reverb, compression, air, width, loudness, limiter]--> master
+        --[3 trim, fades/duck, tone, reverb, compression, air, width, loudness, limiter]--> master
 
 Stages 1 and 2 are slow and cached (memory + disk), keyed by the settings they depend on, so
 changing reverb or loudness only re-runs stage 3.
@@ -75,6 +75,10 @@ DEFAULTS = {
     "compress": None,         # {"thr_db": -36, "ratio": 2}
     "ride": None,             # {"thr_db": -26, "ratio": 1.8} downward-only, before loudness
     "air_db": 1.5,
+    "low_cut_hz": None,       # Tone: null = off, else a high-pass at this frequency (40, 60 or 80 in the app)
+    "tone_low_db": 0.0,       # Tone: low shelf at 150 Hz, -6 to +6
+    "tone_mid_db": 0.0,       # Tone: bell at 1 kHz
+    "tone_high_db": 0.0,      # Tone: high shelf at 5 kHz
     "widen_db": 0,
     "target_lufs": -19.0,
     "ceiling_db": -1.3,
@@ -271,7 +275,7 @@ def _prelimit(c):
     """
     sr = sf.info(c["src"]).samplerate
     y, _ = stage_clean(c, sr)
-    _stage("fades, reverb, air and width")
+    _stage("fades, tone, reverb, air and width")
     y = y.copy()
     raw_dur = len(y) / sr
     if c["fade_out"] and c["fade_out"][1] is None:  # null end = end of the file
@@ -286,6 +290,7 @@ def _prelimit(c):
     music = sh(c["music"]) or [0.0, dur]
     music = [max(0.0, music[0]), min(dur, music[1])]
     y = M.fades(y, sr, c["fade_in"], sh(c["fade_out"]), sh(c["duck"]))
+    y = M.tone(y, sr, c["low_cut_hz"], c["tone_low_db"], c["tone_mid_db"], c["tone_high_db"])   # flat: unchanged
     if c["reverb_wet_db"] is not None:
         y = M.reverb(y, sr, c["reverb_wet_db"], music, rt60=c["reverb_rt60"])
     else:

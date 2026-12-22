@@ -17,7 +17,7 @@ the advice into the settings a new project starts with.
   _start             fade in, and where the music is
   _noise_sample      a moment with only the room
   _room_reduction    how much to turn the room down, and more for a quiet opening
-  _width, _tone, _loudness    stereo, hall, air, dynamics and level
+  _width, _tone, _low_cut, _loudness    stereo, hall, air, dynamics, rumble and level
   _ending            the applause and the last fade
   _noises            how many possible noises there are to listen to
 
@@ -36,7 +36,8 @@ Times are seconds in the RAW recording.
 from .preferences import DEFAULT_PREFS
 
 # The piece's settings a sound preset sets (Settings > Sound preset)
-PRESET_SETTINGS = ("denoise", "opening", "widen_db", "reverb_wet_db", "air_db", "ride", "target_lufs", "ceiling_db")
+PRESET_SETTINGS = ("denoise", "opening", "widen_db", "reverb_wet_db", "air_db", "ride", "target_lufs", "ceiling_db",
+                   "low_cut_hz", "tone_low_db", "tone_mid_db", "tone_high_db")
 
 
 def ts(t):
@@ -73,7 +74,7 @@ def recommend(a, prefs=None):
     sample = _room_only_stretch(a, head)
     a["room_at_target_dbfs"] = _room_at_target(a, P)
     R = [*_check_source(a), *_start(a, P, head, timing), *_noise_sample(sample), *_room_reduction(a, P, sample),
-         *_width(a, P), *_tone(P), *_loudness(a, P), *_ending(a, P, timing), *_noises(a)]
+         *_width(a, P), *_tone(P), *_low_cut(a, P), *_loudness(a, P), *_ending(a, P, timing), *_noises(a)]
     return R, _config(a, P, R, sample)
 
 
@@ -103,6 +104,8 @@ def _config(a, P, R, sample):
         "music": [a["music_start"], a["music_end"]] if auto else [0.0, round(a["duration"], 2)],
         "widen_db": value("widen"),
         "reverb_wet_db": P["reverb_wet_db"], "air_db": P["air_db"], "compress": None,
+        "low_cut_hz": value("low_cut"),
+        "tone_low_db": P["tone_low_db"], "tone_mid_db": P["tone_mid_db"], "tone_high_db": P["tone_high_db"],
         "ride": dict(P["ride"]) if P["ride"] else None,
         "target_lufs": P["target_lufs"], "ceiling_db": P["ceiling_db"],
         "duck": value("duck") if auto else None, "fade_out": value("fade_out") if auto else None, "repairs": [],
@@ -300,6 +303,27 @@ def _width(a, P):
         R.append(rec("widen", "widen_db", 0, f"L/R correlation {corr}: the image is already wide enough.",
                      dict(corr=corr), "info"))
     return R
+
+
+def _low_cut(a, P):
+    """Whether to cut the rumble below the music.
+
+    In plain words: a low cut (Settings > Tone) takes away what is below the lowest notes: ventilation, traffic, the
+    stage. It is suggested when there is a lot of it during the music; otherwise your preferences decide.
+
+    Technically: a's sub40_in_music_db is the 10-40 Hz share of the music's power. A low cut set in the preferences is
+    kept as it is. Without one, a share above low_cut_suggest_db suggests 40 Hz, the lowest choice, which takes 2.8 dB
+    off a double bass's low E. A recording analysed before this measurement existed gets no suggestion.
+    """
+    sub, thr = a.get("sub40_in_music_db"), P["low_cut_suggest_db"]
+    ev = dict(sub40_in_music_db=sub, threshold_db=thr)
+    if P["low_cut_hz"]:
+        return [rec("low_cut", "low_cut_hz", P["low_cut_hz"], f"Low cut at {P['low_cut_hz']:g} Hz: your preferences set one.", ev)]
+    if sub is not None and sub > thr:
+        return [rec("low_cut", "low_cut_hz", 40, f"Rumble: the sound below 40 Hz is {sub:g} dB against the music's total, above "
+                    f"your limit of {thr:g} dB. A 40 Hz low cut takes it away and keeps the notes above it.", ev)]
+    why = f"the sound below 40 Hz is {sub:g} dB against the music's total, within your limit of {thr:g} dB" if sub is not None else "not measured"
+    return [rec("low_cut", "low_cut_hz", None, f"No low cut: little rumble below the music ({why}).", ev, "info")]
 
 
 def _tone(P):
