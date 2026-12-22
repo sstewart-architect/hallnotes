@@ -27,6 +27,8 @@ Where it is heading:
 ## 0.7 (this version)
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
       response curve with the music's spectrum behind it, Reset to flat, and live, level-matched listening with Bypass
+- [x] 0.7.1: a demo container, the whole app on a few chosen recordings with a fresh project per visitor
+      ([#77](https://github.com/sstewart-architect/hallnotes/issues/77))
 
 ## 0.6
 - [x] Drag the edges of repairs and of the noise sample on the waveform
@@ -87,10 +89,6 @@ Where it is heading:
 - [x] Web app: waveform with overlays, selection, A/B variants with a level-matched original, settings,
       repairs with measurement checks and spectrograms, noise candidate audition, export
 - [x] CLI: serve / analyze / render
-
-## In the next release
-- [x] A demo container: the whole app on a few chosen recordings, a fresh project per visitor
-      ([#77](https://github.com/sstewart-architect/hallnotes/issues/77))
 
 ## Next
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls) ([#5](https://github.com/sstewart-architect/hallnotes/issues/5))
