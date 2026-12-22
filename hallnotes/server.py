@@ -285,10 +285,11 @@ def _prefs_path():
 
 def _analysis(src):
     """The measurements of a recording, made once and kept until the file changes. Returns a copy, so that filling in a
-    value doesn't change what is kept."""
-    key = (str(src), src.stat().st_mtime)
+    value doesn't change what is kept. The Noises tab lists the preference noise_list_first's number of noises first."""
+    first = int(load_prefs(_prefs_path())["noise_list_first"])
+    key = (str(src), src.stat().st_mtime, first)
     if key not in _ANALYSIS:
-        _ANALYSIS[key] = analyze(str(src))
+        _ANALYSIS[key] = analyze(str(src), max_candidates=first)
     return dict(_ANALYSIS[key])
 
 

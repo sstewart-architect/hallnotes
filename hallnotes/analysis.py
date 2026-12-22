@@ -381,7 +381,10 @@ def peaks(x, sr, n=4000):
 
 def analyze(path, max_candidates=15):
     """Measure a recording. Returns a dict of numbers, times (seconds in the recording) and noise candidates, which the
-    Analysis tab shows and recommend.py reads. Nothing is changed or written."""
+    Analysis tab shows and recommend.py reads. Nothing is changed or written.
+
+    noise_candidates holds the max_candidates likeliest, in time order; more_candidates every other one found, likeliest
+    first, for the Noises tab's Show more. Their ranks continue from the first list's."""
     info = sf.info(path)
     x, sr = load(path)
     dur = len(x) / sr
@@ -400,7 +403,9 @@ def analyze(path, max_candidates=15):
     res.update(_structure_report(x, sr, lv, start, end, applause, res, dur))
     res["room_at_target_dbfs"] = None  # filled by recommend() with the chosen target
 
-    res["noise_candidates"] = noise_candidates(x, sr, F, lv, start, end, _frames_in(applause, len(lv)), max_candidates)
+    every = noise_candidates(x, sr, F, lv, start, end, _frames_in(applause, len(lv)), None)
+    res["noise_candidates"] = _likeliest([dict(h) for h in every if h["rank"] <= max_candidates], max_candidates)
+    res["more_candidates"] = sorted((h for h in every if h["rank"] > max_candidates), key=lambda h: h["rank"])
     res["peaks"] = peaks(x, sr)
     step = max(1, len(lv) // 4000)
     res["envelope"] = {"dt": HOP_S * step, "db": np.round(level[::step], 1).tolist()}
@@ -510,7 +515,7 @@ def _merge_close(hits):
 
 
 def _likeliest(events, max_n):
-    """The max_n highest scores, ranked (1 = most likely a noise), then numbered in time order."""
+    """The max_n highest scores (all, with max_n None), ranked (1 = most likely a noise), then numbered in time order."""
     best = sorted(events, key=lambda h: -h["score"])[:max_n]
     for r, h in enumerate(best, 1):
         h["rank"] = r

@@ -388,10 +388,11 @@ def _ending(a, P, timing):
 # ---------- noises ----------
 def _noises(a):
     """How many possible noises there are to listen to. It never suggests a repair by itself: that needs your ears."""
-    nc = a["noise_candidates"]
+    nc, more = a["noise_candidates"], len(a.get("more_candidates", []))
     if not nc:
         return []
     acc = sum(h["at_loud_peak"] for h in nc)
+    also = f" {more} less likely ones are under Show more in the Noises tab." if more else ""
     return [rec("noises", None, None,
                 f"{len(nc)} noise candidates to audition ({acc} coincide with loud peaks: likely accents). "
-                "Listen before repairing: extended techniques and pizzicato trip detectors.", level="info")]
+                f"Listen before repairing: extended techniques and pizzicato trip detectors.{also}", level="info")]
