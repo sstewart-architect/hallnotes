@@ -939,3 +939,31 @@ def test_more_candidates_continue_the_ranking(raw):
     assert every["more_candidates"] == []
     recs, _ = recommend(dict(a), {})
     assert "under Show more" in next(r for r in recs if r["id"] == "noises")["reason"]
+
+
+def test_an_adjusted_range_leaves_the_rest_alone(raw):
+    """A repair's range (Adjust: params.lowcut and below_hz) limits what it changes: with the range set to 2-6 kHz, the
+    click is still taken out there, and the sound below 1.5 kHz and above 8 kHz is left as it was."""
+    from scipy.signal import butter, sosfiltfilt
+    from hallnotes.dsp.repair import apply_repair
+    x, sr = pipeline.load(raw)
+    seg = slice(int(14.5 * sr), int(15.5 * sr))
+    full = apply_repair(x, sr, {"preset": "click", "events": [[14.98, 15.02]]})
+    narrow = apply_repair(x, sr, {"preset": "click", "events": [[14.98, 15.02]],
+                                  "params": {"lowcut": 2000}, "below_hz": 6000})
+    band = lambda y, lo, hi: sosfiltfilt(butter(4, [lo, hi], "band", fs=sr, output="sos"), y[seg], axis=0)
+    rms = lambda y: float(np.sqrt(np.mean(y ** 2)) + 1e-12)
+    assert rms(band(narrow - x, 50, 1500)) < 0.03 * rms(band(full - x, 50, 1500))      # lows untouched
+    assert rms(band(narrow - x, 8000, 20000)) < 0.1 * rms(band(full - x, 8000, 20000))  # top untouched
+    assert rms(band(narrow - x, 2500, 5500)) > 0.5 * rms(band(full - x, 2500, 5500))    # repaired inside
+
+
+def test_info_has_what_adjust_starts_from():
+    """The page gets each preset's values for Adjust, with decough's defaults where a preset sets none, and Aggressive's."""
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    from hallnotes.dsp.repair import PRESETS, AGGRESSIVE
+    v = TestClient(server.app, base_url="http://127.0.0.1").get("/api/info").json()["repair_values"]
+    assert set(v["presets"]) == set(PRESETS) and v["extend_s"] == AGGRESSIVE["extend_s"]
+    assert v["presets"]["burst"]["lowcut"] == 900 and v["presets"]["low_thud"]["below_hz"] == 350
+    assert v["presets"]["knock"]["thr_db"] == 0.0 and v["presets"]["click"]["n"] == 256

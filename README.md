@@ -197,6 +197,10 @@ pull request and every push to main ([.github/workflows/tests.yml](.github/workf
   cough's tail past the end you marked, and fills with room sound from the quieter side.
 - **Drag to adjust.** Drag either edge of a repair or of the noise sample on the waveform to change its start or end.
   For a short repair, click **Zoom** first: its edges can be dragged once they are far enough apart on screen.
+- **Adjust a repair.** Under **Adjust** on a repair card: the frequency range it works in, its strength, its fade,
+  whether it compares the noise with the louder or the quieter side, and whether it clamps or fills with room sound.
+  They start at the preset's values. Changing one makes the repair "adjusted" (an aggressive one keeps Aggressive's
+  values and its wider times), and **Reset** goes back. The preset itself never changes.
 - **Repairs you can hear and measure.** **Before** and **After** play 3 seconds around the noise at master
   level, with and without the repair, and keep your place when you switch. Only the repair runs, on those
   seconds, so it plays at once. **Verify** shows band envelopes before and after: bands the noise hit should

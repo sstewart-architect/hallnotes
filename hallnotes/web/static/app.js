@@ -95,6 +95,7 @@ async function init() {
   S.version = info.version;
   $(".brand").title = `Hallnotes ${S.version}`;
   S.presets = info.repair_presets;
+  S.repairValues = info.repair_values;   // what Adjust starts from (server._repair_values)
   S.defaults = info.defaults || {};
   S.prefs = await api("/api/prefs");   // {prefs, defaults, path, presets}: the Preferences dialog and Sound preset
   HELP["Profile"] = HELP["Profile"].replace("PRESET_ABOUTS",
@@ -1084,12 +1085,14 @@ function renderRepairs() {
       h("div", { class: "row" },
         h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); markDirty(); } }),
         tnum(ev, 0, null), "–", tnum(ev, 1, null),
-        h("select", { onchange: (e) => { r.preset = e.target.value; repairChanged(i); } },
+        h("select", { onchange: (e) => { if (r.adjusted) resetRepair(r); r.preset = e.target.value; repairChanged(i); } },
           ...Object.entries(S.presets).map(([k, lab]) => h("option", { value: k, selected: k === r.preset, title: lab }, presetName(k)))),
         h("label", { class: "chk", title: "For a noise the preset leaves audible: reaches 0.2 s further each side and pulls the whole region down to the level around it, at every frequency. Only what sounds both before and after is kept, so a note that starts or stops under the noise can be lowered too." },
           h("input", { type: "checkbox", checked: !!r.aggressive, onchange: (e) => { r.aggressive = e.target.checked || undefined; repairChanged(i); } }), "aggressive")),
       h("div", { class: "muted", style: "margin:4px 0" }, (S.presets[r.preset] || "custom parameters") +
+        (r.adjusted ? ", adjusted (see Adjust)." : "") +
         (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the quieter side around it at every frequency." : "")),
+      adjustPanel(r, i),
       h("div", { class: "row" },
         h("button", { class: `small ${isAB(i, "before") ? "on" : ""}`, title: "The recording as it is: 3 s around the noise, at master gain",
           onclick: () => playAB(i, "before") }, "Before"),
@@ -1102,6 +1105,80 @@ function renderRepairs() {
       out));
   });
   if (!(S.cfg.repairs || []).length) el.append(h("p", { class: "muted" }, "No repairs. Add one from a selection, or from the Noises tab."));
+}
+// ---------- adjusting a repair ----------
+// A repair is a preset's values (repair.PRESETS), changed by Aggressive. Adjust shows the five that matter most to
+// the ear, plus the top of the range, and changing one writes all of them into the repair, so it keeps sounding the
+// same apart from that change: an aggressive repair becomes an adjusted one, with Aggressive's values and its wider
+// times. Reset puts back the repair as it was before. The preset itself is never changed.
+const ADJ = () => (S.repairValues && S.repairValues.adjustable) || [];
+function repairValues(r) {
+  const V = S.repairValues, p = V.presets[r.preset] || {}, own = r.params || {};
+  const v = Object.assign({}, p);
+  ADJ().forEach((k) => { if (own[k] !== undefined) v[k] = own[k]; });
+  if (r.below_hz !== undefined) v.below_hz = r.below_hz;
+  if (r.aggressive) ADJ().forEach((k) => { if (V.aggressive[k] !== undefined) v[k] = V.aggressive[k]; });
+  return v;
+}
+function adjustRepair(i, key, value) {
+  const r = S.cfg.repairs[i], V = S.repairValues, v = repairValues(r);
+  if (!r.adjusted) r.before_adjust = JSON.parse(JSON.stringify({ events: r.events, aggressive: !!r.aggressive,
+    params: r.params ?? null, below_hz: r.below_hz ?? null }));
+  if (r.aggressive) {   // what Aggressive did, written out: its values (a click keeps its short window) and wider times
+    const agg = Object.assign({}, V.aggressive);
+    if ((V.presets[r.preset] || {}).n < 2048) { delete agg.n; delete agg.hop; delete agg.smooth; }
+    r.params = Object.assign({}, r.params, agg);
+    r.events = r.events.map(([a, b]) => [r3(Math.max(0, a - V.extend_s)), r3(Math.min(S.a.duration, b + V.extend_s))]);
+    delete r.aggressive;
+  }
+  v[key] = value;
+  r.params = Object.assign({}, r.params);
+  ADJ().forEach((k) => { r.params[k] = v[k]; });
+  r.below_hz = v.below_hz;
+  r.adjusted = true;
+  refresh();
+}
+function resetRepair(r) {
+  const b = r.before_adjust || {};
+  if (b.events) r.events = b.events;
+  if (b.aggressive) r.aggressive = true; else delete r.aggressive;
+  if (b.params) r.params = b.params; else delete r.params;
+  if (b.below_hz != null) r.below_hz = b.below_hz; else delete r.below_hz;
+  delete r.adjusted; delete r.before_adjust;
+}
+const REPAIR_HELP = {
+  "Range": "The frequencies the repair works on, in Hz. Nothing outside them is touched. Narrow it to spare the music: " +
+    "a low thud needs only the lows (e.g. 20 to 350), a hiss or breath only the highs (e.g. 900 and up). Leave To empty for no upper limit.",
+  "Strength": "How far above its surroundings a sound must be to count as noise, in dB (it counts fully 6 dB higher). " +
+    "Lower removes more: -60 pulls everything down to the level around it; 0 takes only what clearly stands out.",
+  "Fade": "How long the repair fades in and out at each edge, in milliseconds. 30 to 50 avoids audible seams; " +
+    "shorter keeps a repair from reaching into a note right beside it.",
+  "Compare with": "The repair compares the noise with the sound just before and just after it. The louder side keeps " +
+    "anything heard on either side, so a note that starts or stops under the noise survives. The quieter side removes more.",
+  "Method": "Clamp turns each frequency down to its level around the noise. Fill replaces the noise with room sound " +
+    "from beside it, which suits a cough in a quiet passage.",
+};
+function adjustPanel(r, i) {
+  if (!S.repairValues) return null;
+  const unit = (t) => h("span", { class: "muted" }, t);
+  const v = repairValues(r), num = (key, step, scale, opts = {}) => h("input", { type: "number", step, class: "narrow",
+    "aria-label": opts.label || key, value: v[key] == null ? "" : +(v[key] * scale).toFixed(3), placeholder: opts.placeholder || "",
+    onchange: (e) => adjustRepair(i, key, e.target.value === "" ? (opts.empty ?? null) : parseFloat(e.target.value) / scale) });
+  const sel = (key, label, opts) => h("select", { "aria-label": label, onchange: (e) => adjustRepair(i, key, e.target.value) },
+    ...opts.map(([val, txt]) => h("option", { value: val, selected: v[key] === val }, txt)));
+  const f = (label, ...kids) => infoField(label, REPAIR_HELP[label], null, kids);
+  const open = !!(r.adjusted || (S.adjustOpen && S.adjustOpen.has(r)));
+  return h("details", { class: "adjust", open, ontoggle: (e) => {
+      S.adjustOpen = S.adjustOpen || new Set(); if (e.target.open) S.adjustOpen.add(r); else S.adjustOpen.delete(r); } },
+    h("summary", {}, r.adjusted ? "Adjust (changed)" : "Adjust"),
+    f("Range", unit("from"), num("lowcut", 10, 1, { label: "Range from", empty: 20 }), unit("to"),
+      num("below_hz", 10, 1, { label: "Range to", placeholder: "top" }), unit("Hz")),
+    f("Strength", num("thr_db", 1, 1, { label: "Strength", empty: 0 }), unit("dB above the surroundings")),
+    f("Fade", num("ramp", 5, 1000, { label: "Fade", empty: 0.03 }), unit("ms")),
+    f("Compare with", sel("refmode", "Compare with", [["max", "the louder side (keeps notes)"], ["min", "the quieter side (removes more)"]])),
+    f("Method", sel("mode", "Method", [["clamp", "clamp to the surroundings"], ["fill", "fill with room sound"]])),
+    r.adjusted ? h("div", { class: "row" }, h("button", { class: "small", onclick: () => { resetRepair(r); refresh(); } },
+      `Reset to ${presetName(r.preset)}${r.before_adjust && r.before_adjust.aggressive ? " (aggressive)" : ""}`)) : null);
 }
 // Before / after of a repair: the RAW around the event, and the same seconds with the repairs applied (only
 // the repairs run, on a few seconds). Switching keeps the place, like the variants.
