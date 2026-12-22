@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **An EQ tab.** The low cut and bands moved out of the sound profile into their own tab: they belong to the piece, so choosing a profile never changes them and nothing becomes Custom. **Reset to flat** takes them back to no effect. Five faders (Low, Low mid, Middle, High mid, High) set the bands, each frequency can be changed, a curve shows the response, and while anything plays you hear changes at once, level-matched, with **Bypass** to compare. The EQ is stored as a list of bands, ready for more; settings from 0.6.6 are read as the same bands, and profiles saved by 0.6.6 drop their tone values.
+
+**Mastering output.** Identical with the same settings.
+
 ## [0.6.6](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.6.6) · 2026-12-22
 
 Shows more noise candidates on request, lets you adjust a repair and save it as your own preset (and propose it to the project), and adds Tone: a low cut and three broad bands, with a low cut suggested for rumble. Adds this changelog, thanks to @jwalith4418-Mj.

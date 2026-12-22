@@ -1,0 +1,238 @@
+// Hallnotes - mastering live acoustic recordings
+// Copyright (C) 2026 Scott Allen Stewart
+// SPDX-License-Identifier: GPL-3.0-or-later
+"use strict";
+
+// The EQ tab: a low cut and a list of bands for this piece, its response curve, and live listening.
+//
+// The EQ belongs to the piece, not to a sound profile: choosing a profile never changes it, and Reset to flat takes it
+// back to no effect at all. It is rendered after room reduction and before the hall (pipeline._prelimit,
+// dsp/master.eq). The settings hold it as low_cut_hz (null, 40, 60 or 80) and eq, a list of bands
+// [{type: "low_shelf" | "bell" | "high_shelf", hz, gain_db}]; an empty list is flat.
+//
+// Live listening: while anything plays, the same filters run in the browser (Web Audio), so a change is heard at once.
+// For a variant made with another EQ only the difference is played: a band at -g undoes the same band at +g exactly.
+// Live, the EQ comes after the hall and the limiter, while a render puts it before them, so it is close but not exact
+// until rendered. Its level is matched: the sound is turned down by what the EQ adds on average, so Bypass compares
+// the tone, not the loudness. What was removed (a diagnostic) is never EQ'd.
+//
+// Technically: the formulas are those of dsp/master.py, the Audio EQ Cookbook's shelves (slope S) and bell (Q), and a
+// 2nd-order Butterworth high-pass by the bilinear transform with the cutoff prewarped, as scipy's butter(). Each is one
+// second-order section [b0, b1, b2, 1, a1, a2], played with an IIRFilterNode at the audio context's sample rate.
+
+// ---------- the filters ----------
+// A band's name: by its place among the five a piece starts with, or by its kind in another list.
+const EQ_NAMES = ["Low", "Low mid", "Middle", "High mid", "High"];
+function bandName(bands, i) {
+  if (bands.length === EQ_NAMES.length) return EQ_NAMES[i];
+  return { low_shelf: "Low", high_shelf: "High" }[bands[i].type] || (bands.length === 3 ? "Middle" : `Band ${i + 1}`);
+}
+function shelfSection(sr, fc, g, high, S) {
+  const A = 10 ** (g / 40), w = 2 * Math.PI * fc / sr, cw = Math.cos(w);
+  const al = Math.sin(w) / 2 * Math.sqrt((A + 1 / A) * (1 / S - 1) + 2), sq = 2 * Math.sqrt(A) * al, sg = high ? 1 : -1;
+  const b0 = A * ((A + 1) + sg * (A - 1) * cw + sq), b1 = -2 * sg * A * ((A - 1) + sg * (A + 1) * cw);
+  const b2 = A * ((A + 1) + sg * (A - 1) * cw - sq), a0 = (A + 1) - sg * (A - 1) * cw + sq;
+  const a1 = 2 * sg * ((A - 1) - sg * (A + 1) * cw), a2 = (A + 1) - sg * (A - 1) * cw - sq;
+  return [b0 / a0, b1 / a0, b2 / a0, 1, a1 / a0, a2 / a0];
+}
+function bellSection(sr, fc, g, Q) {
+  const A = 10 ** (g / 40), w = 2 * Math.PI * fc / sr, al = Math.sin(w) / (2 * Q), cw = Math.cos(w), a0 = 1 + al / A;
+  return [(1 + al * A) / a0, -2 * cw / a0, (1 - al * A) / a0, 1, -2 * cw / a0, (1 - al / A) / a0];
+}
+function lowCutSection(sr, fc) {
+  const K = Math.tan(Math.PI * fc / sr), n = 1 / (1 + Math.SQRT2 * K + K * K);
+  return [n, -2 * n, n, 1, 2 * (K * K - 1) * n, (1 - Math.SQRT2 * K + K * K) * n];
+}
+const eqInfo = () => S.eqInfo || { bands: [], slope: 0.7, q: 0.7, low_cuts: [40, 60, 80] };
+function bandSection(sr, b, sign = 1) {
+  const fc = Math.min(b.hz, 0.45 * sr), g = sign * b.gain_db;
+  return b.type === "bell" ? bellSection(sr, fc, g, b.q ?? eqInfo().q) : shelfSection(sr, fc, g, b.type === "high_shelf", b.slope ?? eqInfo().slope);
+}
+// The EQ of some settings, as the page shows it: the bands of the list, or the starting bands at 0 dB for a flat
+// piece. Settings from 0.6.6 had three named gains instead (pipeline._old_tone).
+function eqBands(c) {
+  if (c && c.eq && c.eq.length) return fitBands(c.eq);
+  const old = c ? [c.tone_low_db, c.tone_mid_db, c.tone_high_db] : [];
+  if (old.some((g) => g)) return fitBands((eqInfo().tone_066 || []).map((b, i) => Object.assign({}, b, { gain_db: old[i] || 0 })));
+  return eqInfo().bands.map((b) => Object.assign({}, b));
+}
+// A shorter list (0.6.6's three bands, or a list saved before there were five) shown on the five faders: each band
+// takes the free fader of its kind nearest in pitch, keeping its own frequency and width, and the rest stay at 0 dB, so
+// it sounds exactly the same. A list that doesn't fit (more bands of a kind than there are faders) is shown as it is.
+function fitBands(list) {
+  const start = eqInfo().bands;
+  if (list.length === start.length && list.every((b, i) => b.type === start[i].type)) return list;
+  const out = start.map((b) => Object.assign({}, b)), used = new Set();
+  for (const b of list) {
+    let best = -1;
+    out.forEach((s, i) => {
+      if (s.type !== b.type || used.has(i)) return;
+      if (best < 0 || Math.abs(Math.log(s.hz / b.hz)) < Math.abs(Math.log(out[best].hz / b.hz))) best = i;
+    });
+    if (best < 0) return list;
+    used.add(best);
+    out[best] = Object.assign({}, b, b.type === "bell" && b.q == null ? { q: eqInfo().q } : {});
+  }
+  return out;
+}
+const isFlatEq = (c) => !c.low_cut_hz && eqBands(c).every((b) => !b.gain_db);
+function eqSections(sr, c) {
+  return [...(c.low_cut_hz ? [lowCutSection(sr, c.low_cut_hz)] : []),
+    ...eqBands(c).filter((b) => b.gain_db).map((b) => bandSection(sr, b))];
+}
+// The gain in dB of sections at frequency f: |H(e^jw)| of each, multiplied.
+function eqGainDb(sections, f, sr) {
+  const w = 2 * Math.PI * f / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+  let db = 0;
+  for (const [b0, b1, b2, , a1, a2] of sections) {
+    const nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+    db += 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
+  }
+  return db;
+}
+// What the EQ adds on average, in dB: the power gain averaged over 64 frequencies spaced evenly in octaves from 50 Hz to
+// 12 kHz (like pink noise, roughly how music spreads its energy). Live listening turns the sound down by this much.
+function eqLevelDb(sections, sr) {
+  if (!sections.length) return 0;
+  let sum = 0;
+  for (let i = 0; i < 64; i++) sum += 10 ** (eqGainDb(sections, 50 * (12000 / 50) ** (i / 63), sr) / 10);
+  return 10 * Math.log10(sum / 64);
+}
+
+// ---------- the tab ----------
+const EQ_HELP = {
+  "Low cut": "Takes away rumble below the music: ventilation, traffic, the stage. Below the frequency chosen the sound " +
+    "falls away gently (12 dB per octave). 40 Hz takes 0.6 dB off a cello's low C and 2.8 dB off a double bass's low E; " +
+    "60 and 80 Hz reach further into the bass. Suggested at 40 Hz when the analysis finds a lot of rumble.",
+  "Bands": "Each fader lifts or lowers a range of pitch, from -6 to +6 dB; 0 changes nothing, and a double-click puts a " +
+    "fader back to 0. The frequency under it moves the range.\n" +
+    "Low (a shelf: everything below 100 Hz): weight, or less boom.\n" +
+    "Low mid (around 300 Hz): warmth, or less mud in a boomy hall.\n" +
+    "Middle (around 1 kHz): the body of most instruments and voices; lower it a little for a boxy room.\n" +
+    "High mid (around 3 kHz): presence, the bow, breath and consonants; lower it for harshness.\n" +
+    "High (a shelf: everything above 8 kHz): brightness, or less edge. Air in Settings, above 10 kHz, stays as it is.",
+};
+// A band changed: the whole list is written into the settings (an untouched, flat EQ is stored as an empty list).
+function setBand(i, key, value, done = true) {
+  const bands = eqBands(S.cfg).map((b) => Object.assign({}, b));
+  bands[i][key] = value;
+  const start = eqInfo().bands;
+  S.cfg.eq = bands.length === start.length && bands.every((b, j) => !b.gain_db && b.hz === start[j].hz) ? [] : bands;
+  delete S.cfg.tone_low_db; delete S.cfg.tone_mid_db; delete S.cfg.tone_high_db;
+  if (done) eqChanged();
+  else { drawEqCurve(); liveEq(true); }   // while a fader moves: hear and see it, keep the fader under the mouse
+}
+function eqChanged() { markDirty(); renderEq(); liveEq(true); }
+function resetEq() { S.cfg.low_cut_hz = null; S.cfg.eq = []; eqChanged(); }
+// One fader: its value on top, the upright slider (up is louder), its name, and its frequency.
+function fader(bands, i) {
+  const b = bands[i], name = bandName(bands, i), fmtDb = (v) => `${v > 0 ? "+" : ""}${v}`;
+  const val = h("div", { class: "eq-val" }, fmtDb(b.gain_db));
+  const slider = h("input", { type: "range", min: -6, max: 6, step: 0.5, value: b.gain_db, "aria-label": `${name} gain`,
+    title: `${name}: ${b.type === "bell" ? "around" : b.type === "low_shelf" ? "below" : "above"} ${b.hz} Hz. Double-click for 0.`,
+    oninput: (e) => { val.textContent = fmtDb(+e.target.value); setBand(i, "gain_db", +e.target.value, false); },
+    onchange: (e) => setBand(i, "gain_db", +e.target.value),
+    ondblclick: () => setBand(i, "gain_db", 0) });
+  const hz = h("input", { type: "number", min: 20, max: 20000, step: 10, value: b.hz, "aria-label": `${name} frequency`,
+    onchange: (e) => { const v = Math.max(20, Math.min(20000, Math.round(parseFloat(e.target.value) || b.hz))); e.target.value = v; setBand(i, "hz", v); } });
+  return h("div", { class: "eq-fader" }, val, slider, h("div", { class: "eq-name" }, name), hz, h("div", { class: "muted eq-unit" }, "Hz"));
+}
+function renderEq() {
+  const el = $("#tab-eq");
+  if (!el) return;
+  el.innerHTML = "";
+  if (!S.a) return;
+  const c = S.cfg, bands = eqBands(c);
+  const f = (label, ...kids) => infoField(label, EQ_HELP[label], null, kids);
+  el.append(h("p", { class: "muted" }, "Shapes the tone of this piece, after room reduction and before the hall. It is " +
+      "separate from the sound profile: choosing a profile never changes it. While anything plays you hear it at once."),
+    f("Low cut", h("select", { "aria-label": "Low cut", onchange: (e) => { c.low_cut_hz = e.target.value === "off" ? null : +e.target.value; eqChanged(); } },
+      ...["off", ...eqInfo().low_cuts].map((v) => h("option", { value: v, selected: String(c.low_cut_hz ?? "off") === String(v) }, v === "off" ? "off" : `${v} Hz`)))),
+    h("canvas", { id: "eq-curve", class: "eq-curve", width: 600, height: 160, "aria-label": "The EQ's response, from 20 Hz to 20 kHz" }),
+    f("Bands"),
+    h("div", { class: "eq-faders" }, ...bands.map((_, i) => fader(bands, i))),
+    h("div", { class: "row" },
+      h("button", { class: "small", disabled: isFlatEq(c), title: "No low cut and every band at 0 dB: no effect at all", onclick: resetEq }, "Reset to flat"),
+      h("button", { id: "eq-bypass", class: `small ${S.eqBypass ? "on" : ""}`, "aria-pressed": String(!!S.eqBypass),
+        title: "Listen without the EQ while it plays, at the same loudness. Renders and exports still use it.",
+        onclick: () => { S.eqBypass = !S.eqBypass; renderEq(); liveEq(true); } }, S.eqBypass ? "Bypassed (listening)" : "Bypass")),
+    h("p", { id: "eq-live", class: "muted", role: "status" }, liveText()));
+  drawEqCurve();
+}
+// The curve: gain in dB against frequency on octaves, 20 Hz to 20 kHz, -12 to +12 dB, with the zero line.
+function drawEqCurve() {
+  const cv = $("#eq-curve");
+  if (!cv) return;
+  const g = cv.getContext("2d"), W = cv.width, H = cv.height, sr = 48000, secs = eqSections(sr, S.cfg);
+  const x = (f) => Math.log(f / 20) / Math.log(1000) * W, y = (db) => H / 2 - db / 12 * (H / 2 - 8);
+  const css = getComputedStyle(document.body), line = css.getPropertyValue("--line") || "#444", accent = css.getPropertyValue("--wave") || "#c8b48c";
+  g.clearRect(0, 0, W, H);
+  g.strokeStyle = line; g.fillStyle = css.getPropertyValue("--muted") || "#999"; g.font = "11px sans-serif"; g.lineWidth = 1;
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+    g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), H); g.stroke();
+    g.fillText(f >= 1000 ? `${f / 1000}k` : String(f), x(f) + 2, H - 3);
+  }
+  for (const db of [-6, 0, 6]) { g.beginPath(); g.moveTo(0, y(db)); g.lineTo(W, y(db)); g.stroke(); g.fillText(`${db > 0 ? "+" : ""}${db}`, 2, y(db) - 2); }
+  g.strokeStyle = accent; g.lineWidth = 2; g.beginPath();
+  for (let i = 0; i <= W; i++) { const f = 20 * 1000 ** (i / W), v = y(Math.max(-12, Math.min(12, eqGainDb(secs, f, sr)))); i ? g.lineTo(i, v) : g.moveTo(i, v); }
+  g.stroke();
+}
+
+// ---------- live listening ----------
+// The EQ already in what the player holds: a variant's own, none for the original, a clip or a repair's Before/After,
+// and null for what was removed (never EQ'd).
+function playingEq() {
+  const src = $("#player").getAttribute("src") || "";
+  if (/^\/api\/removed-clip\b/.test(src)) return null;
+  const v = S.active >= 0 && S.variants ? S.variants[S.active] : null;
+  return v && !v.original && v.cfg ? { low_cut_hz: v.cfg.low_cut_hz ?? null, eq: eqBands(v.cfg) } : { low_cut_hz: null, eq: [] };
+}
+// What to play live: the piece's EQ, minus what the playing sound already has. Returns {sections, note}.
+function liveSections(sr) {
+  const had = playingEq();
+  if (!had || S.eqBypass) return { sections: [], note: !had ? "What was removed plays without the EQ." : "" };
+  const now = S.cfg, key = (b) => `${b.type} ${b.hz} ${b.gain_db} ${b.q ?? ""} ${b.slope ?? ""}`;
+  const mine = eqBands(now).filter((b) => b.gain_db), its = eqBands(had).filter((b) => b.gain_db);
+  const both = new Set(mine.map(key).filter((k) => its.some((b) => key(b) === k)));   // already in the sound: skip
+  const secs = [...mine.filter((b) => !both.has(key(b))).map((b) => bandSection(sr, b)),
+    ...its.filter((b) => !both.has(key(b))).map((b) => bandSection(sr, b, -1))];   // undo the variant's other bands
+  let note = "";
+  if (now.low_cut_hz && now.low_cut_hz !== had.low_cut_hz) secs.unshift(lowCutSection(sr, now.low_cut_hz));
+  if (had.low_cut_hz && had.low_cut_hz !== now.low_cut_hz)
+    note = `This variant was made with a ${had.low_cut_hz} Hz low cut, which can't be taken out live: render it again to hear the change.`;
+  return { sections: secs, note };
+}
+function liveText() {
+  if (S.eqBypass) return "Bypassed: you hear the sound without the EQ, at the same loudness. Renders and exports still use it.";
+  const { note } = liveSections(48000);
+  return (note ? note + " " : "") + (isFlatEq(S.cfg) ? "" :
+    "Live, the EQ comes after the hall and the limiter, so it is close to the render but not exact. Render a preview to check.");
+}
+// The Web Audio chain: player -> filters -> level -> speakers. Made the first time an EQ has to be heard, and only
+// from something you did (a change here, or Play), because browsers start audio only after a click and Web Audio takes
+// over the player's sound for good once connected. Then rebuilt on each change.
+const LIVE = { ctx: null, src: null, nodes: [], level: null };
+function liveEq(mayStart = false) {
+  const t = $("#eq-live");
+  if (t) t.textContent = liveText();
+  const pl = $("#player");
+  if (!LIVE.ctx) {
+    if (!mayStart || !liveSections(48000).sections.length || !window.AudioContext) return;   // leave the player alone
+    try {
+      LIVE.ctx = new AudioContext(); LIVE.src = LIVE.ctx.createMediaElementSource(pl); LIVE.level = LIVE.ctx.createGain();
+      LIVE.level.connect(LIVE.ctx.destination);
+    } catch (e) { console.error(e); LIVE.ctx = null; return; }
+  }
+  const sr = LIVE.ctx.sampleRate, { sections } = liveSections(sr);
+  LIVE.src.disconnect(); LIVE.nodes.forEach((n) => n.disconnect());
+  LIVE.nodes = sections.map(([b0, b1, b2, , a1, a2]) => LIVE.ctx.createIIRFilter([b0, b1, b2], [1, a1, a2]));
+  [LIVE.src, ...LIVE.nodes].reduce((a, b) => (a.connect(b), b)).connect(LIVE.level);
+  LIVE.level.gain.value = 10 ** (-eqLevelDb(sections, sr) / 20);
+  if (!pl.paused && LIVE.ctx.state === "suspended") LIVE.ctx.resume();
+}
+function setupEq() {
+  const pl = $("#player");
+  // A new sound in the player (a variant, a clip) may have its own EQ; and the browser starts audio only after a click.
+  pl.addEventListener("loadstart", () => liveEq());
+  pl.addEventListener("play", () => { if (LIVE.ctx && LIVE.ctx.state === "suspended") LIVE.ctx.resume(); liveEq(true); });
+}

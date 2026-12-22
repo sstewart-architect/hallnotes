@@ -421,21 +421,59 @@ def test_save_a_repair_preset_use_it_propose_and_delete(app, monkeypatch):
     assert "Page turn" in app.page.inner_text("#tab-repairs select")   # still named on the repairs made with it
 
 
-def test_tone_controls_and_flat(app):
-    """Settings > Tone: the low cut and the three bands change the piece's settings, kept between -6 and +6 dB; the
-    variant summary says so; Flat puts them all back. The profile then counts as changed, then as unchanged again."""
-    app.js("showTab('settings')")
-    app.page.select_option("#tab-settings select[aria-label='Low cut']", "40")
-    box = "#tab-settings input[aria-label='Tone high']"
-    app.page.fill(box, "9")
-    app.page.locator(box).dispatch_event("change")
+def test_eq_tab_live_listening_and_reset(app):
+    import numpy as np
+    """The EQ tab: the low cut and bands change the piece's settings (gains kept to -6..+6 dB), outside the sound
+    profile; the curve and live filters use the formulas the render uses; a variant made with the same EQ needs no live
+    filter; Bypass plays none; Reset to flat takes it all back."""
+    from scipy.signal import sosfreqz
+    from hallnotes.dsp import master as M
+    app.js("showTab('eq')")
+    app.page.select_option("#tab-eq select[aria-label='Low cut']", "40")
+    fader = "#tab-eq input[aria-label='High gain']"
+    app.page.fill(fader, "6")
+    app.page.locator(fader).dispatch_event("change")
     c = app.js("S.cfg")
-    assert c["low_cut_hz"] == 40 and c["tone_high_db"] == 6 and app.page.input_value(box) == "6"
-    assert "low cut 40 Hz" in app.js("summary(S.cfg)") and "tone high +6" in app.js("summary(S.cfg)")
-    assert "low_cut_hz" in app.js("Object.keys(soundOf(S.cfg))")
-    app.js("renderSettings()")
-    app.page.click("#tab-settings button:text-is('Flat')")
+    assert c["low_cut_hz"] == 40 and [b["gain_db"] for b in c["eq"]] == [0, 0, 0, 0, 6]
+    assert app.page.locator("#tab-eq .eq-fader").count() == 5
+    app.page.locator("#tab-eq input[aria-label='Low mid gain']").dblclick()      # a double-click: back to 0
+    assert app.js("S.cfg.eq[1].gain_db") == 0
+    hz = "#tab-eq input[aria-label='Middle frequency']"
+    app.page.fill(hz, "1200")
+    app.page.locator(hz).dispatch_event("change")
+    assert app.js("S.cfg.eq[2].hz") == 1200
+    app.page.fill(hz, "1000")
+    app.page.locator(hz).dispatch_event("change")
+    assert "low cut 40 Hz" in app.js("summary(S.cfg)") and "EQ high +6" in app.js("summary(S.cfg)")
+    assert "eq" not in app.js("Object.keys(soundOf(S.cfg))") and "low_cut_hz" not in app.js("Object.keys(soundOf(S.cfg))")
+    assert app.page.locator("#eq-curve").count() == 1
+    # the page's filters are the render's: same response at a few frequencies
+    f = [30.0, 100.0, 1000.0, 6000.0, 15000.0]
+    js = app.js(f"(() => {{ const s = eqSections(48000, S.cfg); return {f}.map((x) => eqGainDb(s, x, 48000)); }})()")
+    _, h = sosfreqz(M.eq_sos(48000, 40, c["eq"]), worN=np.array(f), fs=48000)
+    assert np.allclose(js, 20 * np.log10(np.abs(h)), atol=1e-6)
+    assert app.js("liveSections(48000).sections.length") == 2       # the original: low cut and the high band
+    assert app.js("eqLevelDb(liveSections(48000).sections, 48000)") > 0.5   # turned down by what it adds
+    app.js("S.variants = [{ label: 'A', cfg: clone(S.cfg) }]; S.active = 0")
+    assert app.js("liveSections(48000).sections.length") == 0       # a variant with this EQ already has it
+    app.js("S.variants[0].cfg.eq[4].gain_db = 2; S.variants[0].cfg.low_cut_hz = 60")
+    assert app.js("liveSections(48000).sections.length") == 3       # +6 played, its +2 undone, our low cut
+    assert "60 Hz low cut" in app.js("liveSections(48000).note")
+    app.js("S.active = -1; S.variants = []; renderVariants(); renderEq()")
+    app.page.click("#eq-bypass")
+    assert app.js("S.eqBypass") and app.js("liveSections(48000).sections.length") == 0
+    app.page.click("#eq-bypass")
+    app.page.click("#tab-eq button:text-is('Reset to flat')")
     c = app.js("S.cfg")
-    assert c["low_cut_hz"] is None and c["tone_high_db"] == 0 and app.js("isFlat(S.cfg)")
-    assert app.page.is_disabled("#tab-settings button:text-is('Flat')")
-    assert app.js("setPart('tone_low_db', undefined)") == 0   # a project saved before Tone counts as flat
+    assert c["low_cut_hz"] is None and c["eq"] == [] and app.js("isFlatEq(S.cfg)")
+    assert app.page.is_disabled("#tab-eq button:text-is('Reset to flat')")
+    old = app.js("eqBands({ tone_high_db: 2 })")       # a project from 0.6.6: its 3 bands, on the five faders
+    assert [b["hz"] for b in old] == [150, 300, 1000, 3000, 5000] and old[4]["gain_db"] == 2
+    assert old[2]["q"] == 0.7 and [b["gain_db"] for b in old[:4]] == [0] * 4
+    three = [{"type": "low_shelf", "hz": 150, "gain_db": -2}, {"type": "bell", "hz": 1000, "gain_db": 1.5}]
+    s = app.js(f"(() => {{ const f = [40, 150, 1000, 8000]; const a = eqSections(48000, {{ eq: {three} }}); "
+               f"const b = fitBands({three}).filter((x) => x.gain_db).map((x) => bandSection(48000, x)); "
+               f"return f.map((x) => eqGainDb(a, x, 48000) - eqGainDb(b, x, 48000)); }})()")
+    assert np.allclose(s, 0, atol=1e-9)                # fitted onto the faders, it sounds the same
+    app.js("S.variants = [{ label: 'A', cfg: { eq: " + str(three).replace("'", '"') + " } }]; S.active = 0; S.cfg.eq = clone(S.variants[0].cfg.eq)")
+    assert app.js("liveSections(48000).sections.length") == 0    # an older variant with the same EQ: nothing to add

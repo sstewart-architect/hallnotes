@@ -1,17 +1,17 @@
 # Hallnotes - mastering live acoustic recordings
 # Copyright (C) 2026 Scott Allen Stewart
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Mastering stages: fades/duck, tone, synthetic hall reverb, compression, air shelf, width, ride, limiter.
+"""Mastering stages: fades/duck, EQ, synthetic hall reverb, compression, air shelf, width, ride, limiter.
 
 In plain words: the repaired and cleaned recording is finished here. Shape the beginning and the end, adjust its tonal
-balance if asked, put a hall around it, add a little brightness and width, and make sure that the loudest instants don't
+balance if asked (EQ), put a hall around it, add a little brightness and width, and make sure that the loudest instants don't
 distort.
 
 Technically: each function takes the samples x (two channels, 1 = full scale) and the sample rate sr, and returns the
 processed samples, some with a number for the report. pipeline._prelimit() and render() call them in the order below;
 the loudness gain goes between ride and limit:
   fades       fade in, fade out, and turning the applause down
-  tone        low cut and three broad bands, flat (skipped) by default
+  eq          a low cut and a list of bands (the EQ tab), flat (skipped) by default
   reverb      the synthetic hall (hall_ir)
   compress    off by default
   air_shelf   brightness
@@ -186,22 +186,37 @@ def ride(x, sr, thr_db, ratio, att=0.4, rel=2.5, knee=8.0):
     return x * gi[:, None], float(gr.max())
 
 
-# ---------- tone ----------
-# The Tone group of a sound profile: a low cut and three broad bands. Flat by default, and then not run at all, so a
-# piece without tone settings comes out exactly as before. The filters are the Audio EQ Cookbook's (Robert
-# Bristow-Johnson) and a Butterworth high-pass, run forwards only (sosfilt), like the air shelf.
-TONE_BANDS = {"low": 150.0, "mid": 1000.0, "high": 5000.0}   # Hz: low shelf, bell, high shelf
-TONE_SLOPE = 0.7   # shelf slope S, as the air shelf
-TONE_Q = 0.7       # the bell's Q: about two octaves wide
+# ---------- EQ ----------
+# The EQ tab: a low cut and a list of bands, flat by default, and then not run at all, so a piece without EQ comes out
+# exactly as before. It belongs to the piece, not to a sound profile. The bands are the Audio EQ Cookbook's (Robert
+# Bristow-Johnson) and the low cut a Butterworth high-pass, run forwards only (sosfilt), like the air shelf. The page
+# draws the curve and plays the EQ live with the same formulas (eqSections in app.js).
+EQ_TYPES = ("low_shelf", "bell", "high_shelf")
+# The bands a piece starts with: low (weight, boom), low mid (warmth or mud), middle (body), high mid (presence: bow,
+# breath, consonants), high (brightness). The bells are Q 1, narrower than one alone would be, so neighbours overlap less:
+# a +6 dB bell adds about 0.8 dB at the next band's centre.
+EQ_BANDS = [{"type": "low_shelf", "hz": 100.0, "gain_db": 0.0},
+            {"type": "bell", "hz": 300.0, "gain_db": 0.0, "q": 1.0},
+            {"type": "bell", "hz": 1000.0, "gain_db": 0.0, "q": 1.0},
+            {"type": "bell", "hz": 3000.0, "gain_db": 0.0, "q": 1.0},
+            {"type": "high_shelf", "hz": 8000.0, "gain_db": 0.0}]
+# The three bands of 0.6.6's Tone (tone_low_db, tone_mid_db, tone_high_db), for reading its settings.
+TONE_066_BANDS = [{"type": "low_shelf", "hz": 150.0, "gain_db": 0.0},
+                  {"type": "bell", "hz": 1000.0, "gain_db": 0.0},
+                  {"type": "high_shelf", "hz": 5000.0, "gain_db": 0.0}]
+EQ_SLOPE = 0.7   # a shelf's slope S, as the air shelf
+EQ_Q = 0.7       # a bell's Q when the band gives none: about two octaves wide (Q 1: about 1.4)
+EQ_GAIN_DB = 12.0   # the most a band may lift or cut (the EQ tab offers 6)
+LOW_CUTS = (40, 60, 80)
 
 
-def _shelf_sos(sr, fc, gain_db, high, S=TONE_SLOPE):
+def _shelf_sos(sr, fc, gain_db, high, S=EQ_SLOPE):
     """One second-order section of a shelf (Audio EQ Cookbook): high=True lifts or cuts above fc, False below it."""
     A = 10 ** (gain_db / 40)
     w = 2 * np.pi * fc / sr
     al = np.sin(w) / 2 * np.sqrt((A + 1 / A) * (1 / S - 1) + 2)
     cw, sq = np.cos(w), 2 * np.sqrt(A) * al
-    sg = 1 if high else -1   # the low shelf is the high shelf with the sign of (A - 1) cos w terms turned over
+    sg = 1 if high else -1   # the low shelf is the high shelf with the sign of the (A - 1) cos w terms turned over
     b0 = A * ((A + 1) + sg * (A - 1) * cw + sq)
     b1 = -2 * sg * A * ((A - 1) + sg * (A + 1) * cw)
     b2 = A * ((A + 1) + sg * (A - 1) * cw - sq)
@@ -211,7 +226,7 @@ def _shelf_sos(sr, fc, gain_db, high, S=TONE_SLOPE):
     return np.array([b0, b1, b2, a0, a1, a2]) / a0
 
 
-def _bell_sos(sr, fc, gain_db, Q=TONE_Q):
+def _bell_sos(sr, fc, gain_db, Q=EQ_Q):
     """One second-order section of a bell (peaking EQ, Audio EQ Cookbook) centred on fc."""
     A = 10 ** (gain_db / 40)
     w = 2 * np.pi * fc / sr
@@ -222,39 +237,59 @@ def _bell_sos(sr, fc, gain_db, Q=TONE_Q):
     return np.r_[b, a] / a[0]
 
 
-def tone_sos(sr, low_cut_hz=None, low_db=0.0, mid_db=0.0, high_db=0.0):
-    """The filters for these tone settings, as second-order sections (scipy's sos layout); None when all are flat."""
+def check_eq(low_cut_hz, bands):
+    """Raise ValueError, with a message for the person, unless the low cut is off or one of LOW_CUTS and each band is
+    {"type": one of EQ_TYPES, "hz": 20 to 20000, "gain_db": -12 to +12} with an optional "q" (bell) or "slope" (shelf)
+    between 0.1 and 10."""
+    if low_cut_hz not in (None,) + LOW_CUTS:
+        raise ValueError(f"the low cut must be off or one of {', '.join(map(str, LOW_CUTS))} Hz")
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    for b in bands or []:
+        if not isinstance(b, dict) or b.get("type") not in EQ_TYPES:
+            raise ValueError(f"an EQ band must be one of {', '.join(EQ_TYPES)}")
+        if not (num(b.get("hz")) and 20 <= b["hz"] <= 20000 and num(b.get("gain_db")) and abs(b["gain_db"]) <= EQ_GAIN_DB):
+            raise ValueError(f"an EQ band needs a frequency of 20 to 20000 Hz and a gain of -{EQ_GAIN_DB:g} to +{EQ_GAIN_DB:g} dB")
+        if any(k in b and not (num(b[k]) and 0.1 <= b[k] <= 10) for k in ("q", "slope")):
+            raise ValueError("an EQ band's q or slope must be between 0.1 and 10")
+
+
+def eq_sos(sr, low_cut_hz=None, bands=()):
+    """The filters for this EQ, as second-order sections (scipy's sos layout); None when it is flat. A band at 0 dB
+    is left out; a frequency at or above 0.45 sr is lowered to it, so a band can't reach the top of a low sample rate."""
+    check_eq(low_cut_hz, bands)
     sections = []
     if low_cut_hz:
         sections.extend(butter(2, low_cut_hz, "high", fs=sr, output="sos"))
-    if low_db:
-        sections.append(_shelf_sos(sr, TONE_BANDS["low"], low_db, high=False))
-    if mid_db:
-        sections.append(_bell_sos(sr, TONE_BANDS["mid"], mid_db))
-    if high_db:
-        sections.append(_shelf_sos(sr, TONE_BANDS["high"], high_db, high=True))
+    for b in bands or []:
+        if not b["gain_db"]:
+            continue
+        fc = min(float(b["hz"]), 0.45 * sr)
+        if b["type"] == "bell":
+            sections.append(_bell_sos(sr, fc, b["gain_db"], b.get("q", EQ_Q)))
+        else:
+            sections.append(_shelf_sos(sr, fc, b["gain_db"], b["type"] == "high_shelf", b.get("slope", EQ_SLOPE)))
     return np.array(sections) if sections else None
 
 
-def tone(x, sr, low_cut_hz=None, low_db=0.0, mid_db=0.0, high_db=0.0):
-    """The Tone group: a low cut and three broad bands. Returns x itself, untouched, when everything is flat.
+def eq(x, sr, low_cut_hz=None, bands=()):
+    """The EQ: a low cut, then each band in turn. Returns x itself, untouched, when it is flat.
 
     In plain words: the low cut takes away rumble below the music (ventilation, traffic, stage thumps) and leaves the
-    notes above it. Low, Middle and High tilt the balance: Low warms or thins the bass, Middle brings the body of most
-    instruments and voices forward or back, High brightens or softens. They are broad on purpose, like the tone
-    controls of a good amplifier: this is for the overall balance, not for fixing one note.
+    notes above it. The bands tilt the balance: the low shelf adds or takes weight, the bells bring a range forward or
+    back (warmth, body, presence), the high shelf brightens or softens. The ones a piece starts with (EQ_BANDS) are
+    broad on purpose: this is for the overall balance, not for fixing one note.
 
     Technically, in this order:
-      low cut   2nd-order Butterworth high-pass at low_cut_hz (40, 60 or 80 in the app): -3 dB there, 12 dB per octave
-                below. At 40 Hz it takes 0.6 dB off a cello's low C (65 Hz) and 2.8 dB off a double bass's low E
-                (41 Hz); at 80 Hz, 5 dB off the cello's low C.
-      low       low shelf at 150 Hz, slope 0.7: half of low_db at 150 Hz, nearly all of it an octave below
-      mid       bell at 1 kHz, Q 0.7 (about two octaves wide), the full mid_db at 1 kHz
-      high      high shelf at 5 kHz, slope 0.7: half of high_db at 5 kHz, nearly all of it an octave above
-    Each runs only when it is on (a cut frequency, or a gain other than 0 dB), forwards only (sosfilt), so its phase
-    shift is that of the analogue filter it models. The app allows -6 to +6 dB per band.
+      low cut     2nd-order Butterworth high-pass at low_cut_hz (40, 60 or 80): -3 dB there, 12 dB per octave below.
+                  At 40 Hz it takes 0.6 dB off a cello's low C (65 Hz) and 2.8 dB off a double bass's low E (41 Hz);
+                  at 80 Hz, 5 dB off the cello's low C.
+      low_shelf   half of gain_db at hz, nearly all of it an octave below (slope 0.7 unless the band gives one)
+      bell        the full gain_db at hz, with the band's Q (EQ_BANDS: 1, about 1.4 octaves wide; 0.7 if it gives none)
+      high_shelf  half of gain_db at hz, nearly all of it an octave above
+    A band at -g dB exactly undoes the same band at +g, which the page uses to play a variant made with another EQ.
+    Each runs forwards only (sosfilt), so its phase shift is that of the analogue filter it models.
     """
-    sos = tone_sos(sr, low_cut_hz, low_db, mid_db, high_db)
+    sos = eq_sos(sr, low_cut_hz, bands)
     return x if sos is None else sosfilt(sos, x, axis=0)
 
 
