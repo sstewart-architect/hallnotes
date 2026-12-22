@@ -1,15 +1,17 @@
 # Hallnotes - mastering live acoustic recordings
 # Copyright (C) 2026 Scott Allen Stewart
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Mastering stages: fades/duck, synthetic hall reverb, compression, air shelf, width, ride, limiter.
+"""Mastering stages: fades/duck, tone, synthetic hall reverb, compression, air shelf, width, ride, limiter.
 
-In plain words: the repaired and cleaned recording is finished here. Shape the beginning and the end, put a hall around
-it, add a little brightness and width, and make sure that the loudest instants don't distort.
+In plain words: the repaired and cleaned recording is finished here. Shape the beginning and the end, adjust its tonal
+balance if asked, put a hall around it, add a little brightness and width, and make sure that the loudest instants don't
+distort.
 
 Technically: each function takes the samples x (two channels, 1 = full scale) and the sample rate sr, and returns the
 processed samples, some with a number for the report. pipeline._prelimit() and render() call them in the order below;
 the loudness gain goes between ride and limit:
   fades       fade in, fade out, and turning the applause down
+  tone        low cut and three broad bands, flat (skipped) by default
   reverb      the synthetic hall (hall_ir)
   compress    off by default
   air_shelf   brightness
@@ -182,6 +184,78 @@ def ride(x, sr, thr_db, ratio, att=0.4, rel=2.5, knee=8.0):
     gr = uniform_filter1d(_gain_reduction(ed, thr_db, ratio, knee), int(0.3 / 0.005))
     gi = np.interp(np.arange(len(x)), np.arange(len(gr)) * blk + blk / 2, 10 ** (-gr / 20))
     return x * gi[:, None], float(gr.max())
+
+
+# ---------- tone ----------
+# The Tone group of a sound profile: a low cut and three broad bands. Flat by default, and then not run at all, so a
+# piece without tone settings comes out exactly as before. The filters are the Audio EQ Cookbook's (Robert
+# Bristow-Johnson) and a Butterworth high-pass, run forwards only (sosfilt), like the air shelf.
+TONE_BANDS = {"low": 150.0, "mid": 1000.0, "high": 5000.0}   # Hz: low shelf, bell, high shelf
+TONE_SLOPE = 0.7   # shelf slope S, as the air shelf
+TONE_Q = 0.7       # the bell's Q: about two octaves wide
+
+
+def _shelf_sos(sr, fc, gain_db, high, S=TONE_SLOPE):
+    """One second-order section of a shelf (Audio EQ Cookbook): high=True lifts or cuts above fc, False below it."""
+    A = 10 ** (gain_db / 40)
+    w = 2 * np.pi * fc / sr
+    al = np.sin(w) / 2 * np.sqrt((A + 1 / A) * (1 / S - 1) + 2)
+    cw, sq = np.cos(w), 2 * np.sqrt(A) * al
+    sg = 1 if high else -1   # the low shelf is the high shelf with the sign of (A - 1) cos w terms turned over
+    b0 = A * ((A + 1) + sg * (A - 1) * cw + sq)
+    b1 = -2 * sg * A * ((A - 1) + sg * (A + 1) * cw)
+    b2 = A * ((A + 1) + sg * (A - 1) * cw - sq)
+    a0 = (A + 1) - sg * (A - 1) * cw + sq
+    a1 = 2 * sg * ((A - 1) - sg * (A + 1) * cw)
+    a2 = (A + 1) - sg * (A - 1) * cw - sq
+    return np.array([b0, b1, b2, a0, a1, a2]) / a0
+
+
+def _bell_sos(sr, fc, gain_db, Q=TONE_Q):
+    """One second-order section of a bell (peaking EQ, Audio EQ Cookbook) centred on fc."""
+    A = 10 ** (gain_db / 40)
+    w = 2 * np.pi * fc / sr
+    al = np.sin(w) / (2 * Q)
+    cw = np.cos(w)
+    b = np.array([1 + al * A, -2 * cw, 1 - al * A])
+    a = np.array([1 + al / A, -2 * cw, 1 - al / A])
+    return np.r_[b, a] / a[0]
+
+
+def tone_sos(sr, low_cut_hz=None, low_db=0.0, mid_db=0.0, high_db=0.0):
+    """The filters for these tone settings, as second-order sections (scipy's sos layout); None when all are flat."""
+    sections = []
+    if low_cut_hz:
+        sections.extend(butter(2, low_cut_hz, "high", fs=sr, output="sos"))
+    if low_db:
+        sections.append(_shelf_sos(sr, TONE_BANDS["low"], low_db, high=False))
+    if mid_db:
+        sections.append(_bell_sos(sr, TONE_BANDS["mid"], mid_db))
+    if high_db:
+        sections.append(_shelf_sos(sr, TONE_BANDS["high"], high_db, high=True))
+    return np.array(sections) if sections else None
+
+
+def tone(x, sr, low_cut_hz=None, low_db=0.0, mid_db=0.0, high_db=0.0):
+    """The Tone group: a low cut and three broad bands. Returns x itself, untouched, when everything is flat.
+
+    In plain words: the low cut takes away rumble below the music (ventilation, traffic, stage thumps) and leaves the
+    notes above it. Low, Middle and High tilt the balance: Low warms or thins the bass, Middle brings the body of most
+    instruments and voices forward or back, High brightens or softens. They are broad on purpose, like the tone
+    controls of a good amplifier: this is for the overall balance, not for fixing one note.
+
+    Technically, in this order:
+      low cut   2nd-order Butterworth high-pass at low_cut_hz (40, 60 or 80 in the app): -3 dB there, 12 dB per octave
+                below. At 40 Hz it takes 0.6 dB off a cello's low C (65 Hz) and 2.8 dB off a double bass's low E
+                (41 Hz); at 80 Hz, 5 dB off the cello's low C.
+      low       low shelf at 150 Hz, slope 0.7: half of low_db at 150 Hz, nearly all of it an octave below
+      mid       bell at 1 kHz, Q 0.7 (about two octaves wide), the full mid_db at 1 kHz
+      high      high shelf at 5 kHz, slope 0.7: half of high_db at 5 kHz, nearly all of it an octave above
+    Each runs only when it is on (a cut frequency, or a gain other than 0 dB), forwards only (sosfilt), so its phase
+    shift is that of the analogue filter it models. The app allows -6 to +6 dB per band.
+    """
+    sos = tone_sos(sr, low_cut_hz, low_db, mid_db, high_db)
+    return x if sos is None else sosfilt(sos, x, axis=0)
 
 
 def air_shelf(x, sr, fc=10000, gain_db=1.5, S=0.7):

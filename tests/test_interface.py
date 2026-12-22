@@ -419,3 +419,23 @@ def test_save_a_repair_preset_use_it_propose_and_delete(app, monkeypatch):
     app.js("document.querySelector('#prefs-dlg').close()")
     assert app.js("S.cfg.repairs[0].params")["lowcut"] == r["params"]["lowcut"]
     assert "Page turn" in app.page.inner_text("#tab-repairs select")   # still named on the repairs made with it
+
+
+def test_tone_controls_and_flat(app):
+    """Settings > Tone: the low cut and the three bands change the piece's settings, kept between -6 and +6 dB; the
+    variant summary says so; Flat puts them all back. The profile then counts as changed, then as unchanged again."""
+    app.js("showTab('settings')")
+    app.page.select_option("#tab-settings select[aria-label='Low cut']", "40")
+    box = "#tab-settings input[aria-label='Tone high']"
+    app.page.fill(box, "9")
+    app.page.locator(box).dispatch_event("change")
+    c = app.js("S.cfg")
+    assert c["low_cut_hz"] == 40 and c["tone_high_db"] == 6 and app.page.input_value(box) == "6"
+    assert "low cut 40 Hz" in app.js("summary(S.cfg)") and "tone high +6" in app.js("summary(S.cfg)")
+    assert "low_cut_hz" in app.js("Object.keys(soundOf(S.cfg))")
+    app.js("renderSettings()")
+    app.page.click("#tab-settings button:text-is('Flat')")
+    c = app.js("S.cfg")
+    assert c["low_cut_hz"] is None and c["tone_high_db"] == 0 and app.js("isFlat(S.cfg)")
+    assert app.page.is_disabled("#tab-settings button:text-is('Flat')")
+    assert app.js("setPart('tone_low_db', undefined)") == 0   # a project saved before Tone counts as flat
