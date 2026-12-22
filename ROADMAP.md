@@ -24,12 +24,6 @@ Where it is heading:
 3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
    ceiling (begun in 0.6.4).
 
-## In the next release
-- [x] A simple tone EQ: low cut and three broad bands, flat by default ([#58](https://github.com/sstewart-architect/hallnotes/issues/58))
-- [x] Repairs: show more noise candidates than the first 15 ([#61](https://github.com/sstewart-architect/hallnotes/issues/61))
-- [x] Repairs: adjust a repair's frequency range, strength, fades and reference side ([#62](https://github.com/sstewart-architect/hallnotes/issues/62))
-- [x] Repairs: save your own repair presets, and propose one to the project ([#63](https://github.com/sstewart-architect/hallnotes/issues/63))
-
 ## 0.6 (this version)
 - [x] Drag the edges of repairs and of the noise sample on the waveform
 - [x] Choose which profiles Compare profiles renders, remembered per project
@@ -42,6 +36,9 @@ Where it is heading:
 - [x] 0.6.4: clearer settings and labels, the CD WAV and MP3 kept under the ceiling, every export measured
 - [x] 0.6.5: what a long render is doing ([#6](https://github.com/sstewart-architect/hallnotes/issues/6)), hear what was removed ([#36](https://github.com/sstewart-architect/hallnotes/issues/36)), a cleaned WAV for
       a DAW ([#57](https://github.com/sstewart-architect/hallnotes/issues/57)) and a 32-bit float master ([#56](https://github.com/sstewart-architect/hallnotes/issues/56)), the version in Help ([#48](https://github.com/sstewart-architect/hallnotes/issues/48), by a contributor)
+- [x] 0.6.6: show more noise candidates ([#61](https://github.com/sstewart-architect/hallnotes/issues/61)), adjust a repair ([#62](https://github.com/sstewart-architect/hallnotes/issues/62)),
+      save your own repair presets and propose one ([#63](https://github.com/sstewart-architect/hallnotes/issues/63)), a simple tone EQ with a low cut ([#58](https://github.com/sstewart-architect/hallnotes/issues/58)),
+      and a changelog ([#50](https://github.com/sstewart-architect/hallnotes/issues/50), by a contributor)
 
 ## 0.5
 - [x] For people new to mastering: the five steps at the top, a first screen that says how to start, a guide in the
