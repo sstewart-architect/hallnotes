@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Show more noise candidates.** The Noises tab lists the 15 likeliest, then **Show 15 more** adds the next ones; how many come first is a default. It also says how to repair a sound that isn't listed (#61).
+- **Adjust a repair.** Each repair card has an **Adjust** section: the frequency range it works in, its strength, the fade at each edge, which side it compares with, and clamp or fill. **Reset** puts it back to its preset (#62).
+- **This changelog** (#50), thanks to @jwalith4418-Mj.
+
+**Mastering output.** Identical with the same settings; only repairs you adjust change.
+
+## [0.6.5](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.6.5) · 2026-12-22
+
+Shows what a long render is doing, lets you hear what the repairs and room reduction remove, and adds a 32-bit float master and a cleaned WAV for a DAW. Shows the running version in Help, thanks to @osamaPY.
+
+**Mastering output.** Identical with the same settings. The new files are written only when you tick them.
+
 ## [0.6.4](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.6.4) · 2026-12-21
 
 Clarifies the mastering workflow, flags mono and multichannel input, and reports export peaks.
@@ -16,7 +28,7 @@ Rewords and reorganizes the five mastering steps for new users.
 
 ## [0.6.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.6.2) · 2026-12-21
 
-Fixes repairs near either end of a recording, including with the Aggressive preset.
+Fixes repairs near either end of a recording, including with the Aggressive preset. A repair with no sound beside it now says so instead of failing, thanks to @AbuSufian777.
 
 **Mastering output.** Existing working repairs are unchanged. Edge repairs that previously failed can now render.
 
@@ -28,7 +40,7 @@ Fixes invalid room-reduction audio in some recordings and refreshes cached reduc
 
 ## [0.6.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.6.0) · 2026-12-19
 
-Lets users drag repairs on the waveform and select the sound profiles they want to compare.
+Lets users drag repairs on the waveform and select the sound profiles they want to compare. Thanks to @iannini25 for dragging edges, choosing profiles, the ffmpeg check, and the Windows and Python 3.10 tests, and to @Song-d-s for removing an unused preference.
 
 **Mastering output.** Identical with the same settings.
 
