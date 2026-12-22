@@ -16,6 +16,10 @@ def main(argv=None):
     s.add_argument("--prefs", help="preferences JSON (targets and thresholds for the recommendations); default: the "
                                    "file the app's Preferences dialog saves, in ~/Library/Application Support/Hallnotes/")
     s.add_argument("--no-browser", action="store_true")
+    s.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 in a container")
+    s.add_argument("--demo", nargs="?", const="hallnotes-demo", metavar="FOLDER",
+                   help="the demo: its recordings ($HALLNOTES_DEMO_URL, WAVs separated by spaces, or else a synthetic one) kept in FOLDER, "
+                        "a fresh project for each visitor, nothing saved for everyone, MP3 export only")
     a = sub.add_parser("analyze", help="print analysis + recommendations for one file")
     a.add_argument("file")
     a.add_argument("--prefs", help="preferences JSON; default: the one the app's Preferences dialog saves")
@@ -38,7 +42,7 @@ def main(argv=None):
 
     if args.cmd == "serve":
         from .server import run
-        run(args.root, args.port, args.prefs, not args.no_browser)
+        run(args.root, args.port, args.prefs, not args.no_browser, host=args.host, demo_dir=args.demo)
     elif args.cmd == "analyze":
         from .analysis import analyze
         from .preferences import load_prefs, user_prefs_path

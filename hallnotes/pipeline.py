@@ -157,8 +157,25 @@ def load(path, start=0, stop=None):
     return x[:, :2], sr
 
 
+# The demo's one recording (demo.setup): each visitor reaches it through a hard link of their own, and these links are
+# the same file, so canonical() names them by this path and every visitor shares the caches. Empty outside the demo.
+CANONICAL = []
+
+
+def canonical(path):
+    """The path that names a recording in the caches: itself, or in the demo the one recording it is a link to."""
+    for c in CANONICAL:
+        try:
+            if os.path.samefile(path, c):
+                return c
+        except OSError:
+            pass
+    return path
+
+
 def _src_id(path):
     """What identifies a recording for the cache: where it is, its size, and when it was last changed."""
+    path = canonical(path)
     st = os.stat(path)
     return [os.path.abspath(path), st.st_size, int(st.st_mtime)]
 

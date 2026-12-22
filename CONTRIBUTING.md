@@ -92,7 +92,7 @@ and dropped. Read it before changing the DSP.
 - **Times in settings are seconds in the RAW file.** The interface shows them as minutes:seconds.
 - **Measure loudness with `measure.lufs`** and run ffmpeg only through `measure.ffmpeg()`, which finds the copy
   bundled in the Mac app.
-- **Don't commit recordings.** If a test needs audio, generate it, as `tests/synthetic.py` does.
+- **Don't commit recordings.** If a test needs audio, generate it, as `hallnotes/synthetic.py` does.
 
 ### Comments
 
