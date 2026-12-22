@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The music's spectrum behind the EQ curve**, shaded, so you can see where its sound is while you set the EQ. Nothing is suggested from it: its peaks are mostly the piece's own notes.
 - **An EQ tab.** The low cut and bands moved out of the sound profile into their own tab: they belong to the piece, so choosing a profile never changes them and nothing becomes Custom. **Reset to flat** takes them back to no effect. Five faders (Low, Low mid, Middle, High mid, High) set the bands, each frequency can be changed, a curve shows the response, and while anything plays you hear changes at once, level-matched, with **Bypass** to compare. The EQ is stored as a list of bands, ready for more; settings from 0.6.6 are read as the same bands, and profiles saved by 0.6.6 drop their tone values.
 
 **Mastering output.** Identical with the same settings.

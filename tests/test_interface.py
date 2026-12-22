@@ -447,6 +447,7 @@ def test_eq_tab_live_listening_and_reset(app):
     assert "low cut 40 Hz" in app.js("summary(S.cfg)") and "EQ high +6" in app.js("summary(S.cfg)")
     assert "eq" not in app.js("Object.keys(soundOf(S.cfg))") and "low_cut_hz" not in app.js("Object.keys(soundOf(S.cfg))")
     assert app.page.locator("#eq-curve").count() == 1
+    assert "Shaded behind the curve" in app.page.inner_text("#tab-eq")      # the music's spectrum is drawn
     # the page's filters are the render's: same response at a few frequencies
     f = [30.0, 100.0, 1000.0, 6000.0, 15000.0]
     js = app.js(f"(() => {{ const s = eqSections(48000, S.cfg); return {f}.map((x) => eqGainDb(s, x, 48000)); }})()")

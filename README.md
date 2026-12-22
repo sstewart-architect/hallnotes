@@ -246,8 +246,9 @@ only re-runs stage 3: about 15–20 seconds for a 4-minute piece.
   flickers between notes and sounds "underwater" on strings.
 - **EQ** (its own tab) is a low cut (off, 40, 60 or 80 Hz, 12 dB per octave) and a list of bands, shown as five faders
   from -6 to +6 dB: a low shelf at 100 Hz, bells (Q 1) at 300 Hz, 1 kHz and 3 kHz, and a high shelf at 8 kHz, each
-  frequency adjustable. It belongs to the piece, not to a sound profile. Flat by default, and then skipped entirely. While anything
-  plays, a change is heard at once (the same filters in the browser, level-matched, with **Bypass**); live it comes after
+  frequency adjustable. Behind its curve, a shaded shape shows where the music's own sound is (its peaks are mostly the
+  piece's notes, so nothing is suggested from it). It belongs to the piece, not to a sound profile. Flat by default, and
+  then skipped entirely. While anything plays, a change is heard at once (the same filters in the browser, level-matched, with **Bypass**); live it comes after
   the hall and limiter, so render to hear it exactly. A 40 Hz low cut is
   suggested when the sound below 40 Hz during the music is more than -30 dB against the music's total (a preference).
 - **Reverb** is a synthetic hall (RT60 2.1 s, 22 ms predelay). Nothing below 180 Hz feeds it.
