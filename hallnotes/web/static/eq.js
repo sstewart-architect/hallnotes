@@ -21,10 +21,10 @@
 // second-order section [b0, b1, b2, 1, a1, a2], played with an IIRFilterNode at the audio context's sample rate.
 
 // ---------- the filters ----------
-// A band's name: by its place among the five a piece starts with, or by its kind for 0.6.6's three.
-const EQ_FIVE = ["Low", "Low mid", "Middle", "High mid", "High"];
+// A band's name: by its place among the five a piece starts with, or by its kind in another list.
+const EQ_NAMES = ["Low", "Low mid", "Middle", "High mid", "High"];
 function bandName(bands, i) {
-  if (bands.length === EQ_FIVE.length) return EQ_FIVE[i];
+  if (bands.length === EQ_NAMES.length) return EQ_NAMES[i];
   return { low_shelf: "Low", high_shelf: "High" }[bands[i].type] || (bands.length === 3 ? "Middle" : `Band ${i + 1}`);
 }
 function shelfSection(sr, fc, g, high, S) {
@@ -51,10 +51,29 @@ function bandSection(sr, b, sign = 1) {
 // The EQ of some settings, as the page shows it: the bands of the list, or the starting bands at 0 dB for a flat
 // piece. Settings from 0.6.6 had three named gains instead (pipeline._old_tone).
 function eqBands(c) {
-  if (c && c.eq && c.eq.length) return c.eq;
+  if (c && c.eq && c.eq.length) return fitBands(c.eq);
   const old = c ? [c.tone_low_db, c.tone_mid_db, c.tone_high_db] : [];
-  if (old.some((g) => g)) return (eqInfo().tone_066 || []).map((b, i) => Object.assign({}, b, { gain_db: old[i] || 0 }));
+  if (old.some((g) => g)) return fitBands((eqInfo().tone_066 || []).map((b, i) => Object.assign({}, b, { gain_db: old[i] || 0 })));
   return eqInfo().bands.map((b) => Object.assign({}, b));
+}
+// A shorter list (0.6.6's three bands, or a list saved before there were five) shown on the five faders: each band
+// takes the free fader of its kind nearest in pitch, keeping its own frequency and width, and the rest stay at 0 dB, so
+// it sounds exactly the same. A list that doesn't fit (more bands of a kind than there are faders) is shown as it is.
+function fitBands(list) {
+  const start = eqInfo().bands;
+  if (list.length === start.length && list.every((b, i) => b.type === start[i].type)) return list;
+  const out = start.map((b) => Object.assign({}, b)), used = new Set();
+  for (const b of list) {
+    let best = -1;
+    out.forEach((s, i) => {
+      if (s.type !== b.type || used.has(i)) return;
+      if (best < 0 || Math.abs(Math.log(s.hz / b.hz)) < Math.abs(Math.log(out[best].hz / b.hz))) best = i;
+    });
+    if (best < 0) return list;
+    used.add(best);
+    out[best] = Object.assign({}, b, b.type === "bell" && b.q == null ? { q: eqInfo().q } : {});
+  }
+  return out;
 }
 const isFlatEq = (c) => !c.low_cut_hz && eqBands(c).every((b) => !b.gain_db);
 function eqSections(sr, c) {
@@ -91,8 +110,7 @@ const EQ_HELP = {
     "Low mid (around 300 Hz): warmth, or less mud in a boomy hall.\n" +
     "Middle (around 1 kHz): the body of most instruments and voices; lower it a little for a boxy room.\n" +
     "High mid (around 3 kHz): presence, the bow, breath and consonants; lower it for harshness.\n" +
-    "High (a shelf: everything above 8 kHz): brightness, or less edge. Air in Settings, above 10 kHz, stays as it is.\n" +
-    "Small steps, 1 or 2 dB, are usually enough.",
+    "High (a shelf: everything above 8 kHz): brightness, or less edge. Air in Settings, above 10 kHz, stays as it is.",
 };
 // A band changed: the whole list is written into the settings (an untouched, flat EQ is stored as an empty list).
 function setBand(i, key, value, done = true) {
@@ -174,7 +192,7 @@ function liveSections(sr) {
   const had = playingEq();
   if (!had || S.eqBypass) return { sections: [], note: !had ? "What was removed plays without the EQ." : "" };
   const now = S.cfg, key = (b) => `${b.type} ${b.hz} ${b.gain_db} ${b.q ?? ""} ${b.slope ?? ""}`;
-  const mine = eqBands(now).filter((b) => b.gain_db), its = had.eq.filter((b) => b.gain_db);
+  const mine = eqBands(now).filter((b) => b.gain_db), its = eqBands(had).filter((b) => b.gain_db);
   const both = new Set(mine.map(key).filter((k) => its.some((b) => key(b) === k)));   // already in the sound: skip
   const secs = [...mine.filter((b) => !both.has(key(b))).map((b) => bandSection(sr, b)),
     ...its.filter((b) => !both.has(key(b))).map((b) => bandSection(sr, b, -1))];   // undo the variant's other bands

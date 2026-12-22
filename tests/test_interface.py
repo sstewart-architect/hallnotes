@@ -434,7 +434,7 @@ def test_eq_tab_live_listening_and_reset(app):
     app.page.fill(fader, "6")
     app.page.locator(fader).dispatch_event("change")
     c = app.js("S.cfg")
-    assert c["low_cut_hz"] == 40 and [b["gain_db"] for b in c["eq"]] == [0, 0, 0, 0, 6] and len(c["eq"]) == 5
+    assert c["low_cut_hz"] == 40 and [b["gain_db"] for b in c["eq"]] == [0, 0, 0, 0, 6]
     assert app.page.locator("#tab-eq .eq-fader").count() == 5
     app.page.locator("#tab-eq input[aria-label='Low mid gain']").dblclick()      # a double-click: back to 0
     assert app.js("S.cfg.eq[1].gain_db") == 0
@@ -467,5 +467,13 @@ def test_eq_tab_live_listening_and_reset(app):
     c = app.js("S.cfg")
     assert c["low_cut_hz"] is None and c["eq"] == [] and app.js("isFlatEq(S.cfg)")
     assert app.page.is_disabled("#tab-eq button:text-is('Reset to flat')")
-    old = app.js("eqBands({ tone_high_db: 2 })")                     # a variant or project from 0.6.6: its 3 bands
-    assert [b["hz"] for b in old] == [150, 1000, 5000] and old[2]["gain_db"] == 2
+    old = app.js("eqBands({ tone_high_db: 2 })")       # a project from 0.6.6: its 3 bands, on the five faders
+    assert [b["hz"] for b in old] == [150, 300, 1000, 3000, 5000] and old[4]["gain_db"] == 2
+    assert old[2]["q"] == 0.7 and [b["gain_db"] for b in old[:4]] == [0] * 4
+    three = [{"type": "low_shelf", "hz": 150, "gain_db": -2}, {"type": "bell", "hz": 1000, "gain_db": 1.5}]
+    s = app.js(f"(() => {{ const f = [40, 150, 1000, 8000]; const a = eqSections(48000, {{ eq: {three} }}); "
+               f"const b = fitBands({three}).filter((x) => x.gain_db).map((x) => bandSection(48000, x)); "
+               f"return f.map((x) => eqGainDb(a, x, 48000) - eqGainDb(b, x, 48000)); }})()")
+    assert np.allclose(s, 0, atol=1e-9)                # fitted onto the faders, it sounds the same
+    app.js("S.variants = [{ label: 'A', cfg: { eq: " + str(three).replace("'", '"') + " } }]; S.active = 0; S.cfg.eq = clone(S.variants[0].cfg.eq)")
+    assert app.js("liveSections(48000).sections.length") == 0    # an older variant with the same EQ: nothing to add
