@@ -50,6 +50,6 @@ body:
     id: version
     attributes:
       label: Hallnotes version
-      placeholder: "0.6.5"
+      placeholder: "0.6.6"
     validations:
       required: true
