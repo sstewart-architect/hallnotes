@@ -729,7 +729,7 @@ class RangeReq(BaseModel):
 @app.post("/api/noise-range")
 def api_noise_range(req: RangeReq):
     """Where in pitch the noise from a to b is, for a repair's Range (analysis.noise_range): {lo, hi, over_db}, or
-    {found: false} if nothing there stands out from the sound beside it."""
+    {found: false} if nothing there stands out clearly from the sound beside it."""
     x, sr = pipeline.load(str(_safe(req.path)))
     r = analysis.noise_range(x, sr, *req.event)
     return dict(r, found=True) if r else {"found": False}

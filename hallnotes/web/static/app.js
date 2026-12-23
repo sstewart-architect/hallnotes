@@ -1188,7 +1188,7 @@ function renderRepairs() {
       h("div", { class: "muted", style: "margin:4px 0" }, (r.saved ? `Your preset "${r.saved}"` +
           ((S.repairSaved[r.saved] || {}).about ? `: ${S.repairSaved[r.saved].about}` : "") + `, based on ${presetName(r.preset)}`
           : S.presets[r.preset] || "custom parameters") +
-        (r.adjusted ? ", adjusted (see Adjust)." : "") +
+        (r.adjusted ? `, adjusted: ${adjustSummary(r)}.` : "") +
         (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the quieter side around it at every frequency." : "") +
         (again ? " Runs after the repair above, on what it left." : "")),
       adjustPanel(r, i),
@@ -1213,6 +1213,19 @@ function renderRepairs() {
 // same apart from that change: an aggressive repair becomes an adjusted one, with Aggressive's values and its wider
 // times. Reset puts back the repair as it was before. The preset itself is never changed.
 const ADJ = () => (S.repairValues && S.repairValues.adjustable) || [];
+// What an adjusted repair does differently, in a few words, so stacked repairs on the same span can be told apart
+// without opening Adjust: its range, and which side it compares with if that is the quieter one.
+function adjustSummary(r) {
+  if (!S.repairValues) return "see Adjust";
+  const v = repairValues(r), parts = [];
+  const lo = v.lowcut && v.lowcut > 20 ? Math.round(v.lowcut) : null, hi = v.below_hz ? Math.round(v.below_hz) : null;
+  if (lo && hi) parts.push(`${lo}–${hi} Hz only`);
+  else if (lo) parts.push(`${lo} Hz and up`);
+  else if (hi) parts.push(`up to ${hi} Hz`);
+  if (v.refmode === "min") parts.push("compares with the quieter side");
+  if (v.mode === "fill") parts.push("fills with room sound");
+  return parts.length ? parts.join(", ") : "see Adjust";
+}
 function repairValues(r) {
   const V = S.repairValues, p = V.presets[r.preset] || {}, own = r.params || {};
   const v = Object.assign({}, p);
@@ -1253,8 +1266,10 @@ const REPAIR_HELP = {
   "Range": "The frequencies the repair works on, in Hz. Nothing outside them is touched. Narrow it to spare the music: " +
     "a low thud needs only the lows (e.g. 20 to 350), a hiss or breath only the highs (e.g. 900 and up). Leave To empty for no upper limit.\n" +
     "Set range to the noise finds it for you, from where the noise stands out between the repair's start and end; the " +
-    "spectrogram outlines it. Add a narrow second pass adds a repair on the same span in that range only, comparing " +
-    "with the quieter side: after a broad repair, it takes what is left of a beep or whistle and leaves the music.",
+    "spectrogram outlines it. First set the start and end just around the noise: in a longer span something else can " +
+    "stand out more, and then it says so and makes no guess. Add a narrow second pass adds a repair on the same span in that range only, comparing " +
+    "with the quieter side: after a broad repair, it takes what is left of a beep or whistle and leaves the music. " +
+    "Use it on the broad repair as it is; don't set its range first, or the broad pass becomes narrow too.",
   "Strength": "How far above its surroundings a sound must be to count as noise, in dB (it counts fully 6 dB higher). " +
     "Lower removes more: -60 pulls everything down to the level around it; 0 takes only what clearly stands out.",
   "Fade": "How long the repair fades in and out at each edge, in milliseconds. 30 to 50 avoids audible seams; " +
@@ -1280,7 +1295,7 @@ function adjustPanel(r, i) {
     f("Range", unit("from"), num("lowcut", 10, 1, { label: "Range from", empty: 20 }), unit("to"),
       num("below_hz", 10, 1, { label: "Range to", placeholder: "top" }), unit("Hz")),
     h("div", { class: "row" },
-      h("button", { class: "small", title: "Find where in pitch the noise between this repair's start and end stands out, and set Range there",
+      h("button", { class: "small", title: "Find where in pitch the noise between this repair's start and end stands out, and set Range there. Set the start and end just around the noise first.",
         onclick: () => setRangeToNoise(i) }, "Set range to the noise"),
       h("button", { class: "small", title: "Add a second repair on the same span, only in the noise's range, comparing with the quieter side. It runs on what this one left.",
         onclick: () => addNarrowPass(i) }, "Add a narrow second pass")),
@@ -1309,15 +1324,22 @@ async function noiseRange(r) {
   S.rangeFound = S.rangeFound || new WeakMap();
   return res.found ? res : null;
 }
-const rangeNote = (res) => res ? `Found ${res.lo}–${res.hi} Hz, where the noise is ${res.over_db} dB above the sound beside it. ` +
-  "Check it on the spectrogram: on a click right after a note it can pick the note." : "Nothing here stands out from the sound beside it.";
+const rangeNote = (res, r) => {
+  if (res) return `Found ${res.lo}–${res.hi} Hz, where the noise is ${res.over_db} dB above the sound beside it. ` +
+    "Check it on the spectrogram: on a click right after a note it can pick the note.";
+  const len = r.events[0][1] - r.events[0][0];
+  return "No guess: nothing clearly stands out between this repair's start and end. This works only when they sit " +
+    `close around the noise, and this repair is ${len.toFixed(2)} s long. Zoom in, drag its edges (or type the times) ` +
+    "to just where you hear the noise, look for it on the spectrogram, and try again. If you can hear it but it still " +
+    "isn't found, set Range from and to by hand.";
+};
 async function setRangeToNoise(i) {
   const r = S.cfg.repairs[i];
   await busy("Finding the noise's range…", async () => {
     const res = await noiseRange(r);
     if (res) adjustRepairTo(i, { lowcut: res.lo, below_hz: res.hi });
     const now = S.cfg.repairs[i];
-    S.rangeFound.set(now, rangeNote(res));
+    S.rangeFound.set(now, rangeNote(res, now));
     S.adjustOpen = S.adjustOpen || new Set(); S.adjustOpen.add(now);
     renderRepairs();
   });
@@ -1326,11 +1348,11 @@ async function addNarrowPass(i) {
   const r = S.cfg.repairs[i];
   await busy("Finding the noise's range…", async () => {
     const res = await noiseRange(r);
-    if (!res) { S.rangeFound.set(r, rangeNote(res)); renderRepairs(); return; }
+    if (!res) { S.rangeFound.set(r, rangeNote(res, r)); S.adjustOpen = S.adjustOpen || new Set(); S.adjustOpen.add(r); renderRepairs(); return; }
     repairAgain(i);
     adjustRepairTo(i + 1, { lowcut: res.lo, below_hz: res.hi, refmode: "min" });
     const added = S.cfg.repairs[i + 1];
-    S.rangeFound.set(added, rangeNote(res) + " This pass compares with the quieter side, only in that range.");
+    S.rangeFound.set(added, rangeNote(res, added) + " This pass compares with the quieter side, only in that range.");
     S.adjustOpen = S.adjustOpen || new Set(); S.adjustOpen.add(added);
     renderRepairs();
   });

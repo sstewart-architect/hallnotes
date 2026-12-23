@@ -1167,10 +1167,12 @@ def test_noise_range(raw):
     click, thump = noise_range(x, sr, 14.95, 15.05), noise_range(x, sr, 20.9, 21.1)
     assert click["lo"] > 1000 and click["hi"] > 8000 and click["over_db"] > 10, click
     assert thump["hi"] < 200 and thump["over_db"] > 10, thump
+    assert noise_range(x, sr, 8.0, 8.6) is None          # only music there: no guess (NOISE_RANGE sure_db)
     server.STATE["root"] = Path(raw).parent.resolve()
     client = TestClient(server.app, base_url="http://127.0.0.1")
     r = client.post("/api/noise-range", json={"path": Path(raw).name, "event": [14.95, 15.05]}).json()
     assert r["found"] and r["lo"] == click["lo"] and r["hi"] == click["hi"]
+    assert client.post("/api/noise-range", json={"path": Path(raw).name, "event": [8.0, 8.6]}).json() == {"found": False}
     png = client.get("/api/spectrogram", params={"path": Path(raw).name, "a": 14.4, "b": 15.6, "t0": 14.95, "t1": 15.05,
                                                   "lo": r["lo"], "hi": r["hi"]})
     assert png.status_code in (200, 501) and (png.status_code == 501 or png.content[:4] == b"\x89PNG")

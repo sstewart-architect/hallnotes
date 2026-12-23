@@ -607,7 +607,10 @@ def _likeliest(events, max_n):
 #   quiet_db, fade_db  a band quiet_db below the loudest sound around counts for nothing, fading in over fade_db: a
 #                  faint tick in the hiss, far below the music, matters less than a beep at the music's level
 #   keep_db        the range keeps the neighbouring bands within keep_db of the band that stands out most
-NOISE_RANGE = dict(near_s=0.1, far_s=0.5, over_db=6.0, quiet_db=40.0, fade_db=20.0, keep_db=10.0)
+#   sure_db        no answer unless the range found is at least this far above the sound beside it. Measured on one
+#                  real recording: spans set just around a beep, a click or a burst gave 7.5 to 25 dB; spans two to four
+#                  times longer than a beep gave 2 to 5 dB and the wrong range (a faint high tick, low rumble)
+NOISE_RANGE = dict(near_s=0.1, far_s=0.5, over_db=6.0, quiet_db=40.0, fade_db=20.0, keep_db=10.0, sure_db=6.0)
 
 
 def noise_range(x, sr, a, b):
@@ -616,7 +619,9 @@ def noise_range(x, sr, a, b):
 
     In plain words: for a repair whose start and end are already right, this finds where its noise is in pitch, so a
     repair can work only there and leave the music around it alone. A beep is a narrow range, a click a wide one. It
-    is a suggestion: on a click right after a note it can pick the note's pitch, so look at the spectrogram.
+    is a suggestion: on a click right after a note it can pick the note's pitch, so look at the spectrogram. It only
+    works when the start and end sit close around the noise: in a longer span something else can stand out more, so
+    when nothing stands out clearly it gives no answer rather than a guess.
 
     Technically: the mono mix from a - 0.8 s to b + 0.8 s, STFT of 4096 samples every 240, averaged into 1/6-octave
     bands from 40 Hz to 16 kHz. Each frame's band level is compared with the louder of the median levels from far_s to
@@ -624,7 +629,7 @@ def noise_range(x, sr, a, b):
     excess over over_db, weighted from 0 to 1 by its level between quiet_db and quiet_db - fade_db below the 99th
     percentile of all band levels there, is summed per frame. The frames from a to b within 10% of the highest sum make
     up the noise; its mean excess per band gives the range: the band with the most, and its neighbours within keep_db
-    of it (and at least 4 dB over the sides).
+    of it (and at least 4 dB over the sides). None if that band's mean excess is under sure_db.
     """
     E = NOISE_RANGE
     m = x.mean(1) if x.ndim > 1 else x
@@ -662,4 +667,6 @@ def noise_range(x, sr, a, b):
         jl -= 1
     while jh < len(d) - 1 and d[jh + 1] >= keep:
         jh += 1
+    if d[j] < E["sure_db"]:
+        return None
     return dict(lo=int(round(edges[jl])), hi=int(round(edges[jh + 1])), over_db=round(float(d[j]), 1))
