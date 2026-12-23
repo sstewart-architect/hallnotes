@@ -1,7 +1,7 @@
 # Hallnotes - mastering live acoustic recordings
 # Copyright (C) 2026 Scott Allen Stewart
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Command line: hallnotes serve | analyze | render"""
+"""Command line: hallnotes serve | analyze | render | batch"""
 import argparse
 import json
 import sys
@@ -31,6 +31,11 @@ def main(argv=None):
     r.add_argument("--formats", default="master,cd,mp3",
                    help="files to write, comma-separated: master (24-bit), cd, mp3, master_float (32-bit float master), "
                         "cleaned (repairs and room reduction only, 32-bit float, lined up with the recording, for a DAW)")
+    b = sub.add_parser("batch", help="master several recordings with one set of sound settings")
+    b.add_argument("config", help="a project file or settings JSON; only sound settings are shared")
+    b.add_argument("recordings", nargs="+", help="RAW recording files")
+    b.add_argument("--prefs", help="preferences JSON for each recording's timing; default: the app's preferences")
+    b.add_argument("--formats", default="master,cd,mp3", help="files to write, comma-separated: master, cd, mp3, master_float, cleaned")
     args = ap.parse_args(argv)
 
     from .measure import require_ffmpeg
@@ -66,6 +71,13 @@ def main(argv=None):
             tag = {"warn": "!", "info": "i", "suggest": "*", "option": "+"}[x["level"]]
             print(f" {tag} {x['reason']}")
         print("\nSuggested config:\n" + json.dumps(cfg, default=float))
+    elif args.cmd == "batch":
+        from .batch import run_batch
+        from . import pipeline
+        formats = [f.strip() for f in args.formats.split(",") if f.strip()]
+        if not formats or set(formats) - set(pipeline.ALL_FORMATS):
+            ap.error(f"Choose one or more formats from {', '.join(pipeline.ALL_FORMATS)}.")
+        return run_batch(args.config, args.recordings, formats, args.prefs)
     elif args.cmd == "render":
         from . import pipeline, project
         cfg = json.load(open(args.config))

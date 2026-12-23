@@ -284,6 +284,7 @@ See [docs/TECHNIQUES.md](docs/TECHNIQUES.md) for what worked, what didn't, and w
 hallnotes serve --root DIR [--port 8765] [--prefs FILE] [--no-browser]
 hallnotes analyze concert-RAW.wav [--prefs FILE] [--json]   # measurements, noise candidates, recommendations
 hallnotes render hallnotes/piece.hallnotes-project.json [--web] [--formats LIST]   # full render + deliverables
+hallnotes batch settings.json first-RAW.wav second-RAW.wav [--formats LIST]
 ```
 
 `render` takes a project file, or a settings file with a `"src"` key (see [examples/](examples/)), and
@@ -291,6 +292,15 @@ writes the 24-bit master, CD WAV and MP3 to `hallnotes/<recording>/exports/` unl
 `out_dir`. `--formats` chooses the files instead, comma-separated, from `master`, `cd`, `mp3`, `master_float` (the
 32-bit float master) and `cleaned` (the cleaned WAV for a DAW). `--web` adds the website MP3. All times in settings files are seconds in the RAW file; the app shows
 and takes them as minutes:seconds, like the waveform.
+
+`batch` takes the same kind of project or settings file as `render`, but shares only its sound settings
+(including EQ and low cut). It analyzes each recording separately, using automatic timing, and never copies
+the template's times, noise samples, repairs, names or output directory. It renders one at a time to the
+usual `hallnotes/<recording>/exports/` folder, skips recordings with saved projects or previous exports,
+and prints a JSON summary of each recording's music loudness, peaks, files and skips. A failed render
+may leave a partial output folder; subsequent runs skip it too, rather than overwrite it. Per-recording
+errors are reported and the batch continues with an unsuccessful exit status. Use `--prefs FILE`
+to choose timing preferences. The analysis can get the times wrong: listen to the exports before using them.
 
 ## Sound profiles and defaults
 
