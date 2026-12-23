@@ -43,6 +43,10 @@ function lowCutSection(sr, fc) {
   const K = Math.tan(Math.PI * fc / sr), n = 1 / (1 + Math.SQRT2 * K + K * K);
   return [n, -2 * n, n, 1, 2 * (K * K - 1) * n, (1 - Math.SQRT2 * K + K * K) * n];
 }
+function highCutSection(sr, fc) {
+  const K = Math.tan(Math.PI * Math.min(fc, 0.45 * sr) / sr), n = 1 / (1 + Math.SQRT2 * K + K * K);
+  return [K * K * n, 2 * K * K * n, K * K * n, 1, 2 * (K * K - 1) * n, (1 - Math.SQRT2 * K + K * K) * n];
+}
 const eqInfo = () => S.eqInfo || { bands: [], slope: 0.7, q: 0.7, low_cuts: [40, 60, 80] };
 function bandSection(sr, b, sign = 1) {
   const fc = Math.min(b.hz, 0.45 * sr), g = sign * b.gain_db;
@@ -222,6 +226,23 @@ function liveSections(sr) {
     note = `This variant was made with a ${had.low_cut_hz} Hz low cut, which can't be taken out live: render it again to hear the change.`;
   return { sections: secs, note };
 }
+// Range only, on a repair card: its Before and After play with everything outside the repair's Range filtered out, so
+// you can hear whether the noise is in it. In plain words: if the beep is loud and clear, the range is right; if you
+// hear only hiss or hum, it isn't. Technically: two 2nd-order Butterworth high-passes at Range from and two low-passes
+// at Range to (24 dB per octave each side), after the EQ, without the EQ's level matching (the range alone is quieter).
+function rangeOnly() {
+  const r = S.rangeOnly;
+  if (!r || !S.ab || !S.cfg.repairs || S.cfg.repairs[S.ab.i] !== r) return null;
+  return repairRange(r);
+}
+function rangeSections(sr) {
+  const g = rangeOnly();
+  if (!g) return [];
+  const out = [];
+  if (g.lo) out.push(lowCutSection(sr, g.lo), lowCutSection(sr, g.lo));
+  if (g.hi) out.push(highCutSection(sr, g.hi), highCutSection(sr, g.hi));
+  return out;
+}
 function liveText() {
   if (S.eqBypass) return "Bypassed: you hear the sound without the EQ, at the same loudness. Renders and exports still use it.";
   const { note } = liveSections(48000);
@@ -237,7 +258,7 @@ function liveEq(mayStart = false) {
   if (t) t.textContent = liveText();
   const pl = $("#player");
   if (!LIVE.ctx) {
-    if (!mayStart || !liveSections(48000).sections.length || !window.AudioContext) return;   // leave the player alone
+    if (!mayStart || !(liveSections(48000).sections.length || rangeSections(48000).length) || !window.AudioContext) return;   // leave the player alone
     try {
       LIVE.ctx = new AudioContext(); LIVE.src = LIVE.ctx.createMediaElementSource(pl); LIVE.level = LIVE.ctx.createGain();
       LIVE.level.connect(LIVE.ctx.destination);
@@ -245,7 +266,7 @@ function liveEq(mayStart = false) {
   }
   const sr = LIVE.ctx.sampleRate, { sections } = liveSections(sr);
   LIVE.src.disconnect(); LIVE.nodes.forEach((n) => n.disconnect());
-  LIVE.nodes = sections.map(([b0, b1, b2, , a1, a2]) => LIVE.ctx.createIIRFilter([b0, b1, b2], [1, a1, a2]));
+  LIVE.nodes = [...sections, ...rangeSections(sr)].map(([b0, b1, b2, , a1, a2]) => LIVE.ctx.createIIRFilter([b0, b1, b2], [1, a1, a2]));
   [LIVE.src, ...LIVE.nodes].reduce((a, b) => (a.connect(b), b)).connect(LIVE.level);
   LIVE.level.gain.value = 10 ** (-eqLevelDb(sections, sr) / 20);
   if (!pl.paused && LIVE.ctx.state === "suspended") LIVE.ctx.resume();

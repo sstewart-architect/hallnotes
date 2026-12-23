@@ -412,6 +412,22 @@ def test_set_range_and_add_a_narrow_second_pass(app):
     assert "on what it left" in second and "compares with the quieter side" in second and "Hz only" in second
 
 
+def test_range_only_filters_before_and_after_to_the_range(app):
+    """Range only appears on a repair limited to part of the range; ticking it plays Before with only that range left
+    in (high- and low-passes after any EQ), and the filters go when another sound plays."""
+    app.regions(repairs=[(14.95, 15.05)])
+    app.js("S.cfg.repairs[0].preset = 'room_clamp'; showTab('repairs'); refresh()")
+    assert app.page.locator("#tab-repairs input[aria-label='Range only']").count() == 0   # a full-range preset
+    app.js("adjustRepairTo(0, {lowcut: 640, below_hz: 806}); renderRepairs()")
+    box = app.page.locator("#tab-repairs input[aria-label='Range only']")
+    assert "640–806 Hz" in app.page.locator("#tab-repairs label:has(input[aria-label='Range only'])").text_content()
+    box.check()
+    app.page.wait_for_function("S.ab && S.ab.which === 'before'")
+    assert app.js("rangeSections(48000).length") == 4
+    app.js("S.ab = null")
+    assert app.js("rangeSections(48000).length") == 0
+
+
 def test_set_range_gives_no_guess_and_advice_when_nothing_stands_out(app):
     """On a span with only music in it, Set range to the noise leaves Range alone and says how to try again."""
     app.regions(repairs=[(8.0, 8.6)])
