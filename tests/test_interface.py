@@ -60,7 +60,9 @@ class App:
         self.page.goto(self.url)
         self.page.select_option("#file", NAME)
         self.page.click("#analyze")
-        self.page.wait_for_selector(".rec")
+        # The recommendations exist once it is open, but the project reopens on the tab the last test saved, so they
+        # may be hidden: wait for them to be there, not seen.
+        self.page.wait_for_selector(".rec", state="attached")
         self.page.wait_for_function("!document.querySelector('#status').classList.contains('busy')")
         box = self.page.locator("#wave").bounding_box()
         self.left, self.right, self.y = box["x"], box["x"] + box["width"], box["y"] + 120
