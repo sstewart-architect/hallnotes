@@ -233,6 +233,9 @@ th { color: var(--muted); font-weight: 500; }
 tr.hl td { background: var(--accent-wash); }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
 .repair { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface-alt); }
+.repair:hover, .repair.flash { border-color: var(--repair); }
+.repair .rnum { display: inline-block; min-width: 1.6em; padding: 0 4px; border-radius: 4px; text-align: center;
+  background: rgba(0,0,0,.35); font-size: 12px; }
 .repair img, .spec img { width: 100%; border-radius: 4px; margin-top: 6px; }
 .kv { display: grid; grid-template-columns: minmax(11em, max-content) 1fr; gap: 3px 12px; font-size: 13px; }
 #export-out li.over { color: var(--bad); }

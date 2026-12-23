@@ -60,7 +60,9 @@ class App:
         self.page.goto(self.url)
         self.page.select_option("#file", NAME)
         self.page.click("#analyze")
-        self.page.wait_for_selector(".rec")
+        # The recommendations exist once it is open, but the project reopens on the tab the last test saved, so they
+        # may be hidden: wait for them to be there, not seen.
+        self.page.wait_for_selector(".rec", state="attached")
         self.page.wait_for_function("!document.querySelector('#status').classList.contains('busy')")
         box = self.page.locator("#wave").bounding_box()
         self.left, self.right, self.y = box["x"], box["x"] + box["width"], box["y"] + 120
@@ -379,6 +381,26 @@ def test_adjust_a_repair_and_reset_it(app):
     r = app.js("S.cfg.repairs[0]")
     assert r.get("aggressive") and "adjusted" not in r and "below_hz" not in r and "params" not in r
     assert near(r["events"][0][0], 14.95, 0.001) and near(r["events"][0][1], 15.05, 0.001)
+
+
+def test_repairs_are_numbered_in_time_order_on_cards_and_waveform(app):
+    """Each repair has a number on its card and a tag on the waveform ("2+3" for the same span); repairs stay in time
+    order after their times change; a card under the mouse lights up its region, and a click on a tag shows its card."""
+    app.regions(repairs=[(20.0, 20.3), (14.9, 15.1)])
+    app.js("repairAgain(0); showTab('noises'); refresh()")
+    assert app.js("W.tags.map((t) => t.ris.map((r) => r + 1).join('+'))") == ["1+2", "3"]
+    nums = app.page.locator("#tab-repairs .repair .rnum").all_text_contents()
+    assert nums == ["1", "2", "3"]
+    app.js("S.cfg.repairs[2].events[0] = [10, 10.2]; refresh()")      # moved before the others: now first
+    assert app.repairs[0] == [[10, 10.2]] and app.js("W.tags[0].ris") == [0]
+    app.js("showTab('repairs')")
+    app.page.hover("#tab-repairs .repair[data-i='2']")
+    assert app.js("S.hiRepair") == 2
+    app.js("showTab('noises')")
+    t = app.js("W.tags[1]")
+    box = app.page.locator("#wave").bounding_box()
+    app.page.mouse.click(box["x"] + (t["x0"] + t["x1"]) / 2, box["y"] + (t["y0"] + t["y1"]) / 2)
+    assert app.js("document.querySelector('#tab-repairs').offsetParent !== null") and app.js("S.hiRepair") == 1
 
 
 def test_repair_again_here(app):

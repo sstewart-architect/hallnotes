@@ -61,11 +61,39 @@ function drawNoiseSample(g) {
   g.band(region[0], region[1], rgba(C.noise, .32));
   drawEdges(g, region, C.noise, { kind: "noise" });
 }
+// Repairs, each with its number from the Repairs tab in a tag at the top ("2+3" for repairs on the same span), so
+// overlapping ones can be told apart. S.hiRepair (a card or tag under the mouse) is drawn stronger and the others
+// fainter. W.tags keeps where each tag is, for wave-mouse.js.
 function drawRepairs(g) {
-  (S.cfg.repairs || []).forEach((r, ri) => (r.events || []).forEach((ev, ei) => {
-    g.band(ev[0], ev[1], rgba(C.repair, r.enabled === false ? .15 : .45));
+  const reps = S.cfg.repairs || [], hi = S.hiRepair;
+  reps.forEach((r, ri) => (r.events || []).forEach((ev, ei) => {
+    const a = r.enabled === false ? .15 : .45;
+    g.band(ev[0], ev[1], rgba(C.repair, hi == null ? a : hi === ri ? .75 : a / 3));
     drawEdges(g, ev, C.repair, { kind: "repair", ri, ei });
   }));
+  drawRepairTags(g, reps, hi);
+}
+function drawRepairTags(g, reps, hi) {
+  const spans = new Map();
+  reps.forEach((r, ri) => (r.events || []).forEach((ev) => {
+    const k = `${ev[0]}|${ev[1]}`;
+    if (!spans.has(k)) spans.set(k, { t: ev[0], ris: [] });
+    if (!spans.get(k).ris.includes(ri)) spans.get(k).ris.push(ri);
+  }));
+  const ctx = g.ctx, rows = [];
+  ctx.font = `bold 11px ${C.sans}`;
+  W.tags = [];
+  [...spans.values()].sort((p, q) => p.t - q.t).forEach(({ t, ris }) => {
+    const px = g.x(t); if (px > g.w) return;
+    const s = ris.map((ri) => ri + 1).join("+"), tw = ctx.measureText(s).width + 8, x0 = Math.max(0, px + 2), x1 = x0 + tw;
+    let row = rows.findIndex((end) => end < x0);   // the first row where this tag fits beside the one before
+    if (row < 0) { row = rows.length; rows.push(0); }
+    rows[row] = x1 + 2;
+    const y0 = 2 + row * 17, on = ris.includes(hi);
+    ctx.fillStyle = on ? rgba(C.repair, .95) : "rgba(0,0,0,.65)"; ctx.fillRect(x0, y0, tw, 15);
+    ctx.fillStyle = on ? "#000" : C.repair; ctx.fillText(s, x0 + 4, y0 + 11);
+    W.tags.push({ x0, x1, y0, y1: y0 + 15, ris });
+  });
 }
 // The lines at a region's edges, only while they can be dragged (see wave-mouse.js). region says which one it is, as
 // hitRegionEdge() does.

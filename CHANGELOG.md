@@ -5,6 +5,10 @@
 - **Range only**, beside Before and After on a repair limited to part of the range (an adjusted Range, a narrow
   second pass, or a preset such as Burst): they play with only that range left in, filtered live in the browser, so
   you can hear whether the noise is in it.
+- **Repairs are numbered**, on their cards and in a tag on the waveform ("2+3" for two on the same span), so
+  overlapping repairs can be told apart. The mouse over a card lights up its region; a click on a number shows its
+  card. Repairs stay in time order after their times change, as the Repairs tab says they run, keeping a second pass
+  after the repair it works on.
 
 ## [0.7.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.2) · 2026-12-23
 

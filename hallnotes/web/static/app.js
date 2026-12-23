@@ -198,7 +198,7 @@ async function analyze() {
   });
 }
 
-function refresh() { renderRecs(); renderSettings(); renderEq(); liveEq(); renderRepairs(); renderNoises(); renderAnalysis(); drawWave(); markDirty(); }
+function refresh() { sortRepairs(); renderRecs(); renderSettings(); renderEq(); liveEq(); renderRepairs(); renderNoises(); renderAnalysis(); drawWave(); markDirty(); }
 
 // ---------- project ----------
 // The project saves itself: a change marks it dirty and it is saved a moment later (one save for a burst of
@@ -1094,6 +1094,22 @@ function addRepair(a, b, preset) {
   S.cfg.repairs.sort((x, y) => x.events[0][0] - y.events[0][0]);
   refresh();
 }
+// Repairs run one after another in the order of the list, which is kept in time order (by start) after any change,
+// so their numbers on the cards and on the waveform go left to right. The sort keeps the order of repairs that start
+// together, so a second pass stays after the repair it works on.
+function sortRepairs() {
+  const reps = S.cfg && S.cfg.repairs;
+  if (!reps || reps.every((r, i) => i === 0 || reps[i - 1].events[0][0] <= r.events[0][0])) return;
+  reps.sort((x, y) => x.events[0][0] - y.events[0][0]);
+}
+// Show a repair's card in the Repairs tab, from a click on its number on the waveform, and light it up.
+function focusRepair(i) {
+  S.hiRepair = i;
+  showTab("repairs");
+  const card = document.querySelector(`#tab-repairs .repair[data-i="${i}"]`);
+  if (card) { card.scrollIntoView({ block: "nearest", behavior: "smooth" }); card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1200); }
+  drawWave();
+}
 // Repair again here: a second repair on the same span, run right after this one on what it left. Stacking two is
 // sometimes better than one stronger repair: a broad one, then a narrow one at the noise's pitch (Adjust's Range),
 // leaves the music elsewhere alone. It starts from the same preset, with nothing adjusted.
@@ -1178,19 +1194,21 @@ function renderRepairs() {
     const out = h("div");
     const ev = r.events[0], prev = S.cfg.repairs[i - 1];
     const again = prev && prev.events[0][0] === ev[0] && prev.events[0][1] === ev[1];
-    el.append(h("div", { class: "repair" },
+    el.append(h("div", { class: "repair", "data-i": i,
+        onmouseenter: () => { S.hiRepair = i; drawWave(); }, onmouseleave: () => { if (S.hiRepair === i) { S.hiRepair = null; drawWave(); } } },
       h("div", { class: "row" },
+        h("b", { class: "rnum", title: "This repair's number, also shown on the waveform. Repairs run in this order." }, String(i + 1)),
         h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); markDirty(); } }),
         tnum(ev, 0, null), "–", tnum(ev, 1, null),
         h("select", { onchange: (e) => chooseRepairPreset(r, i, e.target.value) }, ...repairOptions(r.saved ? "u:" + r.saved : r.preset)),
         h("label", { class: "chk", title: "For a noise the preset leaves audible: reaches 0.2 s further each side and pulls the whole region down to the level around it, at every frequency. Only what sounds both before and after is kept, so a note that starts or stops under the noise can be lowered too." },
           h("input", { type: "checkbox", checked: !!r.aggressive, onchange: (e) => { r.aggressive = e.target.checked || undefined; repairChanged(i); } }), "aggressive")),
-      h("div", { class: "muted", style: "margin:4px 0" }, (r.saved ? `Your preset "${r.saved}"` +
+      h("div", { class: "muted", style: "margin:4px 0" }, ((r.saved ? `Your preset "${r.saved}"` +
           ((S.repairSaved[r.saved] || {}).about ? `: ${S.repairSaved[r.saved].about}` : "") + `, based on ${presetName(r.preset)}`
           : S.presets[r.preset] || "custom parameters") +
         (r.adjusted ? `, adjusted: ${adjustSummary(r)}.` : "") +
         (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the quieter side around it at every frequency." : "") +
-        (again ? " Runs after the repair above, on what it left." : "")),
+        "").replace(/([^.])$/, "$1.") + (again ? ` Runs after repair ${i}, on what it left.` : "")),
       adjustPanel(r, i),
       h("div", { class: "row" },
         h("button", { class: `small ${isAB(i, "before") ? "on" : ""}`, title: "The recording as it is: 3 s around the noise, at master gain",
