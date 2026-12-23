@@ -112,6 +112,17 @@ def test_outside_the_demo_nothing_changes(tmp_path):
     assert TestClient(server.app, base_url="http://evil.example").get("/api/info").status_code == 400
 
 
+def test_keep_minutes_from_the_environment(monkeypatch):
+    """$HALLNOTES_DEMO_KEEP_MINUTES sets how long a visitor's work is kept (and what the page says); a typo is refused."""
+    monkeypatch.setattr(demo, "IDLE_S", demo.IDLE_S)
+    monkeypatch.delenv("HALLNOTES_DEMO_KEEP_MINUTES", raising=False)
+    assert demo.keep_s() == 3600
+    monkeypatch.setenv("HALLNOTES_DEMO_KEEP_MINUTES", "15")
+    assert demo.keep_s() == 900 and demo.keep_s("0") == 60
+    with pytest.raises(ValueError):
+        demo.keep_s("fifteen")
+
+
 def test_several_recordings(tmp_path, monkeypatch):
     """Several URLs: each recording keeps its file name (made safe), visitors get a link to each, listed in the order
     given, and each shares its own caches."""

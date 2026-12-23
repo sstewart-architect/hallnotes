@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The demo's keep time is a setting**: `HALLNOTES_DEMO_KEEP_MINUTES` sets how long a visitor's work is kept after
+  their last request (else an hour), and the demo bar and status say the same, for a website that stops the
+  container sooner.
+
 - **Range only**, beside Before and After on a repair limited to part of the range (an adjusted Range, a narrow
   second pass, or a preset such as Burst): they play with only that range left in, filtered live in the browser, so
   you can hear whether the noise is in it.
