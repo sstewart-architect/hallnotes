@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- **Batch mastering from the command line.** Share the sound settings of one concert, analyze each recording separately, and skip existing projects. (#37)
+- **Batch mastering from the command line.** Share the sound settings of one concert, analyze each recording separately, and skip existing projects. By @sunxiuguo. (#37)
+
+- **Set range to the noise** and **Add a narrow second pass**, under Adjust on each repair. The first finds where in pitch the noise between the repair's start and end stands out from the sound beside it, and sets Range there; the second adds a repair on the same span in that range, comparing with the quieter side, run on what the first left. On a 660 Hz beep over fading strings it found 640–806 Hz. It is a suggestion: on a click right after a note it can pick the note's pitch.
+- **The repair spectrogram has pitch on a musical scale**, 50 Hz to 16 kHz with each octave the same height, so a beep or a low thump shows as clearly as a hiss. A repair limited to part of the range is outlined on it.
 
 - **Repair again here**, on each repair card: a second repair on the same span, run on what the first left. A broad repair, then a second whose Range covers only the noise's pitch, can remove more than one stronger repair while changing less of the music. On a 660 Hz beep over fading strings, Room clamp alone left it 8.7 dB above its surroundings; Room clamp, then Room clamp at 620–700 Hz comparing with the quieter side, left 3.1 dB, with the strings outside that range changed no more.
 

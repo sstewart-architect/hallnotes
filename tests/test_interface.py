@@ -394,6 +394,23 @@ def test_repair_again_here(app):
     assert "on what it left" in cards.nth(1).text_content() and "on what it left" not in cards.nth(0).text_content()
 
 
+def test_set_range_and_add_a_narrow_second_pass(app):
+    """Set range to the noise sets Range from/to from where the noise stands out; Add a narrow second pass adds a repair
+    on the same span in that range, comparing with the quieter side, after the first."""
+    app.regions(repairs=[(14.95, 15.05)])
+    app.js("S.cfg.repairs[0].preset = 'room_clamp'; showTab('repairs'); refresh()")
+    app.page.click("#tab-repairs details.adjust summary")
+    app.page.click("#tab-repairs button:has-text('Set range to the noise')")
+    app.page.wait_for_selector("#tab-repairs p[role=status]:has-text('Found')")
+    r = app.js("S.cfg.repairs[0]")
+    assert r["adjusted"] and r["params"]["lowcut"] > 1000 and r["below_hz"] > 8000
+    app.page.locator("#tab-repairs .repair").nth(0).locator("button:has-text('Add a narrow second pass')").click()
+    app.page.wait_for_function("S.cfg.repairs.length === 2")
+    two = app.js("S.cfg.repairs[1]")
+    assert two["events"] == r["events"] and two["params"]["refmode"] == "min" and two["below_hz"] == r["below_hz"]
+    assert "on what it left" in app.page.locator("#tab-repairs .repair").nth(1).text_content()
+
+
 def test_save_a_repair_preset_use_it_propose_and_delete(app, monkeypatch):
     """Save as repair preset keeps an adjusted repair's values under a name; the repair then uses it, and so can a new
     one. Propose to Hallnotes opens a filled-in issue. Deleting the preset in Defaults leaves the repairs' values."""
