@@ -1197,6 +1197,7 @@ function renderRepairs() {
           onclick: () => playAB(i, "before") }, "Before"),
         h("button", { class: `small ${isAB(i, "after") ? "on" : ""}`, title: "The same 3 s with this repair (and any others in those seconds). Switch while playing to compare; your place is kept.",
           onclick: () => playAB(i, "after") }, "After"),
+        rangeOnlyBox(r, i),
         h("button", { class: "small", onclick: () => verify(r, out) }, "Verify"),
         h("button", { class: "small", onclick: () => spectro(r, out) }, "Spectrogram before / after"),
         h("button", { class: "small", onclick: () => { S.view = [Math.max(0, ev[0] - 2), Math.min(S.a.duration, ev[1] + 2)]; S.sel = [Math.max(0, ev[0] - 1.5), Math.min(S.a.duration, ev[1] + 1.5)]; updateSel(); drawWave(); } }, "Zoom"),
@@ -1206,6 +1207,19 @@ function renderRepairs() {
       out));
   });
   if (!(S.cfg.repairs || []).length) el.append(h("p", { class: "muted" }, "No repairs. Add one from a selection, or from the Noises tab."));
+}
+// Range only: plays this repair's Before and After with only its Range left in (eq.js rangeSections), to hear whether
+// the noise is there. Shown when the repair works on part of the range. Ticking it starts Before if this repair isn't
+// playing yet.
+function rangeOnlyBox(r, i) {
+  const g = repairRange(r);
+  if (!g) return null;
+  const txt = g.lo && g.hi ? `${g.lo}–${g.hi} Hz` : g.lo ? `${g.lo} Hz and up` : `up to ${g.hi} Hz`;
+  return h("label", { class: "chk", title: `Play Before and After with only ${txt} left in. If you hear the noise clearly, the range is right; if you hear only hiss or hum, it isn't.` },
+    h("input", { type: "checkbox", "aria-label": "Range only", checked: S.rangeOnly === r, onchange: (e) => {
+      S.rangeOnly = e.target.checked ? r : null;
+      if (e.target.checked && !(S.ab && S.ab.i === i)) playAB(i, "before"); else { renderRepairs(); liveEq(true); }
+    } }), `range only (${txt})`);
 }
 // ---------- adjusting a repair ----------
 // A repair is a preset's values (repair.PRESETS), changed by Aggressive. Adjust shows the five that matter most to
@@ -1225,6 +1239,13 @@ function adjustSummary(r) {
   if (v.refmode === "min") parts.push("compares with the quieter side");
   if (v.mode === "fill") parts.push("fills with room sound");
   return parts.length ? parts.join(", ") : "see Adjust";
+}
+// A repair's Range as {lo, hi} in Hz (either may be null: no limit that side), or null if it works on every frequency.
+function repairRange(r) {
+  if (!S.repairValues) return null;
+  const v = repairValues(r);
+  const lo = v.lowcut && v.lowcut > 20 ? Math.round(v.lowcut) : null, hi = v.below_hz ? Math.round(v.below_hz) : null;
+  return lo || hi ? { lo, hi } : null;
 }
 function repairValues(r) {
   const V = S.repairValues, p = V.presets[r.preset] || {}, own = r.params || {};
@@ -1269,7 +1290,9 @@ const REPAIR_HELP = {
     "spectrogram outlines it. First set the start and end just around the noise: in a longer span something else can " +
     "stand out more, and then it says so and makes no guess. Add a narrow second pass adds a repair on the same span in that range only, comparing " +
     "with the quieter side: after a broad repair, it takes what is left of a beep or whistle and leaves the music. " +
-    "Use it on the broad repair as it is; don't set its range first, or the broad pass becomes narrow too.",
+    "Use it on the broad repair as it is; don't set its range first, or the broad pass becomes narrow too.\n" +
+    "Range only, beside Before and After, plays them with only this range left in: if you hear the noise clearly, the " +
+    "range is right; if you hear only hiss or hum, it isn't.",
   "Strength": "How far above its surroundings a sound must be to count as noise, in dB (it counts fully 6 dB higher). " +
     "Lower removes more: -60 pulls everything down to the level around it; 0 takes only what clearly stands out.",
   "Fade": "How long the repair fades in and out at each edge, in milliseconds. 30 to 50 avoids audible seams; " +

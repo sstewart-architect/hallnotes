@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Range only**, beside Before and After on a repair limited to part of the range (an adjusted Range, a narrow
+  second pass, or a preset such as Burst): they play with only that range left in, filtered live in the browser, so
+  you can hear whether the noise is in it.
+
 ## [0.7.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.2) · 2026-12-23
 
 Makes repairs easier to aim and to stack, and adds batch mastering from the command line.
