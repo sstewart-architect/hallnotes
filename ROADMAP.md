@@ -32,6 +32,8 @@ Where it is heading:
 - [x] 0.7.2: noises in the list cover their soft start and end; Repair again here; Set range to the noise and a
       narrow second pass; the repair spectrogram on a musical scale; batch mastering from the command line by
       [@sunxiuguo](https://github.com/sunxiuguo) ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
+- [x] 0.7.3: repairs numbered on their cards and the waveform; Range only to hear a repair's range; the demo's
+      keep time as a setting
 
 ## 0.6
 - [x] Drag the edges of repairs and of the noise sample on the waveform
