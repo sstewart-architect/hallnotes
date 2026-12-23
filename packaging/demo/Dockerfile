@@ -9,6 +9,8 @@
 #   HALLNOTES_DEMO_URL           the recordings to download when the container starts: WAV URLs separated by spaces,
 #                                each listed under its file name, in this order; else a synthetic one
 #   HALLNOTES_DEMO_FEEDBACK_URL  where the demo's Send feedback link goes; else a GitHub issue form
+#   HALLNOTES_DEMO_KEEP_MINUTES  how long a visitor's work is kept after their last request, in minutes (the page
+#                                says so); else 60. Set it to match a website that stops the container sooner
 # The container keeps its visitors on its own disk: run one instance (or sticky sessions) behind a load balancer.
 #
 # Kept small: ffmpeg is the Mac app's (packaging/build_ffmpeg.sh, about 3 MB, LGPL, only what Hallnotes uses; its

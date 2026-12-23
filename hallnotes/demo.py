@@ -14,7 +14,8 @@ How it fits together:
     (VISITOR_ROOT, set by Visitors), so their projects, previews and exports are theirs alone and the rest of the code
     is unchanged. pipeline.canonical() treats each link as its recording, so the analyses and the render caches are
     shared: a setting one visitor has rendered plays at once for the next.
-  - A visitor's folder is deleted after IDLE_S without a request, or by Start over (reset()). At most MAX_VISITORS
+  - A visitor's folder is deleted after IDLE_S without a request ($HALLNOTES_DEMO_KEEP_MINUTES, else an hour; a
+    website that stops the container sooner sets it to match, as the page tells visitors), or by Start over (reset()). At most MAX_VISITORS
     folders are kept; past that, the longest idle goes first.
   - The server refuses what would change things for everyone (defaults, profiles, repair presets) and exports only
     the MP3 (see server.py, "demo").
@@ -33,7 +34,7 @@ from pathlib import Path
 
 NAME = "hallnotes-demo.wav"        # the synthetic recording's name, when no URL is given
 COOKIE = "hallnotes_demo"
-IDLE_S = 3600                      # a visitor's project is deleted after an hour without a request
+IDLE_S = 3600                      # a visitor's project is deleted after this long without a request (see keep_s)
 MAX_VISITORS = 300
 MAX_DOWNLOAD = 2 * 1024 ** 3       # the largest recording setup() will download, in bytes
 
@@ -43,10 +44,25 @@ _LOCKS = {}                        # visitor id -> lock: one render at a time pe
 _GUARD = threading.Lock()
 
 
+def keep_s(value=None):
+    """How long a visitor's work is kept without a request, in seconds: $HALLNOTES_DEMO_KEEP_MINUTES (whole minutes,
+    at least 1), else an hour. A value that isn't a number is refused, so a typo doesn't silently keep the default."""
+    value = os.environ.get("HALLNOTES_DEMO_KEEP_MINUTES") if value is None else value
+    if value in (None, ""):
+        return 3600
+    try:
+        minutes = int(float(value))
+    except ValueError:
+        raise ValueError(f"HALLNOTES_DEMO_KEEP_MINUTES must be a number of minutes, not {value!r}") from None
+    return max(1, minutes) * 60
+
+
 def setup(folder, urls=None, warm=None):
     """Get the recordings into `folder`, mark the demo on, and analyse them in the background with warm(path) (the
     server's analysis, so its cache is filled). urls: a list, or one string of URLs separated by spaces. Returns the
     recordings' paths, in the order given."""
+    global IDLE_S
+    IDLE_S = keep_s()
     folder = Path(folder).expanduser().resolve()
     (folder / "visitors").mkdir(parents=True, exist_ok=True)
     urls = urls.split() if isinstance(urls, str) else list(urls or [])
@@ -117,7 +133,8 @@ def _download(url, dest):
 
 def status():
     """Whether the demo can be used yet: what a website checks while the container starts."""
-    return {"ready": STATE["ready"], "error": STATE["error"], "recordings": names(), "source": STATE["source"]}
+    return {"ready": STATE["ready"], "error": STATE["error"], "recordings": names(), "source": STATE["source"],
+            "keep_minutes": IDLE_S // 60}
 
 
 def names():
@@ -176,7 +193,7 @@ def tidy(now=None):
 
 def _tidy_forever():
     while True:
-        time.sleep(300)
+        time.sleep(min(300, max(30, IDLE_S // 5)))   # often enough that a short keep time is kept to
         try:
             tidy()
         except OSError:
