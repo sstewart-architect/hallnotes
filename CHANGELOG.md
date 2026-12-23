@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [0.7.3](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.3) · 2026-12-23
+
+Makes overlapping repairs easy to tell apart and to check by ear, and lets a website set how long the demo keeps a
+visitor's work.
+
 - **The demo's keep time is a setting**: `HALLNOTES_DEMO_KEEP_MINUTES` sets how long a visitor's work is kept after
   their last request (else an hour), and the demo bar and status say the same, for a website that stops the
   container sooner.
@@ -13,6 +18,8 @@
   overlapping repairs can be told apart. The mouse over a card lights up its region; a click on a number shows its
   card. Repairs stay in time order after their times change, as the Repairs tab says they run, keeping a second pass
   after the repair it works on.
+
+**Mastering output.** Identical with the same settings.
 
 ## [0.7.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.2) · 2026-12-23
 
