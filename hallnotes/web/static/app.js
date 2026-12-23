@@ -1094,6 +1094,14 @@ function addRepair(a, b, preset) {
   S.cfg.repairs.sort((x, y) => x.events[0][0] - y.events[0][0]);
   refresh();
 }
+// Repair again here: a second repair on the same span, run right after this one on what it left. Stacking two is
+// sometimes better than one stronger repair: a broad one, then a narrow one at the noise's pitch (Adjust's Range),
+// leaves the music elsewhere alone. It starts from the same preset, with nothing adjusted.
+function repairAgain(i) {
+  const r = S.cfg.repairs[i];
+  S.cfg.repairs.splice(i + 1, 0, { preset: r.preset, events: r.events.map((e) => e.slice()), enabled: true });
+  refresh();
+}
 // A repair's preset or aggressive changed: save, update its description, and if its After is playing,
 // switch to the new version at the same place.
 function repairChanged(i) {
@@ -1168,7 +1176,8 @@ function renderRepairs() {
   el.append(h("p", { class: "muted" }, "Repairs run on the RAW audio, in time order, before room reduction and reverb. Verify each one by measurement, then listen at its time."));
   (S.cfg.repairs || []).forEach((r, i) => {
     const out = h("div");
-    const ev = r.events[0];
+    const ev = r.events[0], prev = S.cfg.repairs[i - 1];
+    const again = prev && prev.events[0][0] === ev[0] && prev.events[0][1] === ev[1];
     el.append(h("div", { class: "repair" },
       h("div", { class: "row" },
         h("input", { type: "checkbox", checked: r.enabled !== false, onchange: (e) => { r.enabled = e.target.checked; drawWave(); markDirty(); } }),
@@ -1180,7 +1189,8 @@ function renderRepairs() {
           ((S.repairSaved[r.saved] || {}).about ? `: ${S.repairSaved[r.saved].about}` : "") + `, based on ${presetName(r.preset)}`
           : S.presets[r.preset] || "custom parameters") +
         (r.adjusted ? ", adjusted (see Adjust)." : "") +
-        (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the quieter side around it at every frequency." : "")),
+        (r.aggressive ? ". Aggressive: 0.2 s more each side, the whole region pulled down to the quieter side around it at every frequency." : "") +
+        (again ? " Runs after the repair above, on what it left." : "")),
       adjustPanel(r, i),
       h("div", { class: "row" },
         h("button", { class: `small ${isAB(i, "before") ? "on" : ""}`, title: "The recording as it is: 3 s around the noise, at master gain",
@@ -1190,6 +1200,8 @@ function renderRepairs() {
         h("button", { class: "small", onclick: () => verify(r, out) }, "Verify"),
         h("button", { class: "small", onclick: () => spectro(r, out) }, "Spectrogram before / after"),
         h("button", { class: "small", onclick: () => { S.view = [Math.max(0, ev[0] - 2), Math.min(S.a.duration, ev[1] + 2)]; S.sel = [Math.max(0, ev[0] - 1.5), Math.min(S.a.duration, ev[1] + 1.5)]; updateSel(); drawWave(); } }, "Zoom"),
+        h("button", { class: "small", title: "Add a second repair on the same span, run after this one on what it left. For example: this one broad, then a second limited to the noise's pitch under Adjust.",
+          onclick: () => repairAgain(i) }, "Repair again here"),
         h("button", { class: "small", onclick: () => { S.cfg.repairs.splice(i, 1); refresh(); } }, "Remove")),
       out));
   });

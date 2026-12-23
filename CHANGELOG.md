@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Repair again here**, on each repair card: a second repair on the same span, run on what the first left. A broad repair, then a second whose Range covers only the noise's pitch, can remove more than one stronger repair while changing less of the music. On a 660 Hz beep over fading strings, Room clamp alone left it 8.7 dB above its surroundings; Room clamp, then Room clamp at 620–700 Hz comparing with the quieter side, left 3.1 dB, with the strings outside that range changed no more.
+
 - **Noises are marked from their soft start to their end.** A breath often begins softly before its loud part, and a beep can swell in. A noise in the list now reaches back and forward while it is still 3 dB above the sound around it (at most 0.3 s each side), so a repair made from the list covers it. On the known noises of five real recordings, repairs from the list cover 81% of each noise instead of 65%, and leave 2.9 dB above the surroundings on average instead of 3.9. The same noises are found.
 
 ## [0.7.1](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.1) · 2026-12-22
