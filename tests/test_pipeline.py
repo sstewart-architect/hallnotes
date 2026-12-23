@@ -1158,6 +1158,24 @@ def test_music_spectrum_shows_where_the_sound_is(analysis):
     assert set(analysis["music_spectrum"]) == {"hz", "db"}
 
 
+def test_noise_range(raw):
+    """The pitch range of a noise, for a repair's Range: the synthetic click is high and wide, the thump low."""
+    from fastapi.testclient import TestClient
+    from hallnotes import server
+    from hallnotes.analysis import noise_range
+    x, sr = sf.read(raw, always_2d=True)
+    click, thump = noise_range(x, sr, 14.95, 15.05), noise_range(x, sr, 20.9, 21.1)
+    assert click["lo"] > 1000 and click["hi"] > 8000 and click["over_db"] > 10, click
+    assert thump["hi"] < 200 and thump["over_db"] > 10, thump
+    server.STATE["root"] = Path(raw).parent.resolve()
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    r = client.post("/api/noise-range", json={"path": Path(raw).name, "event": [14.95, 15.05]}).json()
+    assert r["found"] and r["lo"] == click["lo"] and r["hi"] == click["hi"]
+    png = client.get("/api/spectrogram", params={"path": Path(raw).name, "a": 14.4, "b": 15.6, "t0": 14.95, "t1": 15.05,
+                                                  "lo": r["lo"], "hi": r["hi"]})
+    assert png.status_code in (200, 501) and (png.status_code == 501 or png.content[:4] == b"\x89PNG")
+
+
 def test_noise_span_covers_a_soft_start(tmp_path, monkeypatch):
     """A breath that starts softly before its loud part: the candidate reaches back over the soft start, so a repair
     made from it covers the whole noise (analysis.NOISE_EDGE)."""

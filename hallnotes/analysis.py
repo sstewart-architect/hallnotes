@@ -598,3 +598,68 @@ def _likeliest(events, max_n):
     for i, h in enumerate(best, 1):
         h["n"] = i
     return best
+
+
+# ---------- the pitch range of a noise ----------
+# How noise_range judges what stands out. In 1/6-octave bands:
+#   near_s, far_s  the sound beside a moment is measured from near_s to far_s before it, and the same after it
+#   over_db        a band counts once it is this many dB over the louder of those two sides
+#   quiet_db, fade_db  a band quiet_db below the loudest sound around counts for nothing, fading in over fade_db: a
+#                  faint tick in the hiss, far below the music, matters less than a beep at the music's level
+#   keep_db        the range keeps the neighbouring bands within keep_db of the band that stands out most
+NOISE_RANGE = dict(near_s=0.1, far_s=0.5, over_db=6.0, quiet_db=40.0, fade_db=20.0, keep_db=10.0)
+
+
+def noise_range(x, sr, a, b):
+    """The range of pitch in which the sound from a to b stands out from the sound beside it. Returns a dict with lo and
+    hi (Hz), and over_db, how far the noise stands above the sound beside it there; None if nothing stands out.
+
+    In plain words: for a repair whose start and end are already right, this finds where its noise is in pitch, so a
+    repair can work only there and leave the music around it alone. A beep is a narrow range, a click a wide one. It
+    is a suggestion: on a click right after a note it can pick the note's pitch, so look at the spectrogram.
+
+    Technically: the mono mix from a - 0.8 s to b + 0.8 s, STFT of 4096 samples every 240, averaged into 1/6-octave
+    bands from 40 Hz to 16 kHz. Each frame's band level is compared with the louder of the median levels from far_s to
+    near_s before it and from near_s to far_s after it (so a note that is there before or after doesn't count). A band's
+    excess over over_db, weighted from 0 to 1 by its level between quiet_db and quiet_db - fade_db below the 99th
+    percentile of all band levels there, is summed per frame. The frames from a to b within 10% of the highest sum make
+    up the noise; its mean excess per band gives the range: the band with the most, and its neighbours within keep_db
+    of it (and at least 4 dB over the sides).
+    """
+    E = NOISE_RANGE
+    m = x.mean(1) if x.ndim > 1 else x
+    s0, s1 = max(0, int((a - 0.8) * sr)), min(len(m), int((b + 0.8) * sr))
+    hop = 240
+    if s1 - s0 < 4096:
+        return None
+    f, t, Z = stft(m[s0:s1], sr, nperseg=4096, noverlap=4096 - hop)
+    t = t + s0 / sr
+    edges = 40 * 2 ** (np.arange(0, 54) / 6)
+    edges = edges[edges <= min(16000, sr / 2)]
+    p = np.abs(Z) ** 2
+    P = 10 * np.log10(np.array([p[(f >= lo) & (f < hi)].mean(0) if ((f >= lo) & (f < hi)).any() else np.zeros(p.shape[1])
+                                for lo, hi in zip(edges[:-1], edges[1:])]) + 1e-20)
+    dt, n = hop / sr, P.shape[1]
+    near, far = int(E["near_s"] / dt), int(E["far_s"] / dt)
+    side = np.full_like(P, -np.inf)
+    for k in range(n):
+        for lo, hi in ((k - far, k - near), (k + near, k + far)):
+            lo, hi = max(0, lo), min(n, hi)
+            if hi > lo:
+                side[:, k] = np.maximum(side[:, k], np.median(P[:, lo:hi], axis=1))
+    excess = np.where(np.isfinite(side), P - side, 0.0)
+    weight = np.clip((P - (np.percentile(P, 99) - E["quiet_db"])) / E["fade_db"], 0, 1)
+    score = (np.maximum(excess - E["over_db"], 0) * weight).sum(0)
+    inside = (t >= a) & (t <= b)
+    if not inside.any() or score[inside].max() <= 0:
+        return None
+    frames = inside & (score >= 0.1 * score[inside].max())
+    d = excess[:, frames].mean(1)
+    j = int(np.argmax(d))
+    keep = max(4.0, d[j] - E["keep_db"])
+    jl, jh = j, j
+    while jl > 0 and d[jl - 1] >= keep:
+        jl -= 1
+    while jh < len(d) - 1 and d[jh + 1] >= keep:
+        jh += 1
+    return dict(lo=int(round(edges[jl])), hi=int(round(edges[jh + 1])), over_db=round(float(d[j]), 1))

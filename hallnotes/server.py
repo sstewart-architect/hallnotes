@@ -43,6 +43,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from . import pipeline, measure, project, demo, __version__
+from . import analysis
 from .analysis import analyze
 from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
                           delete_set, load_ui, save_ui, load_repair_presets, save_repair_preset,
@@ -720,6 +721,20 @@ def api_peaks(path: str, a: float, b: float, n: int = 2000):
             "max": np.round(m.max(1), 4).tolist() if nb else []}
 
 
+class RangeReq(BaseModel):
+    path: str
+    event: list  # [a, b] RAW seconds
+
+
+@app.post("/api/noise-range")
+def api_noise_range(req: RangeReq):
+    """Where in pitch the noise from a to b is, for a repair's Range (analysis.noise_range): {lo, hi, over_db}, or
+    {found: false} if nothing there stands out from the sound beside it."""
+    x, sr = pipeline.load(str(_safe(req.path)))
+    r = analysis.noise_range(x, sr, *req.event)
+    return dict(r, found=True) if r else {"found": False}
+
+
 @app.post("/api/verify")
 def api_verify(req: VerifyReq):
     """Band envelopes before/after the repairs around one event: the event's max per band should fall within
@@ -872,14 +887,18 @@ def api_demo_reset():
 
 # ---------- pictures ----------
 @app.get("/api/spectrogram")
-def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: str = "{}", fmax: float = 12000):
+def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: str = "{}", fmax: float = 16000,
+                    t0: float = None, t1: float = None, lo: float = None, hi: float = None):
     """A picture of the sound from a to b, before or after the repairs (stage "raw" or "repaired").
 
     In plain words: time from left to right, pitch from bottom to top, brighter is louder. Notes are thin horizontal
-    lines, a click is a vertical one, and a cough is a cloud.
+    lines, a click is a vertical one, and a cough is a cloud. Pitch is on a musical scale, each octave the same height,
+    as on a keyboard, so a beep in the middle of the range shows as clearly as a hiss at the top. A repair that works in
+    only part of the range is outlined: from t0 to t1 seconds, lo to hi Hz.
 
-    Technically: matplotlib's specgram of the mono mix, 2048 samples per frame, 256 apart, colours from -140 dB up, shown
-    to fmax Hz. Returned as PNG.
+    Technically: matplotlib's specgram of the mono mix, 4096 samples per frame, 256 apart (fine enough in pitch for the
+    low octaves), colours from -140 dB up, on a log axis from 50 Hz to fmax Hz (at most half the sample rate). The
+    outline is drawn when t0, t1 and lo or hi are given. Returned as PNG.
     """
     try:
         import matplotlib
@@ -898,8 +917,17 @@ def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: s
         seg, _ = sf.read(str(src), start=int(a * sr), stop=int(b * sr), always_2d=True)
         seg = seg.mean(1)
     fig, ax = plt.subplots(figsize=(8, 3), dpi=100)
-    ax.specgram(seg, NFFT=2048, Fs=sr, noverlap=1792, cmap="magma", vmin=-140, xextent=(a, b))
-    ax.set_ylim(0, fmax)
+    ax.specgram(seg, NFFT=4096, Fs=sr, noverlap=4096 - 256, cmap="magma", vmin=-140, xextent=(a, b))
+    top = min(fmax, sr / 2)
+    ax.set_yscale("log")
+    ax.set_ylim(50, top)
+    ticks = [t for t in (100, 200, 500, 1000, 2000, 5000, 10000) if t < top]
+    ax.set_yticks(ticks, [f"{t // 1000}k" if t >= 1000 else str(t) for t in ticks])
+    ax.minorticks_off()
+    if t0 is not None and t1 is not None and (lo or hi):
+        from matplotlib.patches import Rectangle
+        y0, y1 = max(50.0, lo or 50.0), min(top, hi or top)
+        ax.add_patch(Rectangle((t0, y0), t1 - t0, y1 - y0, fill=False, edgecolor="white", linestyle="--", linewidth=1.2))
     ax.set_xlabel("s")
     ax.set_ylabel("Hz")
     fig.tight_layout()
