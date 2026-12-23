@@ -8,6 +8,8 @@
   it; set just around the beep, it found 640–806 Hz at 8.4 dB. Below 6 dB there is now no answer.
 - **An adjusted repair's card says what it does differently**, such as "640–806 Hz only, compares with the quieter
   side", so a repair and its narrow second pass no longer look the same.
+- **The guide says when to use which**: for a pitched noise over music, Room clamp, then Add a narrow second pass on
+  that card, leaving the first repair's Range as it is; Set range to the noise for a single repair such as a low thud.
 
 - **Batch mastering from the command line.** Share the sound settings of one concert, analyze each recording separately, and skip existing projects. By @sunxiuguo. (#37)
 

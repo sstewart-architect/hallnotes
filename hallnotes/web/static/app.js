@@ -1268,7 +1268,8 @@ const REPAIR_HELP = {
     "Set range to the noise finds it for you, from where the noise stands out between the repair's start and end; the " +
     "spectrogram outlines it. First set the start and end just around the noise: in a longer span something else can " +
     "stand out more, and then it says so and makes no guess. Add a narrow second pass adds a repair on the same span in that range only, comparing " +
-    "with the quieter side: after a broad repair, it takes what is left of a beep or whistle and leaves the music.",
+    "with the quieter side: after a broad repair, it takes what is left of a beep or whistle and leaves the music. " +
+    "Use it on the broad repair as it is; don't set its range first, or the broad pass becomes narrow too.",
   "Strength": "How far above its surroundings a sound must be to count as noise, in dB (it counts fully 6 dB higher). " +
     "Lower removes more: -60 pulls everything down to the level around it; 0 takes only what clearly stands out.",
   "Fade": "How long the repair fades in and out at each edge, in milliseconds. 30 to 50 avoids audible seams; " +
