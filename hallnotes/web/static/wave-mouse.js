@@ -6,6 +6,7 @@
 // The mouse on the waveform:
 //   drag                      select a passage (S.sel, [start, end] in seconds)
 //   click                     hear the noise candidate there, or select 20 seconds
+//   click a repair's number   show its card in the Repairs tab
 //   double-click              play the original from there
 //   drag a region's edge      change where the noise sample or a repair starts or ends
 //   scroll, Shift+scroll      zoom, move
@@ -24,17 +25,27 @@ function setupWaveMouse() {
 }
 const mouseX = (e) => e.clientX - W.cv.getBoundingClientRect().left;   // works outside the waveform too
 
+// A repair's number tag at the top of the waveform (wave-draw.js drawRepairTags) under the mouse, or null.
+const mouseY = (e) => e.clientY - W.cv.getBoundingClientRect().top;
+function hitTag(e) {
+  const x = mouseX(e), y = mouseY(e);
+  return (W.tags || []).find((t) => x >= t.x0 && x <= t.x1 && y >= t.y0 && y <= t.y1) || null;
+}
 function pressWave(e) {
   if (!S.a) return;
+  const tag = hitTag(e);
+  if (tag) { focusRepair(tag.ris[0]); return; }   // a click on a number: its card in the Repairs tab
   const x = mouseX(e), hit = hitRegionEdge(x);
   if (hit) W.edgeDrag = { ...hit, x0: x, from: regionPair(hit)[hit.edge], moved: false };
   else startSelecting(xToTime(x));
 }
 function hoverWave(e) {
   if (!S.a || W.drag != null || W.edgeDrag) return;
-  const x = mouseX(e), hit = hitRegionEdge(x);
+  const tag = hitTag(e);
+  if (tag || W.tagHover) { S.hiRepair = tag ? tag.ris[0] : null; W.tagHover = !!tag; }
+  const x = mouseX(e), hit = tag ? null : hitRegionEdge(x);
   W.edgeHover = hit;
-  W.cv.style.cursor = hit ? "ew-resize" : "";
+  W.cv.style.cursor = tag ? "pointer" : hit ? "ew-resize" : "";
   S.hover = hit ? null : xToTime(x);
   drawWave();
 }
