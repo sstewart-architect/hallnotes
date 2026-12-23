@@ -2,9 +2,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Master recordings from one concert with a common sound, one recording at a time.
 
-The analysis still finds the times and room sample for each recording. Repairs,
-titles, output names and destinations are never borrowed from the template.
-Detected times are estimates; listen to the exports before using them.
+What it does: `hallnotes batch settings.json a-RAW.wav b-RAW.wav` takes the sound of one finished piece (its
+loudness, reverb, air, width, room reduction, EQ and low cut) and masters each listed recording with it, so pieces
+from the same hall and the same evening sound like one concert.
+
+How the parts fit:
+- `read_sound` takes only those sound settings from a project file or a settings JSON.
+- `settings_for` analyses one recording as a new project would (finding where its music starts and ends, and a
+  quiet moment to learn its room from), then lays the shared sound on top.
+- `run_batch` goes through the recordings one at a time, skips any that already have work saved, renders the rest
+  and prints a JSON summary of each.
+
+What is never shared: times, noise samples, repairs, titles, file names and output folders. They belong to one
+recording, so each recording gets its own.
+
+Known limits:
+- The times come from the analysis, not from a person, and it can get the music's start or end wrong. Listen to
+  each export before using it.
+- No repairs are made. Coughs and clicks stay until someone repairs them in the app.
+- A recording with a saved project or earlier exports is skipped rather than overwritten, including one left half
+  done by a batch that failed.
 """
 import json
 from pathlib import Path
@@ -14,6 +31,8 @@ from .analysis import analyze
 from .preferences import load_prefs, user_prefs_path
 from .recommend import recommend
 
+# The settings that make up "the sound" of a concert, shared by every recording in a batch. The opening reduction is
+# handled separately in read_sound, because only its strength is shared, not its times.
 SOUND_KEYS = (
     "target_lufs", "ceiling_db", "reverb_wet_db", "reverb_rt60", "air_db",
     "widen_db", "denoise", "ride", "compress", "low_cut_hz", "eq",
@@ -21,7 +40,11 @@ SOUND_KEYS = (
 
 
 def read_sound(path):
-    """Extract just the shared settings from either kind of render input."""
+    """Read the shared sound settings from a project file or a settings JSON, leaving out everything else.
+
+    Projects saved by 0.6.6 kept their EQ as three tone values; they are turned into the current list of bands the
+    same way `render` does. Of the opening reduction only its strength (over_db) is kept, or None if it was off.
+    """
     cfg = json.loads(Path(path).read_text())
     if cfg.get("format") == project.FORMAT:
         cfg = cfg["settings"]
@@ -37,9 +60,13 @@ def read_sound(path):
 
 
 def settings_for(src, sound, prefs):
-    """Apply the detected times, just as a new project with automatic timing on.
+    """Analyse one recording and return its settings: its own times with the shared sound on top.
 
-    Opening reduction can share its strength, but not the sample or end time.
+    It runs the same recommendations a new project gets with automatic timing on, so the music's start and end, the
+    fades and the room sample are found for this recording. The template's loudness target and room reduction choice
+    go into those recommendations; then every shared setting replaces the recommended one. The opening reduction, if
+    shared, uses this recording's own room sample and lasts until ten seconds after its music starts, as a new
+    project's recommendation would.
     """
     a = analyze(str(src))
     P = dict(prefs, auto_timing=True)
@@ -65,7 +92,12 @@ def settings_for(src, sound, prefs):
 
 
 def run_batch(config, recordings, formats, prefs_path=None):
-    """Render only recordings without saved work. Report each result, including skips and errors."""
+    """Master each recording that has no saved work, print a JSON summary, and return the exit status.
+
+    Each recording is checked before it is analysed and again just before it is rendered, so a project saved or a
+    folder made in the meantime is never overwritten. An error on one recording is reported and the batch moves on
+    to the next. Returns 1 if any recording failed, otherwise 0.
+    """
     sound = read_sound(config)
     prefs = load_prefs(prefs_path or user_prefs_path())
     rows = []
