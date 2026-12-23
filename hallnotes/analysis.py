@@ -462,6 +462,12 @@ def analyze(path, max_candidates=15):
 #   sustain   points lost for each dB the music is louder after the event than before it
 NOISE_SCORE = dict(flat=20.0, low_over=8.0, sustain=1.0)
 
+# How far a candidate's start and end reach. A noise is found where it jumps out most, but a breath often begins
+# softly and a beep can swell in, so the found part can start too late for a repair made from it.
+#   rise_db  the span grows while its band is still this many dB over its running median (detection needs 6 to 10)
+#   max_s    by at most this many seconds on each side
+NOISE_EDGE = dict(rise_db=3.0, max_s=0.3)
+
 
 def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
     """Find events that may be noises, anywhere outside the applause (a cough before the detected music
@@ -479,7 +485,7 @@ def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
     Low-band hits at the loudest moments with harmonic energy are flagged as likely accents.
 
     Each candidate has t0, t1 (seconds), kind, guess (in words), rise_db, score, at_loud_peak, rank (1 = most likely a
-    noise) and n (its number in time order).
+    noise) and n (its number in time order). t0 and t1 reach over the noise's softer start and end (_grow).
     """
     level = {k: _db(F[k]) for k in ("hi", "hi4k", "low", "mid")}
     rise = {k: v - median_filter(v, size=int(1.0 / HOP_S) + 1, mode="nearest") for k, v in level.items()}
@@ -487,7 +493,34 @@ def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
     found = ((rise["hi"] > 6) & (F["flat_hi"] > 0.12)) | (rise["hi4k"] > 8) | (rise["low"] > 10)
     loud = _loudest_level(lv, onset, end, inside)
     hits = [_describe(a, b, level, rise, F["flat_hi"], lv, loud) for a, b in _segments(found & inside, HOP_S, gap=0.05)]
+    for h in hits:
+        h["t0"], h["t1"] = _grow(h["t0"], h["t1"], rise, h["kind"], inside)
     return _likeliest(_merge_close(hits), max_n)
+
+
+def _grow(a, b, rise, kind, inside):
+    """Where an event really starts and ends, for the repair made from it. Returns (t0, t1) in seconds.
+
+    In plain words: the detector finds the moment a noise jumps out most. A breath often starts softly before its
+    loud part, and a beep can swell in, so a repair made from that moment alone leaves the soft start audible. This
+    reaches back and forward while the noise is still clearly above the sound around it.
+
+    Technically: from the event's frames, each edge moves one 10 ms frame at a time while the event's band (30-150 Hz
+    for a thump, else the larger of the 1.5-12 kHz and > 4 kHz bands) rises more than NOISE_EDGE["rise_db"] over its
+    1 s running median, by at most NOISE_EDGE["max_s"], and never into the applause. Only the reported span changes:
+    the score and the description are measured on the part that was found.
+    """
+    hop, E = HOP_S, NOISE_EDGE
+    up = rise["low"] if kind == "low" else np.maximum(rise["hi"], rise["hi4k"])
+    up = (up > E["rise_db"]) & inside[:len(up)]
+    n, reach = len(up), int(round(E["max_s"] / hop))
+    ia, ib = int(round(a / hop)), int(round(b / hop))
+    lo, hi = ia, ib
+    while lo > max(0, ia - reach) and up[lo - 1]:
+        lo -= 1
+    while hi < min(n, ib + reach) and up[hi]:
+        hi += 1
+    return round(lo * hop, 2), round(hi * hop, 2)
 
 
 def _loudest_level(lv, onset, end, inside):

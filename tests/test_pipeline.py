@@ -1156,3 +1156,26 @@ def test_music_spectrum_shows_where_the_sound_is(analysis):
     short = music_spectrum(x[:2000], sr, 0.0, 0.04)
     assert all(np.isfinite(short["db"])) and len(short["db"]) == len(s["db"])
     assert set(analysis["music_spectrum"]) == {"hz", "db"}
+
+
+def test_noise_span_covers_a_soft_start(tmp_path, monkeypatch):
+    """A breath that starts softly before its loud part: the candidate reaches back over the soft start, so a repair
+    made from it covers the whole noise (analysis.NOISE_EDGE)."""
+    from hallnotes import analysis as A
+    sr, rng = 48000, np.random.default_rng(3)
+    t = np.arange(int(8 * sr)) / sr
+    x = 0.003 * rng.standard_normal(len(t)) + 0.05 * np.sin(2 * np.pi * 220 * t) * (t > 1)   # room and a held note
+    hiss = rng.standard_normal(len(t))
+    x += np.where((t >= 3.75) & (t < 4.0), 0.0042, 0.0) * hiss    # the soft start: about 5 dB over the room, not found
+    x += np.where((t >= 4.0) & (t < 4.1), 0.05, 0.0) * hiss       # the loud part
+    path = tmp_path / "breath.wav"
+    sf.write(path, np.stack([x, x], 1), sr)
+
+    def start(max_s):
+        monkeypatch.setitem(A.NOISE_EDGE, "max_s", max_s)
+        c = [c for c in A.analyze(str(path))["noise_candidates"] if 3.6 < c["t1"] and c["t0"] < 4.2]
+        assert c, A.analyze(str(path))["noise_candidates"]
+        return c[0]["t0"]
+
+    assert start(0.0) > 3.9          # what is found is the loud part
+    assert 3.7 <= start(0.3) < 3.85  # the span reaches back over the soft start, not further

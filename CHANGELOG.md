@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Noises are marked from their soft start to their end.** A breath often begins softly before its loud part, and a beep can swell in. A noise in the list now reaches back and forward while it is still 3 dB above the sound around it (at most 0.3 s each side), so a repair made from the list covers it. On the known noises of five real recordings, repairs from the list cover 81% of each noise instead of 65%, and leave 2.9 dB above the surroundings on average instead of 3.9. The same noises are found.
+
 ## [0.7.1](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.1) · 2026-12-22
 
 Adds a demo: the whole app in a browser, on a few chosen recordings, without installing Hallnotes.
