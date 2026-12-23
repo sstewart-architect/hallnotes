@@ -408,7 +408,22 @@ def test_set_range_and_add_a_narrow_second_pass(app):
     app.page.wait_for_function("S.cfg.repairs.length === 2")
     two = app.js("S.cfg.repairs[1]")
     assert two["events"] == r["events"] and two["params"]["refmode"] == "min" and two["below_hz"] == r["below_hz"]
-    assert "on what it left" in app.page.locator("#tab-repairs .repair").nth(1).text_content()
+    second = app.page.locator("#tab-repairs .repair").nth(1).text_content()
+    assert "on what it left" in second and "compares with the quieter side" in second and "Hz only" in second
+
+
+def test_set_range_gives_no_guess_and_advice_when_nothing_stands_out(app):
+    """On a span with only music in it, Set range to the noise leaves Range alone and says how to try again."""
+    app.regions(repairs=[(8.0, 8.6)])
+    app.js("S.cfg.repairs[0].preset = 'room_clamp'; showTab('repairs'); refresh()")
+    app.page.click("#tab-repairs details.adjust summary")
+    app.page.click("#tab-repairs button:has-text('Set range to the noise')")
+    note = app.page.wait_for_selector("#tab-repairs p[role=status]:has-text('No guess')").text_content()
+    assert "0.60 s long" in note and "by hand" in note
+    assert not app.js("S.cfg.repairs[0].adjusted")
+    app.page.click("#tab-repairs button:has-text('Add a narrow second pass')")
+    app.page.wait_for_selector("#tab-repairs p[role=status]:has-text('No guess')")
+    assert app.js("S.cfg.repairs.length") == 1
 
 
 def test_save_a_repair_preset_use_it_propose_and_delete(app, monkeypatch):

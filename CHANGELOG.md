@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Set range to the noise makes no guess when nothing stands out clearly**, and says how to try again: set the
+  repair's start and end just around the noise, look for it on the spectrogram, or set Range by hand. On a real
+  recording, a repair 0.67 s long around a 0.22 s beep gave a wrong range that stood only 2 dB above the sound beside
+  it; set just around the beep, it found 640–806 Hz at 8.4 dB. Below 6 dB there is now no answer.
+- **An adjusted repair's card says what it does differently**, such as "640–806 Hz only, compares with the quieter
+  side", so a repair and its narrow second pass no longer look the same.
+
 - **Batch mastering from the command line.** Share the sound settings of one concert, analyze each recording separately, and skip existing projects. By @sunxiuguo. (#37)
 
 - **Set range to the noise** and **Add a narrow second pass**, under Adjust on each repair. The first finds where in pitch the noise between the repair's start and end stands out from the sound beside it, and sets Range there; the second adds a repair on the same span in that range, comparing with the quieter side, run on what the first left. On a 660 Hz beep over fading strings it found 640–806 Hz. It is a suggestion: on a click right after a note it can pick the note's pitch.
