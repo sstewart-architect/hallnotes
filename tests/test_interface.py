@@ -381,6 +381,19 @@ def test_adjust_a_repair_and_reset_it(app):
     assert near(r["events"][0][0], 14.95, 0.001) and near(r["events"][0][1], 15.05, 0.001)
 
 
+def test_repair_again_here(app):
+    """Repair again here adds a second repair on the same span, right after the first, from the same preset and with
+    nothing adjusted; its card says it runs on what the first left."""
+    app.regions(repairs=[(14.95, 15.05), (20.9, 21.1)])
+    app.js("S.cfg.repairs[0].preset = 'room_clamp'; S.cfg.repairs[0].aggressive = true; showTab('repairs'); refresh()")
+    app.page.locator("#tab-repairs .repair").nth(0).locator("button:has-text('Repair again here')").click()
+    reps = app.js("S.cfg.repairs")
+    assert len(reps) == 3 and reps[1]["events"] == reps[0]["events"] and reps[1]["preset"] == "room_clamp"
+    assert not reps[1].get("aggressive") and "params" not in reps[1] and reps[2]["events"][0][0] == 20.9
+    cards = app.page.locator("#tab-repairs .repair")
+    assert "on what it left" in cards.nth(1).text_content() and "on what it left" not in cards.nth(0).text_content()
+
+
 def test_save_a_repair_preset_use_it_propose_and_delete(app, monkeypatch):
     """Save as repair preset keeps an adjusted repair's values under a name; the repair then uses it, and so can a new
     one. Propose to Hallnotes opens a filled-in issue. Deleting the preset in Defaults leaves the repairs' values."""
