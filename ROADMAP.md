@@ -19,8 +19,8 @@ What sets it apart:
 Where it is heading:
 1. **Working beside a DAW:** export the repaired and cleaned sound, before reverb and loudness, to finish elsewhere
    (done, with a 32-bit float master); read markers or a cue list from a DAW for the start, the end and the noises.
-2. **Batch:** one settings file for every recording from the same concert
-   ([#37](https://github.com/sstewart-architect/hallnotes/issues/37)).
+2. **Batch:** one settings file for every recording from the same concert (done, from the command line, by
+   [@sunxiuguo](https://github.com/sunxiuguo): [#37](https://github.com/sstewart-architect/hallnotes/issues/37)).
 3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
    ceiling (begun in 0.6.4).
 
@@ -29,6 +29,9 @@ Where it is heading:
       response curve with the music's spectrum behind it, Reset to flat, and live, level-matched listening with Bypass
 - [x] 0.7.1: a demo container, the whole app on a few chosen recordings with a fresh project per visitor
       ([#77](https://github.com/sstewart-architect/hallnotes/issues/77))
+- [x] 0.7.2: noises in the list cover their soft start and end; Repair again here; Set range to the noise and a
+      narrow second pass; the repair spectrogram on a musical scale; batch mastering from the command line by
+      [@sunxiuguo](https://github.com/sunxiuguo) ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
 
 ## 0.6
 - [x] Drag the edges of repairs and of the noise sample on the waveform
@@ -98,7 +101,6 @@ Where it is heading:
 - [ ] Undo and redo for settings ([#35](https://github.com/sstewart-architect/hallnotes/issues/35))
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
-- [ ] Batch: apply one settings file to several recordings from the same concert ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
 - [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
 - [ ] Loudness and true-peak meters while playing
 - [ ] Repairs: find more noises like one you marked ([#64](https://github.com/sstewart-architect/hallnotes/issues/64))
