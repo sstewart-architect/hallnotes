@@ -144,3 +144,7 @@ needs a recording report first, with the times of a few examples.
 Hallnotes is [GPL-3.0-or-later](LICENSE). By contributing, you agree that your contribution is released under the same
 licence. You keep your copyright, and there is no contributor agreement to sign. Contribute only work you have the
 right to share.
+
+Each file starts with the licence line (`SPDX-License-Identifier: GPL-3.0-or-later`). A new file you write may also
+carry your own copyright line, or none; don't copy another person's. Changes to an existing file leave its copyright
+line as it is: git history records who wrote what.
