@@ -118,7 +118,7 @@ async function init() {
   renderWelcome(f.files.length);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   $("#analyze").onclick = analyze;
-  setupWaveView(); setupWaveMouse(); setupPlayer(); setupEq();
+  setupWaveView(); setupWaveMouse(); setupLane(); setupPlayer(); setupEq();
   $("#btn-preview").onclick = renderPreview;
   $("#btn-orig").onclick = () => playClip(S.sel[0], S.sel[1], 0);
   fmtBoxes().forEach((b) => b.addEventListener("change", () => { $("#btn-export").disabled = !chosenFormats().length; markDirty(); }));
@@ -162,7 +162,7 @@ async function analyze() {
   const opening = S.withProject && S.withProject.has(path);
   await busy(opening ? "Opening the project (measuring the recording)…" : "Analyzing (loudness, structure, noises)…", async () => {
     const r = await api("/api/analyze", { path });
-    S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {};
+    S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {}; resetLane();
     showWork();   // before drawing: the waveform needs its width
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
     S.excerpts = []; S.exports = []; S.notNoise = []; S.project = r.project; S.projectFile = r.project_file; S.savedAt = null; S.compareProfiles = null;
@@ -1860,7 +1860,7 @@ function renderSteps() {
 async function setSteps(show) {
   S.ui.hide_steps = !show; renderSteps();
   try {
-    S.ui = await api("/api/ui", { hide_steps: !show }, "PUT");
+    S.ui = await api("/api/ui", { ...S.ui, hide_steps: !show }, "PUT");
     status(show ? "The steps are shown again." : "Steps hidden. To show them again, open Help.");
   } catch (e) { status("Couldn't remember that for next time: " + e.message); }
 }

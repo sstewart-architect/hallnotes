@@ -643,12 +643,14 @@ def test_hidden_steps_are_remembered(own_prefs_file):
     from hallnotes import server
     client = TestClient(server.app, base_url="http://127.0.0.1")
     ui = lambda: client.get("/api/info").json()["ui"]
-    assert ui() == {"hide_steps": False}
-    assert client.put("/api/ui", json={"hide_steps": True}).json() == {"hide_steps": True}
-    assert ui() == {"hide_steps": True}
+    assert ui() == {"hide_steps": False, "hide_spectrogram": False}
+    both = {"hide_steps": True, "hide_spectrogram": True}
+    assert client.put("/api/ui", json=both).json() == both
+    assert ui() == both
+    assert client.put("/api/ui", json={"hide_steps": True}).json() == {"hide_steps": True, "hide_spectrogram": False}
     assert not own_prefs_file.exists()                                  # the preferences aren't touched
     own_prefs_file.with_name("interface.json").write_text("[broken")
-    assert ui() == {"hide_steps": False}
+    assert ui() == {"hide_steps": False, "hide_spectrogram": False}
 
 
 def test_guide_is_served_with_its_pictures():

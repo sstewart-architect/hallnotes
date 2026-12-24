@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A spectrogram under the waveform**, following its zoom and position: pitch from 50 Hz to 16 kHz on a musical scale,
+  so a beep, a click or a cough that the waveform hides shows plainly. The mouse over it shows the time and pitch.
+  **Spectrogram** above the waveform hides it, for every recording. It reads only what the picture needs: a whole
+  one-hour, 2 GB recording draws in about 2 s. (#8)
+
 ## [0.7.3](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.3) · 2026-12-23
 
 Makes overlapping repairs easy to tell apart and to check by ear, and lets a website set how long the demo keeps a

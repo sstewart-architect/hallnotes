@@ -32,8 +32,10 @@
       <div class="wave-head">
         <div id="selinfo">Drag on the waveform to select. Double-click to play from there. Scroll to zoom.</div>
         <div class="legend" id="legend"></div>
+        <label class="spec-toggle" title="A picture of pitch over time under the waveform (50 Hz to 16 kHz): a beep is a short line, a click a vertical one, a cough a cloud. Remembered for every recording."><input type="checkbox" id="spec-toggle" checked> Spectrogram</label>
       </div>
       <canvas id="wave" height="200"></canvas>
+      <canvas id="spec-lane" height="140" aria-label="Spectrogram of the part of the recording in view"></canvas>
       <div id="wave-scroll" class="wave-scroll full" role="scrollbar" aria-controls="wave" aria-orientation="horizontal"
            aria-label="Visible part of the recording" tabindex="0"><div class="thumb"></div></div>
       <div class="sel-actions">
@@ -106,6 +108,7 @@
 <script src="wave-view.js"></script>
 <script src="wave-draw.js"></script>
 <script src="wave-mouse.js"></script>
+<script src="spec-lane.js"></script>
 <script src="playback.js"></script>
 <script src="eq.js"></script>
 <script src="app.js"></script>
