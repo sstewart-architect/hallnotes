@@ -10,7 +10,7 @@
 // The server draws the part in view (/api/lane, see spectrum.py). While a new picture is on its way, the last one is
 // stretched to where its seconds now are, so the lane follows zooming and scrolling at once and sharpens a moment
 // later. The mouse over the lane shows the time and pitch under it. "Spectrogram" in the waveform's header hides it,
-// for every recording (interface.json).
+// for every recording (interface.json). The "Stereo" tickbox beside it (the waveform's channels) is handled here too.
 //
 // The mouse on the lane:
 //   drag                      draw a box: a time span and a pitch range (S.box). Its time span becomes the selection,
@@ -42,6 +42,8 @@ const SNAP = 1.03;            // a box edge this near the lane's top or bottom m
 function setupLane() {
   LANE.cv = $("#spec-lane"); LANE.ctx = LANE.cv.getContext("2d");
   $("#spec-toggle").addEventListener("change", (e) => setLaneShown(e.target.checked));
+  $("#stereo-toggle").addEventListener("change", (e) => setStereo(e.target.checked));
+  const st = $("#stereo-toggle").parentElement; st.dataset.title = st.title;   // its tooltip, for a stereo recording
   LANE.cv.addEventListener("mousedown", pressLane);
   LANE.cv.addEventListener("mousemove", hoverLane);
   LANE.cv.addEventListener("mouseleave", () => {
@@ -74,6 +76,9 @@ function rangeText(lo, hi) {
 function drawLane() {
   const cv = LANE.cv; if (!cv) return;
   cv.hidden = !laneShown(); $("#spec-toggle").checked = laneShown();
+  const st = $("#stereo-toggle"), mono = !!(S.a && S.a.peaks && !S.a.peaks.ch);
+  st.checked = !!(S.ui && S.ui.stereo_wave); st.disabled = mono;
+  st.parentElement.title = mono ? "This recording has one channel." : st.parentElement.dataset.title;
   if (cv.hidden || !S.a) return;
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, H = cv.clientHeight;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(H * dpr); }
@@ -144,6 +149,12 @@ function requestLane(w, H, dpr) {
 // A new recording: forget the last one's picture.
 function resetLane() { LANE.img = null; LANE.imgView = null; LANE.want = ""; S.box = null; }
 
+// Stereo (the waveform's left and right channels, wave-draw.js), remembered like the spectrogram.
+async function setStereo(on) {
+  S.ui.stereo_wave = on; drawWave();
+  try { S.ui = await api("/api/ui", { ...S.ui, stereo_wave: on }, "PUT"); }
+  catch (e) { status("Couldn't remember that for next time: " + e.message); }
+}
 async function setLaneShown(show) {
   S.ui.hide_spectrogram = !show; drawLane();
   try { S.ui = await api("/api/ui", { ...S.ui, hide_spectrogram: !show }, "PUT"); }

@@ -32,7 +32,8 @@
       <div class="wave-head">
         <div id="selinfo">Drag on the waveform to select. Double-click to play from there. Scroll to zoom.</div>
         <div class="legend" id="legend"></div>
-        <label class="spec-toggle" title="A picture of pitch over time under the waveform (50 Hz to 16 kHz): a beep is a short line, a click a vertical one, a cough a cloud. Remembered for every recording."><input type="checkbox" id="spec-toggle" checked> Spectrogram</label>
+        <label class="spec-toggle" title="Show the left channel above and the right below, to see a noise nearer one microphone or a difference in level between them. Repairs still work on both. Remembered for every recording."><input type="checkbox" id="stereo-toggle"> Stereo</label>
+        <label class="spec-toggle" title="A picture of pitch over time under the waveform (50 Hz to 16 kHz): a beep is a short line, a click a vertical one, a cough a cloud. Needed to draw boxes around noises for repairs. Remembered for every recording."><input type="checkbox" id="spec-toggle" checked> Spectrogram</label>
       </div>
       <canvas id="wave" height="200"></canvas>
       <canvas id="spec-lane" height="140" aria-label="Spectrogram of the part of the recording in view"></canvas>

@@ -640,3 +640,19 @@ def test_a_short_selection_is_widened_to_hear_it(app):
     p.click("#btn-removed")
     p.wait_for_function("S.clip && S.clip.a > 14")       # the removed clip, not the whole recording's player
     assert abs(app.js("S.clip.a") - 14.575) < 0.01 and abs(app.js("S.clip.b") - 15.575) < 0.01
+
+
+def test_stereo_waveform_is_a_remembered_tickbox(app):
+    """Stereo shows the waveform's two channels (left above, right below), is off at first and is remembered."""
+    p = app.page
+    assert not p.locator("#stereo-toggle").is_checked() and not p.locator("#stereo-toggle").is_disabled()
+    assert not app.js("stereoShown()")
+    p.check("#stereo-toggle")
+    p.wait_for_function("S.ui.stereo_wave === true")
+    assert app.js("stereoShown()")
+    app.js("setView(14, 16)")                          # the zoomed-in data has both channels too
+    p.wait_for_function("S.detail && S.detail.ch && S.detail.ch.length === 2")
+    app.open()
+    assert p.locator("#stereo-toggle").is_checked() and app.js("stereoShown()")
+    p.uncheck("#stereo-toggle")
+    p.wait_for_function("S.ui.stereo_wave === false")

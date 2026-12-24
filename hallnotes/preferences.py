@@ -199,7 +199,7 @@ def save_prefs(values, path):
 
 
 # ---------- what the interface remembers ----------
-UI_DEFAULTS = {"hide_steps": False, "hide_spectrogram": False}
+UI_DEFAULTS = {"hide_steps": False, "hide_spectrogram": False, "stereo_wave": False}
 
 
 def load_ui(path):

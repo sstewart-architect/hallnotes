@@ -643,14 +643,15 @@ def test_hidden_steps_are_remembered(own_prefs_file):
     from hallnotes import server
     client = TestClient(server.app, base_url="http://127.0.0.1")
     ui = lambda: client.get("/api/info").json()["ui"]
-    assert ui() == {"hide_steps": False, "hide_spectrogram": False}
-    both = {"hide_steps": True, "hide_spectrogram": True}
+    assert ui() == {"hide_steps": False, "hide_spectrogram": False, "stereo_wave": False}
+    both = {"hide_steps": True, "hide_spectrogram": True, "stereo_wave": True}
     assert client.put("/api/ui", json=both).json() == both
     assert ui() == both
-    assert client.put("/api/ui", json={"hide_steps": True}).json() == {"hide_steps": True, "hide_spectrogram": False}
+    assert client.put("/api/ui", json={"hide_steps": True}).json() == {"hide_steps": True, "hide_spectrogram": False,
+                                                                      "stereo_wave": False}
     assert not own_prefs_file.exists()                                  # the preferences aren't touched
     own_prefs_file.with_name("interface.json").write_text("[broken")
-    assert ui() == {"hide_steps": False, "hide_spectrogram": False}
+    assert ui() == {"hide_steps": False, "hide_spectrogram": False, "stereo_wave": False}
 
 
 def test_guide_is_served_with_its_pictures():
@@ -1224,3 +1225,16 @@ def test_box_repair_leaves_the_sound_outside_it_alone():
     assert band(20, 300) - inside < -25          # below half the bottom
     assert band(1600, 24000) - inside < -40      # above twice the top
     assert np.array_equal(y[: int(1.7 * sr)], x[: int(1.7 * sr)])   # and nothing before it
+
+
+def test_peaks_give_each_channel_of_a_stereo_recording():
+    """The waveform's data: the mono mix as before, and each channel for the Stereo view (none for a mono file)."""
+    from hallnotes import analysis
+    sr = 1000
+    left = np.r_[np.zeros(500), np.full(500, 0.5)]
+    x = np.stack([left, -left / 2], 1).astype(np.float32)
+    p = analysis.peaks(x, sr, n=10)
+    assert p["dt"] == 0.1 and len(p["max"]) == 10
+    assert p["max"][-1] == pytest.approx(0.125) and p["ch"][0]["max"][-1] == 0.5 and p["ch"][1]["min"][-1] == -0.25
+    assert "ch" not in analysis.peaks(x[:, :1], sr, n=10)
+    assert analysis.peaks(x, sr, n=10, t0=3.0)["t0"] == 3.0
