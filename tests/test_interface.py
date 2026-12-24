@@ -656,3 +656,17 @@ def test_stereo_waveform_is_a_remembered_tickbox(app):
     assert p.locator("#stereo-toggle").is_checked() and app.js("stereoShown()")
     p.uncheck("#stereo-toggle")
     p.wait_for_function("S.ui.stereo_wave === false")
+
+
+def test_a_new_repair_is_shown_at_the_top_of_the_repairs_tab(app):
+    """Adding a repair opens the Repairs tab with the new card at the top of the panel and lit up."""
+    p = app.page
+    for t in (3, 8, 12, 20, 25, 30):                   # enough repairs that the panel has to scroll
+        app.js(f"addRepair({t}, {t + 0.3}, 'burst')")
+    app.js("S.sel = [27.0, 27.4]; updateSel(); drawWave()")
+    p.click("#btn-repair")
+    i = app.js("S.cfg.repairs.findIndex((r) => r.events[0][0] === 27)")
+    assert app.js("S.hiRepair") == i and i == 5
+    card = p.locator(f'#tab-repairs .repair[data-i="{i}"]').bounding_box()
+    tabs = p.locator(".right .tabs").bounding_box()
+    assert 0 <= card["y"] - (tabs["y"] + tabs["height"]) < 20   # just under the tabs

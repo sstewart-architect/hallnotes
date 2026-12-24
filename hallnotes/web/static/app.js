@@ -126,7 +126,7 @@ async function init() {
   $("#mk-end").onclick = () => markAt("end");
   $("#mk-duck").onclick = () => markAt("duck");
   $("#btn-noise").onclick = () => { S.cfg.noise_region = S.sel.map(r2); refresh(); };
-  $("#btn-repair").onclick = () => { if (laneBox()) repairBox(laneBox()); else addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
+  $("#btn-repair").onclick = () => showNewRepair(laneBox() ? repairBox(laneBox()) : addRepair(S.sel[0], S.sel[1], "burst"));
   $("#btn-compare").onclick = openCompareDialog;
   $("#btn-removed").onclick = playRemoved;
   $("#btn-zoomall").onclick = zoomAll;
@@ -1103,6 +1103,22 @@ function sortRepairs() {
   if (!reps || reps.every((r, i) => i === 0 || reps[i - 1].events[0][0] <= r.events[0][0])) return;
   reps.sort((x, y) => x.events[0][0] - y.events[0][0]);
 }
+// After adding a repair: the Repairs tab, with the new card at the top of the panel (just under the tabs) and lit up,
+// and its region on the waveform and spectrogram drawn stronger, so it's clear which one was added.
+function showNewRepair(r) {
+  const i = S.cfg.repairs.indexOf(r);
+  showTab("repairs");
+  if (i < 0) return;
+  S.hiRepair = i; drawWave();
+  const card = document.querySelector(`#tab-repairs .repair[data-i="${i}"]`);
+  if (!card) return;
+  const R = $(".right");
+  if (getComputedStyle(R).position === "sticky") {   // the panel scrolls on its own: move it, not the page
+    const tabs = R.querySelector(".tabs");
+    R.scrollTop += card.getBoundingClientRect().top - R.getBoundingClientRect().top - (tabs ? tabs.offsetHeight : 0) - 8;
+  } else card.scrollIntoView({ block: "start" });   // a narrow window: the panel is under the waveform
+  card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500);
+}
 // Show a repair's card in the Repairs tab, from a click on its number on the waveform, and light it up.
 function focusRepair(i) {
   S.hiRepair = i;
@@ -1525,7 +1541,7 @@ function renderNoises() {
       h("td", {}, h("div", { class: "row" },
         h("button", { class: "small", onclick: () => auditionCandidate(c) }, "Play"),
         hasRepair(c) ? h("span", { class: "fixed-tag" }, "repair added") : null,
-        h("select", { class: "small", onchange: (e) => { if (e.target.value) { addRepair(c.t0 - 0.05, c.t1 + 0.05, e.target.value); showTab("repairs"); } } },
+        h("select", { class: "small", onchange: (e) => { if (e.target.value) showNewRepair(addRepair(c.t0 - 0.05, c.t1 + 0.05, e.target.value)); } },
           h("option", { value: "" }, "repair as…"), ...repairOptions(null))))))));
   if (more.length) {
     const step = Math.max(1, Math.round((S.prefs && S.prefs.prefs && S.prefs.prefs.noise_list_first) || 15));
