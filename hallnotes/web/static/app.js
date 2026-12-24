@@ -126,7 +126,7 @@ async function init() {
   $("#mk-end").onclick = () => markAt("end");
   $("#mk-duck").onclick = () => markAt("duck");
   $("#btn-noise").onclick = () => { S.cfg.noise_region = S.sel.map(r2); refresh(); };
-  $("#btn-repair").onclick = () => { addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
+  $("#btn-repair").onclick = () => { if (laneBox()) repairBox(laneBox()); else addRepair(S.sel[0], S.sel[1], "burst"); showTab("repairs"); };
   $("#btn-compare").onclick = openCompareDialog;
   $("#btn-removed").onclick = playRemoved;
   $("#btn-zoomall").onclick = zoomAll;
@@ -1093,6 +1093,7 @@ function addRepair(a, b, preset) {
   S.cfg.repairs.push(r);
   S.cfg.repairs.sort((x, y) => x.events[0][0] - y.events[0][0]);
   refresh();
+  return r;
 }
 // Repairs run one after another in the order of the list, which is kept in time order (by start) after any change,
 // so their numbers on the cards and on the waveform go left to right. The sort keeps the order of repairs that start

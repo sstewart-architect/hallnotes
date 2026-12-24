@@ -1201,3 +1201,26 @@ def test_noise_span_covers_a_soft_start(tmp_path, monkeypatch):
 
     assert start(0.0) > 3.9          # what is found is the loud part
     assert 3.7 <= start(0.3) < 3.85  # the span reaches back over the soft start, not further
+
+
+def test_box_repair_leaves_the_sound_outside_it_alone():
+    """A repair limited to a box (Repair this box: Room clamp with Range 600-800 Hz) changes almost nothing outside
+    the box's pitch range: below half its bottom and above twice its top the change is far below the change inside.
+    The top edge is a filter, so the change fades out over about an octave above it (see band_limit)."""
+    from hallnotes.dsp import repair
+    sr, rng = 48000, np.random.default_rng(1)
+    t = np.arange(4 * sr) / sr
+    x = 0.05 * np.sin(2 * np.pi * 220 * t) + 0.03 * np.sin(2 * np.pi * 3000 * t) + 0.002 * rng.standard_normal(len(t))
+    burst = (t >= 1.8) & (t < 2.1)
+    x[burst] += 0.1 * rng.standard_normal(burst.sum())
+    x = np.stack([x, x], 1)
+    y = repair.apply_repair(x, sr, {"preset": "room_clamp", "events": [[1.8, 2.1]], "params": {"lowcut": 600},
+                                    "below_hz": 800})
+    d = (y - x)[:, 0]
+    f, D = np.fft.rfftfreq(len(d), 1 / sr), np.abs(np.fft.rfft(d)) ** 2
+    band = lambda lo, hi: 10 * np.log10(D[(f >= lo) & (f < hi)].sum() + 1e-30)
+    inside = band(600, 800)
+    assert inside > -20                          # it did repair inside the box
+    assert band(20, 300) - inside < -25          # below half the bottom
+    assert band(1600, 24000) - inside < -40      # above twice the top
+    assert np.array_equal(y[: int(1.7 * sr)], x[: int(1.7 * sr)])   # and nothing before it

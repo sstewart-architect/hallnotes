@@ -62,6 +62,14 @@ then lets you switch between <b>Before</b> and <b>After</b>.</p>
 is louder. Noises the waveform hides often show plainly there: a beep or a whistle is a short horizontal line, a click
 a thin vertical one, a cough a cloud. The mouse over it shows the time and pitch, which helps set a repair's start, end
 and Range. It follows the waveform's zoom; untick <b>Spectrogram</b> above the waveform to hide it.</p>
+<p>To repair only part of the sound, <b>drag a box</b> on the spectrogram around the noise, from just before it starts
+to just after it ends and from just below it to just above it. The button <b>Add repair here</b> becomes <b>Repair this
+box</b>: it adds a <b>Room clamp</b> repair at the box's times, working only in its pitch range, so the music above and
+below is left alone. A beep over a held chord is the usual case: a box around its short line takes it out and keeps the
+chord. Every repair shows on the spectrogram too, as a box with its number. Drag a box's left or right edge to change its
+times, and its top or bottom edge to change its Range. A click on the spectrogram clears a box you've drawn.
+The bottom edge is sharp, but the top fades out over about an octave (the change is halved at the edge), so set
+the top just above the noise, not far above it.</p>
 <p>To change how a repair works, open <b>Adjust</b> on its card. The most useful control is <b>Range</b>: a repair that
 works only where the noise is leaves the music elsewhere alone. <b>Reset</b> goes back to the preset.</p>
 <p>Each repair has a number, on its card and in a tag at the top of its region on the waveform, in time order:

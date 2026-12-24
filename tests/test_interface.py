@@ -584,3 +584,47 @@ def test_spectrogram_lane_follows_the_view_and_can_be_hidden(app):
     assert not p.locator("#spec-toggle").is_checked()
     p.check("#spec-toggle")
     p.wait_for_function("S.ui.hide_spectrogram === false")
+
+
+def test_box_on_the_spectrogram_makes_a_repair_and_its_edges_drag(app):
+    """Dragging a box on the spectrogram selects its time span and pitch range; Repair this box adds a Room clamp
+    repair with that Range; its top edge drags on the spectrogram; a click clears a drawn box."""
+    p = app.page
+    app.js("setView(14, 16)")
+    lane = p.locator("#spec-lane").bounding_box()
+    at = lambda t, hz: (lane["x"] + app.js(f"timeToX({t}, LANE.cv.clientWidth)"),
+                        lane["y"] + app.js(f"hzToY({hz}, LANE.cv.clientHeight)"))
+    def drag(a, b):
+        p.mouse.move(*a); p.mouse.down(); p.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); p.mouse.move(*b); p.mouse.up()
+
+    drag(at(14.3, 4000), at(14.9, 1000))
+    box = app.js("laneBox()")
+    assert box and abs(box["t0"] - 14.3) < 0.02 and abs(box["t1"] - 14.9) < 0.02
+    assert abs(box["lo"] / 1000 - 1) < 0.06 and abs(box["hi"] / 4000 - 1) < 0.06
+    assert p.locator("#btn-repair").inner_text() == "Repair this box"
+    assert "kHz" in p.locator("#selinfo").inner_text()
+
+    n = app.js("(S.cfg.repairs || []).length")
+    p.click("#btn-repair")
+    reps = app.js("S.cfg.repairs")
+    assert len(reps) == n + 1
+    r = next(r for r in reps if abs(r["events"][0][0] - box["t0"]) < 0.002)
+    assert r["preset"] == "room_clamp" and r["adjusted"]
+    assert r["params"]["lowcut"] == box["lo"] and r["below_hz"] == box["hi"]
+    assert app.js("laneBox()") is None and p.locator("#btn-repair").inner_text() == "Add repair here"
+    i = reps.index(r)
+
+    p.wait_for_function(f"LANE.boxes.some((b) => b.ri === {i} && b.ranged)")
+    top = at(14.6, r["below_hz"])
+    drag(top, at(14.6, 3000))                          # the top edge down to 3 kHz
+    r2 = app.js(f"S.cfg.repairs[{i}]")
+    assert abs(r2["below_hz"] / 3000 - 1) < 0.06 and r2["params"]["lowcut"] == box["lo"]
+
+    tag = app.js(f"LANE.tags.find((t) => t.ris.includes({i}))")
+    p.mouse.click(lane["x"] + tag["x0"] + 3, lane["y"] + tag["y0"] + 7)   # its number opens its card
+    assert app.js("S.hiRepair") == i
+
+    drag(at(15.3, 8000), at(15.7, 2000))
+    assert app.js("laneBox()") is not None
+    p.mouse.click(*at(15.5, 500))                      # a click clears it
+    assert app.js("laneBox()") is None
