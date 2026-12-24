@@ -43,7 +43,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from . import pipeline, measure, project, demo, __version__
-from . import analysis
+from . import analysis, spectrum
 from .analysis import analyze
 from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
                           delete_set, load_ui, save_ui, load_repair_presets, save_repair_preset,
@@ -369,7 +369,8 @@ def _ui_path():
 
 
 class UiReq(BaseModel):
-    hide_steps: bool
+    hide_steps: bool = False
+    hide_spectrogram: bool = False
 
 
 class PrefsReq(BaseModel):
@@ -935,6 +936,17 @@ def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: s
     fig.savefig(buf, format="png")
     plt.close(fig)
     return Response(buf.getvalue(), media_type="image/png")
+
+
+@app.get("/api/lane")
+def api_lane(path: str, a: float, b: float, w: int = 1200, h: int = 200):
+    """The spectrogram lane under the waveform: the original recording from a to b seconds, w × h pixels, as PNG.
+    See spectrum.py; it reads only what the picture needs, so it stays quick on a long recording."""
+    src = _safe(path)
+    if not src.is_file() or b <= a:
+        raise HTTPException(404, "no such recording or span")
+    return Response(spectrum.lane(src, a, b, w, h), media_type="image/png",
+                    headers={"Cache-Control": "private, max-age=600"})
 
 
 # ---------- files ----------

@@ -164,7 +164,7 @@ function drawWave() {
   if (!S.a) return;
   const g = waveTools(ctx, w, H);
   for (const draw of LAYERS) draw(g);
-  renderLegend(); updateMarkSource();
+  renderLegend(); updateMarkSource(); drawLane();
 }
 // Beside the Music start, Music end and Applause duck buttons: where they would take the time from (see markAt).
 function updateMarkSource() {

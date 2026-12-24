@@ -561,3 +561,26 @@ def test_eq_tab_live_listening_and_reset(app):
     assert np.allclose(s, 0, atol=1e-9)                # fitted onto the faders, it sounds the same
     app.js("S.variants = [{ label: 'A', cfg: { eq: " + str(three).replace("'", '"') + " } }]; S.active = 0; S.cfg.eq = clone(S.variants[0].cfg.eq)")
     assert app.js("liveSections(48000).sections.length") == 0    # an older variant with the same EQ: nothing to add
+
+
+def test_spectrogram_lane_follows_the_view_and_can_be_hidden(app):
+    """The lane under the waveform shows the part in view, follows a zoom, and hiding it is remembered."""
+    p = app.page
+    assert p.locator("#spec-lane").is_visible()
+    p.wait_for_function("LANE.imgView && Math.abs(LANE.imgView[1] - S.view[1]) < 1e-3")
+    app.js("setView(14, 16)")
+    p.wait_for_function("LANE.imgView && Math.abs(LANE.imgView[0] - 14) < 1e-3 && Math.abs(LANE.imgView[1] - 16) < 1e-3")
+    assert app.js("LANE.img.naturalWidth") > 100
+    box = p.locator("#spec-lane").bounding_box()
+    wave = p.locator("#wave").bounding_box()
+    assert abs(box["x"] - wave["x"]) < 1 and abs(box["width"] - wave["width"]) < 1   # lined up with the waveform
+    p.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert app.js("LANE.hover !== null")
+    p.uncheck("#spec-toggle")
+    assert not p.locator("#spec-lane").is_visible()
+    p.wait_for_function("S.ui.hide_spectrogram === true")
+    app.open()                                         # remembered for next time
+    assert not p.locator("#spec-lane").is_visible()
+    assert not p.locator("#spec-toggle").is_checked()
+    p.check("#spec-toggle")
+    p.wait_for_function("S.ui.hide_spectrogram === false")
