@@ -126,6 +126,9 @@ textarea { width: 100%; background: var(--well); color: var(--muted); font: 12px
 
 /* ---------- waveform ---------- */
 .wave-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--muted); font-size: 12.5px; flex-wrap: wrap; }
+/* The text above the waveform has a row of its own, two lines high, whether it's the help or the (shorter) selection, so the waveform and
+   spectrogram don't move under the mouse when a drag starts a selection. */
+#selinfo { flex: 1 1 100%; line-height: 1.5; min-height: 3em; }
 .legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 12px; vertical-align: -1px; }
 .lg.music { background: var(--music); } .lg.app { background: var(--applause); } .lg.noise { background: var(--noise); }
 .lg.rep { background: var(--repair); } .lg.cand { background: var(--accent-hover); } .lg.fixed { background: var(--ok); }

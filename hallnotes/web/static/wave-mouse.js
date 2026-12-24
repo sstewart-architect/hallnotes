@@ -103,7 +103,11 @@ function updateSel() {
   $("#btn-zoomall").disabled = !S.a;
   ["#mk-start", "#mk-end", "#mk-duck"].forEach((b) => $(b).disabled = !S.a);
   $("#selinfo").classList.toggle("nums", on);
-  $("#selinfo").textContent = on ? `Selection ${fmt(S.sel[0])} – ${fmt(S.sel[1])} (${(S.sel[1] - S.sel[0]).toFixed(2)} s, RAW time)`
+  const box = laneBox();   // a box drawn on the spectrogram (spec-lane.js)
+  $("#btn-repair").textContent = box ? "Repair this box" : "Add repair here";
+  $("#btn-repair").title = box ? "Add a Room clamp repair at the box's times, working only in its pitch range" : "";
+  $("#selinfo").textContent = on ? `Selection ${fmt(S.sel[0])} – ${fmt(S.sel[1])} (${(S.sel[1] - S.sel[0]).toFixed(2)} s, RAW time)` +
+    (box ? `, ${rangeText(box.lo, box.hi)}` : "")
     : "Press Play below to hear the whole recording, or double-click the waveform to play from that point. Drag to select. Click a marker to hear a noise candidate. Scroll to zoom, Shift+scroll or drag the bar below to move; Zoom out (or double-click the bar) to see it all.";
 }
 
