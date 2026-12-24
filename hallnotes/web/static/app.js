@@ -1450,7 +1450,7 @@ function playAB(i, which) {
 async function playRemoved() {
   if (!S.sel) return;
   const r = await busy("Working out what was removed…", () => api("/api/removed",
-    { path: S.path, config: S.cfg, excerpt: S.sel.map(r3), job: S.job || "" }), { where: "#sel-status", button: "#btn-removed", progress: true });
+    { path: S.path, config: S.cfg, excerpt: listenSpan(S.sel).map(r3), job: S.job || "" }), { where: "#sel-status", button: "#btn-removed", progress: true });
   const where = $("#sel-status");
   if (!r) return;
   const pl = $("#player");
@@ -1575,9 +1575,21 @@ function summary(c) {
 }
 // The selection, limited to the part in the master (a trimmed head or tail isn't rendered, and the original must
 // match the variant). null (with a message) if too little of it is in the master. Changes nothing.
+// A selection widened around its middle to at least LISTEN_MIN_S, kept inside [lo, hi], for listening to it: a box
+// around a beep or a click is often shorter than the 0.2 s a render needs, and too short to hear well anyway.
+const LISTEN_MIN_S = 1;
+function listenSpan([a, b], lo = 0, hi = S.a.duration) {
+  if (b - a >= LISTEN_MIN_S) return [a, b];
+  const m = (a + b) / 2;
+  a = m - LISTEN_MIN_S / 2; b = m + LISTEN_MIN_S / 2;
+  if (a < lo) { b += lo - a; a = lo; }
+  if (b > hi) { a = Math.max(lo, a - (b - hi)); b = hi; }
+  return [a, b];
+}
 function previewRange() {
   const tr = effTrim(S.cfg) || [], t0 = tr[0] || 0, t1 = tr[1] || S.a.duration;
-  const ex = [Math.max(S.sel[0], t0), Math.min(S.sel[1], t1)].map(r2);
+  const inside = [Math.max(S.sel[0], t0), Math.min(S.sel[1], t1)];
+  const ex = (inside[1] > inside[0] ? listenSpan(inside, t0, t1) : inside).map(r2);
   if (ex[1] - ex[0] < 0.2) {
     status(`The selection is outside the master, which runs from ${fmt(t0)} to ${fmt(t1)} (it starts just before the music span). Select a passage inside it.`, false, $("#sel-status"));
     return null;

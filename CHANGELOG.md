@@ -5,11 +5,13 @@
 - **A spectrogram under the waveform**, following its zoom and position: pitch from 50 Hz to 16 kHz on a musical scale,
   so a beep, a click or a cough that the waveform hides shows plainly. The mouse over it shows the time and pitch.
   **Spectrogram** above the waveform hides it, for every recording. It reads only what the picture needs: a whole
-  one-hour, 2 GB recording draws in about 2 s. (#8)
+  one-hour, 2 GB recording draws in about 2 s, using about 35 MB of memory while it draws. (#8)
 - **Repair a box.** Drag a box around a noise on the spectrogram (a time span and a pitch range), then click
   **Repair this box** to add a Room clamp repair working only there; the music outside the box is left alone. Every
   repair shows on the spectrogram as a box with its number, and its edges can be dragged: left and right for its times,
   top and bottom for its Range. (#65)
+- **Short selections can be heard.** Hear what was removed and Render preview widen a selection shorter than a second
+  (a box around a beep is often under the 0.2 s they need) to a second around its middle, instead of an error.
 
 ## [0.7.3](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.3) · 2026-12-23
 

@@ -29,7 +29,8 @@ FRAME = 4096           # samples per slice: fine enough in pitch for the low oct
 LOW_HZ = 50.0          # the lane's bottom edge, as in the repair spectrogram
 FLOOR_DB, TOP_DB = -100.0, -40.0   # colours run from FLOOR_DB (black) to TOP_DB (palest); chosen by eye on real
                                    # recordings so a hall's noise floor is dark and a quiet beep still shows
-READ_WHOLE = 8_000_000  # read the span in one go when it is at most this many samples, else slice by slice
+READ_WHOLE = 2_000_000  # read a chunk's span in one go when it is at most this many samples (16 MB of stereo), else slice by slice
+CHUNK = 256              # columns worked out at a time (see lane)
 
 # The magma palette (dark purple through red to pale yellow), as six anchors that are blended in between.
 _MAGMA = np.array([[0, 0, 4], [59, 15, 112], [140, 41, 129], [222, 73, 104], [254, 159, 109], [252, 253, 191]], float)
@@ -46,35 +47,34 @@ def _palette(n=256):
 PALETTE = _palette()
 
 
-def _frames(path, a, b, w):
-    """One slice of FRAME samples (mono) centred on each of w evenly spaced times from a to b, and the sample rate.
+def _frames(f, starts):
+    """One slice of FRAME samples (mono) starting at each of starts (sample indices) in the open file f.
 
     In plain words: a pixel column stands for a stretch of time; we listen to a short moment in its middle.
 
-    Technically: centres t_x = a + (x + 0.5)(b - a)/w. When (b - a)·sr + FRAME <= READ_WHOLE the span is read once and
-    sliced; otherwise each slice is read on its own with a seek, so memory and time grow with w, not with the length
-    of the view. Samples before the start or after the end are zeros. Returns (array w × FRAME, sr).
+    Technically: when the slices span at most READ_WHOLE samples they are read at once and cut out; otherwise each is
+    read on its own with a seek, so memory and time grow with the number of slices, not with the length of the view.
+    Samples before the start or after the end are zeros. Returns an array len(starts) × FRAME (float32).
     """
-    with sf.SoundFile(str(path)) as f:
-        sr, n = f.samplerate, f.frames
-        centres = (a + (np.arange(w) + 0.5) * (b - a) / w) * sr
-        starts = centres.astype(np.int64) - FRAME // 2
-        out = np.zeros((w, FRAME), np.float32)
-        if (b - a) * sr + FRAME <= READ_WHOLE:
-            s0 = max(0, int(starts[0])); s1 = min(n, int(starts[-1]) + FRAME)
-            f.seek(s0)
-            y = f.read(s1 - s0, dtype="float32", always_2d=True).mean(1)
-            for x, s in enumerate(starts):
-                lo, hi = max(s, s0), min(s + FRAME, s1)
-                if hi > lo:
-                    out[x, lo - s:hi - s] = y[lo - s0:hi - s0]
-        else:
-            for x, s in enumerate(starts):
-                lo, hi = max(int(s), 0), min(int(s) + FRAME, n)
-                if hi > lo:
-                    f.seek(lo)
-                    out[x, lo - s:hi - s] = f.read(hi - lo, dtype="float32", always_2d=True).mean(1)
-    return out, sr
+    n = f.frames
+    out = np.zeros((len(starts), FRAME), np.float32)
+    if starts[-1] - starts[0] + FRAME <= READ_WHOLE:
+        s0 = max(0, int(starts[0])); s1 = min(n, int(starts[-1]) + FRAME)
+        if s1 <= s0:
+            return out
+        f.seek(s0)
+        y = f.read(s1 - s0, dtype="float32", always_2d=True).mean(1)
+        for x, s in enumerate(starts):
+            lo, hi = max(s, s0), min(s + FRAME, s1)
+            if hi > lo:
+                out[x, lo - s:hi - s] = y[lo - s0:hi - s0]
+    else:
+        for x, s in enumerate(starts):
+            lo, hi = max(int(s), 0), min(int(s) + FRAME, n)
+            if hi > lo:
+                f.seek(lo)
+                out[x, lo - s:hi - s] = f.read(hi - lo, dtype="float32", always_2d=True).mean(1)
+    return out
 
 
 def lane(path, a, b, w, h, top_hz=16000.0):
@@ -83,21 +83,27 @@ def lane(path, a, b, w, h, top_hz=16000.0):
     In plain words: for each moment, how loud each pitch is, from LOW_HZ at the bottom to top_hz at the top, each octave
     the same height (as on a keyboard). A held note is a horizontal line, a click a vertical one, a cough a cloud.
 
-    Technically: each slice is Hann-windowed and Fourier-transformed; the level of a bin is 20·log10(2|X| / Σwindow) dB,
-    so a full-scale sine reads about 0 dB. Rows are log-spaced from LOW_HZ to min(top_hz, sr/2); a row takes the loudest
-    bin between its edges (np.maximum.reduceat), so a thin line in a high octave isn't averaged away. Levels map
-    linearly from FLOOR_DB to TOP_DB onto PALETTE. Returns PNG bytes (8-bit RGB).
+    Technically: column x shows the slice centred on t_x = a + (x + 0.5)(b - a)/w. Each slice is Hann-windowed and
+    Fourier-transformed; the level of a bin is 20·log10(2|X| / Σwindow) dB, so a full-scale sine reads about 0 dB. Rows
+    are log-spaced from LOW_HZ to min(top_hz, sr/2); a row takes the loudest bin between its edges
+    (np.maximum.reduceat), so a thin line in a high octave isn't averaged away. Levels map linearly from FLOOR_DB to
+    TOP_DB onto PALETTE. Columns are worked out CHUNK at a time, so memory stays near 30 MB however wide the picture
+    (all at once it was about 180 MB at 1600 columns). Returns PNG bytes (8-bit RGB).
     """
     w, h = int(max(1, min(w, 4000))), int(max(8, min(h, 1000)))
-    frames, sr = _frames(path, a, b, w)
     win = np.hanning(FRAME).astype(np.float32)
-    mag = np.abs(np.fft.rfft(frames * win, axis=1)) * (2 / win.sum())
-    db = 20 * np.log10(mag + 1e-12)                                   # w × (FRAME/2 + 1)
-    top = min(top_hz, sr / 2)
-    edges = np.geomspace(LOW_HZ, top, h + 1) * FRAME / sr             # row edges, in bins, bottom to top
-    idx = np.clip(np.floor(edges[:-1]).astype(int), 0, db.shape[1] - 1)
-    rows = np.maximum.reduceat(db, idx, axis=1)                       # w × h, bottom row first
-    level = np.clip((rows - FLOOR_DB) / (TOP_DB - FLOOR_DB), 0, 1)
+    level = np.empty((w, h), np.float32)
+    with sf.SoundFile(str(path)) as f:
+        sr = f.samplerate
+        starts = ((a + (np.arange(w) + 0.5) * (b - a) / w) * sr).astype(np.int64) - FRAME // 2
+        top = min(top_hz, sr / 2)
+        edges = np.geomspace(LOW_HZ, top, h + 1) * FRAME / sr         # row edges, in bins, bottom to top
+        idx = np.clip(np.floor(edges[:-1]).astype(int), 0, FRAME // 2)
+        for c in range(0, w, CHUNK):
+            frames = _frames(f, starts[c:c + CHUNK])
+            mag = np.abs(np.fft.rfft(frames * win, axis=1)) * (2 / win.sum())
+            rows = np.maximum.reduceat(20 * np.log10(mag + 1e-12), idx, axis=1)   # columns × h, bottom row first
+            level[c:c + CHUNK] = np.clip((rows - FLOOR_DB) / (TOP_DB - FLOOR_DB), 0, 1)
     rgb = PALETTE[(level * 255).astype(int)]                          # w × h × 3
     return _png(rgb.transpose(1, 0, 2)[::-1])                         # h × w × 3, top row first
 

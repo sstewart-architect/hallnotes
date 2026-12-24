@@ -628,3 +628,15 @@ def test_box_on_the_spectrogram_makes_a_repair_and_its_edges_drag(app):
     assert app.js("laneBox()") is not None
     p.mouse.click(*at(15.5, 500))                      # a click clears it
     assert app.js("laneBox()") is None
+
+
+def test_a_short_selection_is_widened_to_hear_it(app):
+    """A selection under a second (a box around a beep) is widened to one second around its middle for Hear what was
+    removed, instead of the server refusing it for being under 0.2 s."""
+    p = app.page
+    app.js("S.sel = [15.0, 15.15]; updateSel(); drawWave()")
+    assert app.js("listenSpan(S.sel)") == [15.075 - 0.5, 15.075 + 0.5]
+    assert app.js("listenSpan([0.05, 0.2])") == [0, 1]   # kept inside the recording
+    p.click("#btn-removed")
+    p.wait_for_function("S.clip && S.clip.a > 14")       # the removed clip, not the whole recording's player
+    assert abs(app.js("S.clip.a") - 14.575) < 0.01 and abs(app.js("S.clip.b") - 15.575) < 0.01
