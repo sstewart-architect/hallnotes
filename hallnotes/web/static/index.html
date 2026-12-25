@@ -16,6 +16,8 @@
   <select id="file"></select>
   <button id="analyze" class="primary">Analyze</button>
   <span id="status"></span>
+  <button id="btn-undo" class="quiet" hidden disabled aria-label="Undo">↶ Undo</button>
+  <button id="btn-redo" class="quiet" hidden disabled aria-label="Redo">↷ Redo</button>
   <button id="btn-help" class="quiet" title="How to master a recording, what to listen for, and what the terms mean">Help</button>
 </header>
 <dialog id="prefs-dlg" class="prefs" aria-label="Defaults and profiles"></dialog>
@@ -112,6 +114,7 @@
 <script src="spec-lane.js"></script>
 <script src="playback.js"></script>
 <script src="eq.js"></script>
+<script src="undo.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -670,3 +670,31 @@ def test_a_new_repair_is_shown_at_the_top_of_the_repairs_tab(app):
     card = p.locator(f'#tab-repairs .repair[data-i="{i}"]').bounding_box()
     tabs = p.locator(".right .tabs").bounding_box()
     assert 0 <= card["y"] - (tabs["y"] + tabs["height"]) < 20   # just under the tabs
+
+
+def test_undo_and_redo_take_back_and_put_back_changes(app):
+    """⌘Z / Ctrl+Z and the Undo button take back a change to the piece and Redo puts it back; quick changes of one
+    kind are one step, and a new recording starts with no history."""
+    p = app.page
+    assert p.locator("#btn-undo").is_disabled() and p.locator("#btn-redo").is_disabled()
+    before = app.js("S.cfg.reverb_wet_db")
+    app.js("S.cfg.reverb_wet_db = -8; markDirty()")
+    for db in (-7.5, -7, -6.5):                        # a slider being dragged: one step
+        app.js(f"S.cfg.reverb_wet_db = {db}; markDirty()")
+    assert "Reverb changed" in p.locator("#btn-undo").get_attribute("title")
+    p.locator("body").press("Control+z")
+    assert app.js("S.cfg.reverb_wet_db") == before
+    assert "Undid: Reverb changed" in p.locator("#status").text_content()
+    p.click("#btn-redo")
+    assert app.js("S.cfg.reverb_wet_db") == -6.5
+    n = app.js("S.cfg.repairs.length")
+    app.js("addRepair(12, 12.3, 'click')")
+    assert app.js("S.cfg.repairs.length") == n + 1
+    assert "click repair added" in p.locator("#btn-undo").get_attribute("title")
+    p.click("#btn-undo")
+    assert app.js("S.cfg.repairs.length") == n
+    assert not p.locator("#btn-redo").is_disabled()
+    app.js("S.cfg.air_db = 2; markDirty()")           # a new change clears what could be redone
+    assert p.locator("#btn-redo").is_disabled()
+    app.open()                                         # opening a recording starts a new history
+    assert p.locator("#btn-undo").is_disabled() and p.locator("#btn-redo").is_disabled()

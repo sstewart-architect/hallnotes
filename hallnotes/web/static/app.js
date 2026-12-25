@@ -118,7 +118,7 @@ async function init() {
   renderWelcome(f.files.length);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   $("#analyze").onclick = analyze;
-  setupWaveView(); setupWaveMouse(); setupLane(); setupPlayer(); setupEq();
+  setupWaveView(); setupWaveMouse(); setupLane(); setupPlayer(); setupEq(); setupUndo();
   $("#btn-preview").onclick = renderPreview;
   $("#btn-orig").onclick = () => playClip(S.sel[0], S.sel[1], 0);
   fmtBoxes().forEach((b) => b.addEventListener("change", () => { $("#btn-export").disabled = !chosenFormats().length; markDirty(); }));
@@ -162,6 +162,7 @@ async function analyze() {
   const opening = S.withProject && S.withProject.has(path);
   await busy(opening ? "Opening the project (measuring the recording)…" : "Analyzing (loudness, structure, noises)…", async () => {
     const r = await api("/api/analyze", { path });
+    U.cur = null;   // another recording: its own undo history, which starts once it is open
     S.path = path; S.a = r.analysis; S.recs = r.recommendations; S.applied = new Set(); S.prev = {}; resetLane();
     showWork();   // before drawing: the waveform needs its width
     S.view = [0, S.a.duration]; S.sel = null; S.variants = []; S.excerpt = null; S.active = -1;
@@ -190,6 +191,7 @@ async function analyze() {
     refresh();
     await initSound(p);
     S.dirty = !!(p && p.imported_from);   // opening is not a change; imported legacy settings save shortly
+    undoReset();
     showTab(p && p.tab && document.getElementById("tab-" + p.tab) ? p.tab : "recs");   // a new piece starts on Recommendations
     S.savedPlace = p && !p.imported_from ? placeKey() : null; S.autosavePaused = false;
     markProject(path, !!(p && !p.imported_from));   // keep the list and button in step with the disk
@@ -207,7 +209,7 @@ const AUTOSAVE_MS = 1200;
 function markDirty() {
   if (!S.a) return;
   if (!S.dirty) { S.dirty = true; renderProjectInfo(); }
-  keepAll(); syncSound();
+  keepAll(); syncSound(); undoNote();
   clearTimeout(S.recTimer); S.recTimer = setTimeout(renderRecs, 60);   // cards follow what Settings now holds
   clearTimeout(S.saveTimer);
   S.saveTimer = setTimeout(() => { if (S.dirty && !S.autosavePaused) saveProject(true); }, AUTOSAVE_MS);
