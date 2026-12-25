@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [0.7.4](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.4) · 2026-12-25
+
+Adds a spectrogram under the waveform, so you can see a noise the waveform hides, draw a box around it and repair only
+that box.
+
 - **A spectrogram under the waveform**, following its zoom and position: pitch from 50 Hz to 16 kHz on a musical scale,
   so a beep, a click or a cough that the waveform hides shows plainly. The mouse over it shows the time and pitch.
   **Spectrogram** above the waveform hides it, for every recording. It reads only what the picture needs: a whole
@@ -17,6 +22,8 @@
   the Repairs tab with its card at the top of the panel, lit up, and its region drawn stronger on the waveform.
 - **Short selections can be heard.** Hear what was removed and Render preview widen a selection shorter than a second
   (a box around a beep is often under the 0.2 s they need) to a second around its middle, instead of an error.
+
+**Mastering output.** Identical with the same settings.
 
 ## [0.7.3](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.3) · 2026-12-23
 
