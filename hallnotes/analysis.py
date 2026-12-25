@@ -369,14 +369,23 @@ def _structure_report(x, sr, lv, start, end, applause, res, dur):
 
 
 # ---------- everything ----------
-def peaks(x, sr, n=4000):
-    """The waveform to draw: the lowest and highest sample of the mono mix in each of about n equal blocks.
-    "dt" is the length of a block in seconds."""
-    mono = x.mean(1)
-    blk = max(1, len(mono) // n)
-    nb = len(mono) // blk
-    m = mono[:nb * blk].reshape(nb, blk)
-    return {"min": np.round(m.min(1), 4).tolist(), "max": np.round(m.max(1), 4).tolist(), "dt": blk / sr}
+def peaks(x, sr, n=4000, t0=None):
+    """The waveform to draw: the lowest and highest sample of the mono mix in each of about n equal blocks, and of each
+    of the first two channels for a stereo recording ("ch": [left, right], for the Stereo view).
+    "dt" is the length of a block in seconds; t0, if given, is where x starts in the recording."""
+    blk = max(1, len(x) // max(1, n))
+    nb = len(x) // blk
+
+    def minmax(sig):
+        m = sig[:nb * blk].reshape(nb, blk) if nb else np.zeros((0, 1), np.float32)
+        return {"min": np.round(m.min(1), 4).tolist() if nb else [], "max": np.round(m.max(1), 4).tolist() if nb else []}
+
+    out = dict(minmax(x.mean(1)), dt=blk / sr)
+    if x.shape[1] >= 2:
+        out["ch"] = [minmax(x[:, 0]), minmax(x[:, 1])]
+    if t0 is not None:
+        out["t0"] = t0
+    return out
 
 
 def _sub40_in_music(F, start, end):

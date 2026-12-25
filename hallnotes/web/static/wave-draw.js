@@ -106,17 +106,31 @@ function drawEdges(g, pair, col, region) {
     g.ctx.fillRect(x - (active ? 1.5 : 0.5), 0, active ? 3 : 1.5, g.H);
   });
 }
-function drawPeaks(g) {   // the waveform: the lowest and highest sample in each column
-  const [v0, v1] = S.view, mid = g.H / 2;
+// The waveform: the lowest and highest sample in each column, of the mono mix, or with Stereo ticked (and a stereo
+// recording) the left channel in the top half and the right in the bottom half.
+const stereoShown = () => !!(S.ui && S.ui.stereo_wave && S.a && S.a.peaks && S.a.peaks.ch);
+function drawPeaks(g) {
+  const [v0, v1] = S.view;
   const P = detailCovers() ? S.detail : Object.assign({ t0: 0 }, S.a.peaks);
   scheduleDetail(g.w);
+  if (stereoShown() && P.ch) {
+    drawPeakRow(g, P, P.ch[0], g.H / 4, g.H / 4, v0, v1);
+    drawPeakRow(g, P, P.ch[1], g.H * 3 / 4, g.H / 4, v0, v1);
+    const ctx = g.ctx;
+    ctx.fillStyle = rgba(C.muted, .5); ctx.fillRect(0, Math.round(g.H / 2), g.w, 1);
+    ctx.font = `11px ${C.sans}`; ctx.fillStyle = C.muted;
+    ctx.fillText("L", 4, g.H / 2 - 5); ctx.fillText("R", 4, g.H / 2 + 14);   // either side of the line between them
+  } else drawPeakRow(g, P, P, g.H / 2, g.H / 2, v0, v1);
+}
+// One waveform around height mid, reaching half (pixels) at full scale.
+function drawPeakRow(g, P, D, mid, half, v0, v1) {
   g.ctx.fillStyle = C.wave;
-  const i0 = Math.max(0, Math.floor((v0 - P.t0) / P.dt)), i1 = Math.min(P.max.length, Math.ceil((v1 - P.t0) / P.dt));
+  const i0 = Math.max(0, Math.floor((v0 - P.t0) / P.dt)), i1 = Math.min(D.max.length, Math.ceil((v1 - P.t0) / P.dt));
   const step = Math.max(1, Math.floor((i1 - i0) / g.w));
   for (let i = i0; i < i1; i += step) {
     let mn = 1, mx = -1;
-    for (let j = i; j < Math.min(i + step, i1); j++) { mn = Math.min(mn, P.min[j]); mx = Math.max(mx, P.max[j]); }
-    g.ctx.fillRect(g.x(P.t0 + i * P.dt), mid - mx * mid * 0.95, Math.max(1, g.w / ((i1 - i0) / step)), Math.max(1, (mx - mn) * mid * 0.95));
+    for (let j = i; j < Math.min(i + step, i1); j++) { mn = Math.min(mn, D.min[j]); mx = Math.max(mx, D.max[j]); }
+    g.ctx.fillRect(g.x(P.t0 + i * P.dt), mid - mx * half * 0.95, Math.max(1, g.w / ((i1 - i0) / step)), Math.max(1, (mx - mn) * half * 0.95));
   }
 }
 function drawTimes(g) {   // the times set for the piece

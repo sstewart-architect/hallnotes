@@ -10,6 +10,9 @@
   **Repair this box** to add a Room clamp repair working only there; the music outside the box is left alone. Every
   repair shows on the spectrogram as a box with its number, and its edges can be dragged: left and right for its times,
   top and bottom for its Range. (#65)
+- **Stereo waveform.** Tick **Stereo** above the waveform to see the left channel above and the right below, for
+  a noise nearer one microphone or a difference in level. Off at first, remembered for every recording; repairs still
+  work on both channels.
 - **Short selections can be heard.** Hear what was removed and Render preview widen a selection shorter than a second
   (a box around a beep is often under the 0.2 s they need) to a second around its middle, instead of an error.
 

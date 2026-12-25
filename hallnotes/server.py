@@ -371,6 +371,7 @@ def _ui_path():
 class UiReq(BaseModel):
     hide_steps: bool = False
     hide_spectrogram: bool = False
+    stereo_wave: bool = False
 
 
 class PrefsReq(BaseModel):
@@ -713,13 +714,7 @@ def api_peaks(path: str, a: float, b: float, n: int = 2000):
     sr = sf.info(str(src)).samplerate
     i0, i1 = max(0, int(a * sr)), max(0, int(b * sr))
     y, _ = sf.read(str(src), start=i0, stop=i1, dtype="float32", always_2d=True)
-    mono = y.mean(1)
-    n = max(1, min(int(n), 20000, len(mono)))
-    blk = max(1, len(mono) // n)
-    nb = len(mono) // blk
-    m = mono[:nb * blk].reshape(nb, blk) if nb else np.zeros((0, 1), "float32")
-    return {"t0": i0 / sr, "dt": blk / sr, "min": np.round(m.min(1), 4).tolist() if nb else [],
-            "max": np.round(m.max(1), 4).tolist() if nb else []}
+    return analysis.peaks(y, sr, max(1, min(int(n), 20000, len(y))), t0=i0 / sr)
 
 
 class RangeReq(BaseModel):
