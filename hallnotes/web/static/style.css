@@ -86,6 +86,9 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 20px; pa
 .left { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; }
 .right { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow: auto; padding-top: 4px; }
+/* Room below the last repair card, so a new one (even the last) can be scrolled to the top of the panel (app.js
+   showNewRepair). Not needed when the panel sits under the waveform in a narrow window. */
+.right #tab-repairs { padding-bottom: calc(100vh - 360px); }
 
 h2 {
   font: 400 21px/1.2 var(--serif); letter-spacing: 0.04em; color: var(--accent);
@@ -259,6 +262,7 @@ tr.hl td { background: var(--accent-wash); }
 @media (max-width: 1100px) {
   main { grid-template-columns: 1fr; }
   .right { position: static; max-height: none; }
+  .right #tab-repairs { padding-bottom: 0; }
   #file { min-width: 0; flex: 1; }
 }
 @media (max-width: 640px) {

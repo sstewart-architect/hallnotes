@@ -13,6 +13,8 @@
 - **Stereo waveform.** Tick **Stereo** above the waveform to see the left channel above and the right below, for
   a noise nearer one microphone or a difference in level. Off at first, remembered for every recording; repairs still
   work on both channels.
+- **A new repair is shown at once.** Adding a repair (Add repair here, Repair this box, or from the Noises tab) opens
+  the Repairs tab with its card at the top of the panel, lit up, and its region drawn stronger on the waveform.
 - **Short selections can be heard.** Hear what was removed and Render preview widen a selection shorter than a second
   (a box around a beep is often under the 0.2 s they need) to a second around its middle, instead of an error.
 
