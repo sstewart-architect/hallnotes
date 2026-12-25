@@ -34,6 +34,9 @@ Where it is heading:
       [@sunxiuguo](https://github.com/sunxiuguo) ([#37](https://github.com/sstewart-architect/hallnotes/issues/37))
 - [x] 0.7.3: repairs numbered on their cards and the waveform; Range only to hear a repair's range; the demo's
       keep time as a setting
+- [x] 0.7.4: a spectrogram lane under the waveform ([#8](https://github.com/sstewart-architect/hallnotes/issues/8));
+      repair a box drawn on it ([#65](https://github.com/sstewart-architect/hallnotes/issues/65)); a Stereo waveform;
+      a new repair shown at once; short selections can be heard
 
 ## 0.6
 - [x] Drag the edges of repairs and of the noise sample on the waveform
@@ -98,7 +101,6 @@ Where it is heading:
 ## Next
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls) ([#5](https://github.com/sstewart-architect/hallnotes/issues/5))
 - [ ] Performer credits for the showcase clips
-- [ ] A spectrogram lane under the waveform ([#8](https://github.com/sstewart-architect/hallnotes/issues/8))
 - [ ] Drag the music start, music end and applause duck lines on the waveform, as for repairs and the noise sample ([#34](https://github.com/sstewart-architect/hallnotes/issues/34))
 - [ ] Undo and redo for settings ([#35](https://github.com/sstewart-architect/hallnotes/issues/35))
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
@@ -106,7 +108,6 @@ Where it is heading:
 - [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
 - [ ] Loudness and true-peak meters while playing
 - [ ] Repairs: find more noises like one you marked ([#64](https://github.com/sstewart-architect/hallnotes/issues/64))
-- [ ] Repairs: spectral selection, a box on the spectrogram ([#65](https://github.com/sstewart-architect/hallnotes/issues/65), after [#8](https://github.com/sstewart-architect/hallnotes/issues/8))
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027; then build the Intel DMG on an Intel Mac)
