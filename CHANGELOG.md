@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## [0.7.5](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.5) · 2026-12-25
+
+Adds undo and redo, so trying a setting or a repair is always safe to take back.
 
 - **Undo and redo.** ⌘Z / Ctrl+Z undoes the last change to the piece (a setting, the EQ, a repair added, changed or
   deleted, an edge dragged, a time, the noise sample, a recommendation, a sound profile) and ⇧⌘Z / Ctrl+Y redoes it;
   **Undo** and **Redo** at the top do the same and say what they will change. A slider dragged counts as one change.
   Up to 100 changes, for this session. (#35)
+
+**Mastering output.** Identical with the same settings.
 
 ## [0.7.4](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.4) · 2026-12-25
 
