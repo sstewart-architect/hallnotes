@@ -37,6 +37,7 @@ Where it is heading:
 - [x] 0.7.4: a spectrogram lane under the waveform ([#8](https://github.com/sstewart-architect/hallnotes/issues/8));
       repair a box drawn on it ([#65](https://github.com/sstewart-architect/hallnotes/issues/65)); a Stereo waveform;
       a new repair shown at once; short selections can be heard
+- [x] 0.7.5: undo and redo ([#35](https://github.com/sstewart-architect/hallnotes/issues/35))
 
 ## 0.6
 - [x] Drag the edges of repairs and of the noise sample on the waveform
@@ -102,7 +103,6 @@ Where it is heading:
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls) ([#5](https://github.com/sstewart-architect/hallnotes/issues/5))
 - [ ] Performer credits for the showcase clips
 - [ ] Drag the music start, music end and applause duck lines on the waveform, as for repairs and the noise sample ([#34](https://github.com/sstewart-architect/hallnotes/issues/34))
-- [ ] Undo and redo for settings ([#35](https://github.com/sstewart-architect/hallnotes/issues/35))
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
