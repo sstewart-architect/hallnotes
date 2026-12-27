@@ -34,7 +34,7 @@ from .recommend import recommend
 # The settings that make up "the sound" of a concert, shared by every recording in a batch. The opening reduction is
 # handled separately in read_sound, because only its strength is shared, not its times.
 SOUND_KEYS = (
-    "target_lufs", "ceiling_db", "reverb_wet_db", "reverb_rt60", "air_db",
+    "target_lufs", "ceiling_db", "reverb_wet_db", "reverb_hall", "reverb_rt60", "air_db",
     "widen_db", "denoise", "ride", "compress", "low_cut_hz", "eq",
 )
 

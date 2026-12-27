@@ -194,6 +194,8 @@ def tidy(now=None):
 def _tidy_forever():
     while True:
         time.sleep(min(300, max(30, IDLE_S // 5)))   # often enough that a short keep time is kept to
+        if STATE.get("dir") is None:   # the demo was stopped (as the tests do): nothing to tidy
+            continue
         try:
             tidy()
         except OSError:

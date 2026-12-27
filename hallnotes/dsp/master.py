@@ -12,7 +12,7 @@ processed samples, some with a number for the report. pipeline._prelimit() and r
 the loudness gain goes between ride and limit:
   fades       fade in, fade out, and turning the applause down
   eq          a low cut and a list of bands (the EQ tab), flat (skipped) by default
-  reverb      the synthetic hall (hall_ir)
+  reverb      the synthetic hall (hall_ir, one of HALLS)
   compress    off by default
   air_shelf   brightness
   widen       stereo width
@@ -24,7 +24,8 @@ A level in dB is 20 log10(amplitude). "Attack" is how fast a level control react
 fast it lets go again, both as time constants: after that time it has gone 63% of the way.
 
 Known limits, for anyone looking for something to improve:
-  - The hall is made of shaped noise, not measured in a real one, and is the same for every piece apart from its length.
+  - The hall is a model (echoes of a shoebox room, then shaped noise), not measured in a real one: real halls have
+    balconies, curved walls and seats that scatter the sound in ways a box doesn't.
   - The limiter finds peaks between samples at 4x oversampling, but applies its gain at the original rate, so a true peak
     can end up a little over the ceiling. The report measures the result.
   - The level controls work on both channels together, so a loud instrument on one side turns both down. That keeps the
@@ -34,43 +35,130 @@ Changing this file? If the sound is meant to stay the same, run the null test (s
 see "Changes to the sound" in CONTRIBUTING.md.
 """
 import numpy as np
-from scipy.signal import butter, sosfiltfilt, sosfilt, oaconvolve, resample_poly
+from scipy.signal import butter, istft, sosfiltfilt, sosfilt, oaconvolve, resample_poly
 from scipy.ndimage import minimum_filter1d, uniform_filter1d
 
 
-def hall_ir(sr, rt60=2.1, predelay=0.022, length=3.2, seed=7):
-    """The sound of a synthetic hall: what you would hear in it after a single clap. Returns (samples, 2).
+# The halls to choose from (Settings > Reverb > Hall). Each is a shoebox room, a decay time and how the decay changes with
+# pitch. The decay times span a chamber hall to a stone church and are design choices. How the decay changes with pitch
+# follows eight measured rooms (tools/room_eval.py): bass 1.05 to 1.3 x the middle, 4 kHz 0.75 to 0.94 x, 8 kHz 0.53 to
+# 0.73 x.
+#   label    what Settings shows
+#   rt60     seconds for the hall to fall 60 dB at middle pitches (500 Hz to 2 kHz); the RT60 box overrides it
+#   size     length, width and height in metres: they place the early echoes and set when they merge into the wash
+#   bass     the decay time below 200 Hz, as a multiple of rt60 (low sounds last longer in most halls)
+#   hi4/hi8  the decay time at 4 kHz and at 8 kHz and above, as multiples of rt60 (air and people soak up the highs)
+HALLS = {
+    "small":   dict(label="Small hall",   rt60=1.4, size=(18, 12, 8),  bass=1.10, hi4=0.88, hi8=0.68),
+    "concert": dict(label="Concert hall", rt60=2.0, size=(40, 25, 15), bass=1.15, hi4=0.85, hi8=0.62),
+    "large":   dict(label="Large hall",   rt60=2.6, size=(55, 32, 20), bass=1.20, hi4=0.82, hi8=0.60),
+    "church":  dict(label="Church",       rt60=3.5, size=(60, 22, 25), bass=1.30, hi4=0.76, hi8=0.55),
+}
+DEFAULT_HALL = "concert"
+SOUND_SPEED = 343.0   # m/s, in air at about 20 degrees C
 
-    In plain words: a clap in a hall gives a few separate echoes from the nearest walls, then a smooth wash that dies
-    away, the high sounds first, because air and people soak them up.
 
-    Technically: a stereo impulse response, as the sum of
-      the tail     Gaussian noise in four bands, each falling by 60 dB in its own time: rt60 x 1.15 (below 250 Hz), x 1
-                   (to 2 kHz), x 0.75 (to 6 kHz) and x 0.45 (above). It rises with a 25 ms time constant, so that it
-                   doesn't start with a click
-      the echoes   seven early reflections from 11 to 68 ms, with random signs and slightly different times left and
-                   right, at 0.6 of the tail's RMS amplitude
-    after predelay seconds of nothing, which keeps the direct sound clear. The channels use different noise, so the hall
-    sounds wide. The whole is scaled to unit energy. The seed is fixed: the same settings always give the same hall.
+def _hall(hall):
+    """The settings of a hall by name; an unknown name is refused, so a typing mistake in a settings file is noticed."""
+    if hall not in HALLS:
+        raise ValueError(f"unknown hall {hall!r}: choose one of {', '.join(HALLS)}")
+    return HALLS[hall]
+
+
+def _decay_times(f, rt60, bass, hi4, hi8):
+    """The hall's decay time at each frequency f (Hz), in seconds: rt60 x bass up to 200 Hz, rt60 from 500 Hz to 2 kHz,
+    rt60 x hi4 at 4 kHz, rt60 x hi8 at 8 kHz and 0.8 of that at 20 kHz, joined by straight lines on a log-frequency
+    scale, so the colour of the tail changes smoothly with pitch instead of in steps."""
+    hz = [20, 200, 500, 2000, 4000, 8000, 20000]
+    rt = [rt60 * bass, rt60 * bass, rt60, rt60, rt60 * hi4, rt60 * hi8, rt60 * hi8 * 0.8]
+    return np.interp(np.log(np.maximum(f, 20)), np.log(hz), rt)
+
+
+def _early_echoes(sr, n, size, rt60, t_end, rng):
+    """The first echoes of a shoebox room, for two microphones 30 cm apart. Returns (n, 2) samples.
+
+    In plain words: the separate echoes you hear first in a hall, from the floor, the side walls and the ceiling, then
+    echoes of echoes, more and more of them each moment, until they blur into one wash.
+
+    Technically: the image-source method (Allen and Berkley, 1979) for a room of size (L, W, H) metres, the player at
+    (0.15 L, W/2, 1.5 m) and the microphones at (0.45 L, W/2 -/+ 0.15 m, 2 m). Each image is an impulse at its delay
+    after the direct sound, (r - r0) / c, with amplitude (r0 / r) * beta^k, k being its number of wall reflections and
+    beta = sqrt(1 - alpha) from Sabine's formula alpha = 0.161 V / (S rt60), so the echoes die away at the hall's own
+    rate. The direct sound itself is left out: it is the dry recording. Each image has one random sign, the same at
+    both microphones (it is the same reflection). Images arriving later than t_end are left out.
     """
+    L, W, H = size
+    V, S = L * W * H, 2 * (L * W + L * H + W * H)
+    beta = np.sqrt(1 - min(0.161 * V / (S * rt60), 0.9))
+    src = np.array([0.15 * L, 0.5 * W, 1.5])
+    reach = SOUND_SPEED * t_end + 2 * L
+    m = [np.arange(-int(reach / d) - 1, int(reach / d) + 2) for d in size]
+    nx, ny, nz, px, py, pz = (a.ravel() for a in np.meshgrid(*m, (0, 1), (0, 1), (0, 1), indexing="ij"))
+    img = np.stack([(1 - 2 * px) * src[0] + 2 * nx * L, (1 - 2 * py) * src[1] + 2 * ny * W,
+                    (1 - 2 * pz) * src[2] + 2 * nz * H], 1)
+    hits = np.abs(2 * nx - px) + np.abs(2 * ny - py) + np.abs(2 * nz - pz)
+    sign = np.where(rng.random(len(hits)) > 0.5, 1.0, -1.0)
+    out = np.zeros((n, 2))
+    for ch, dy in enumerate((-0.15, 0.15)):
+        mic = np.array([0.45 * L, 0.5 * W + dy, 2.0])
+        r0 = np.linalg.norm(src - mic)
+        r = np.linalg.norm(img - mic, axis=1)
+        k = ((r - r0) / SOUND_SPEED * sr).astype(int)
+        keep = (hits > 0) & (k > 0) & (k < min(n, int(t_end * sr)))
+        np.add.at(out[:, ch], k[keep], (beta ** hits * r0 / r * sign)[keep])
+    return out
+
+
+def hall_ir(sr, hall=DEFAULT_HALL, rt60=None, seed=7):
+    """The sound of a hall: what you would hear in it after a single clap, without the clap itself. Returns (samples, 2).
+
+    In plain words: a clap in a hall gives a few separate echoes from the nearest surfaces, then more and more of them,
+    until they merge into a smooth wash that dies away, the high sounds first, because air and people soak them up. Low
+    sounds reach both ears almost alike (their waves are longer than a head), higher ones differently, which is what makes
+    a hall sound wide while its bass stays centred.
+
+    Technically: a stereo impulse response, the sum of
+      the echoes   _early_echoes for the hall's size, up to 1.3 x the mixing time, then faded out over its last 0.3, through a
+                   first-order 9 kHz low pass (air soaks up the highs of each bounce)
+      the wash     noise shaped in time and frequency in a short-time Fourier transform (1024-point frames, a quarter
+                   apart): each frequency's amplitude falls by 60 dB in its own decay time (_decay_times). The channels
+                   share their noise fully below 150 Hz and not at all above 500 Hz, mixed between, so the interchannel
+                   coherence of the tail is about 1 in the bass and near 0 above. It rises in amplitude in proportion to
+                   time from the first echo to the mixing time (so its energy grows as time squared, as the density of
+                   echoes does in a real room) and is set to the echoes' level just before the mixing time.
+    The mixing time, when the echoes merge into the wash, is taken as sqrt(V) milliseconds for a volume of V cubic metres
+    (a usual estimate). The length is 1.1 x the longest decay time + 0.1 s, so the tail isn't cut off. The whole is
+    scaled to unit energy. The seed is fixed: the same hall always sounds the same.
+      hall   a name in HALLS
+      rt60   the decay time at middle pitches in seconds; None = the hall's own. The other pitches scale with it.
+    Measured on the four halls (decay from -5 to -25 dB, octave bands): within about 15% of rt60 from 500 Hz to 2 kHz,
+    a little short, because the early echoes fall faster than the wash.
+    """
+    p = _hall(hall)
+    rt60 = float(rt60 or p["rt60"])
     rng = np.random.default_rng(seed)
-    n = int(length * sr)
-    t = np.arange(n) / sr
-    bands = [(20, 250, rt60 * 1.15), (250, 2000, rt60), (2000, 6000, rt60 * 0.75), (6000, 20000, rt60 * 0.45)]
-    ir = np.zeros((n, 2))
+    L, W, H = p["size"]
+    t_mix = np.sqrt(L * W * H) / 1000.0
+    n = int((rt60 * max(p["bass"], 1.0) * 1.1 + 0.1) * sr)
+    nper, hop = 1024, 256
+    f = np.fft.rfftfreq(nper, 1 / sr)
+    t = np.arange(n // hop + 4) * hop / sr
+    env = np.exp(-6.9078 * t[None, :] / _decay_times(f, rt60, p["bass"], p["hi4"], p["hi8"])[:, None])
+    alike = np.clip((500 - f) / 350, 0, 1)[:, None]
+    noise = lambda: rng.standard_normal(env.shape) + 1j * rng.standard_normal(env.shape)
+    common = noise()
+    wash = np.zeros((n, 2))
     for ch in range(2):
-        tail = np.zeros(n)
-        for lo, hi, rt in bands:
-            sos = butter(4, [lo, min(hi, sr / 2 - 100)], "band", fs=sr, output="sos")
-            tail += sosfilt(sos, rng.standard_normal(n)) * np.exp(-6.9078 * t / rt)
-        tail *= 1 - np.exp(-t / 0.025)
-        er = np.zeros(n)
-        for d, g in [(0.011, 0.5), (0.019, 0.4), (0.027, 0.35), (0.034, 0.3), (0.043, 0.25), (0.055, 0.2), (0.068, 0.16)]:
-            dd = d * (1 + 0.08 * (ch * 2 - 1) * rng.random())
-            er[int(dd * sr)] += g * (1 if rng.random() > .5 else -1)
-        xx = 0.6 * er / np.sqrt((er ** 2).sum()) + tail / np.sqrt((tail ** 2).sum())
-        pd = int(predelay * sr)
-        ir[pd:, ch] = xx[:n - pd]
+        _, y = istft(env * (alike * common + np.sqrt(1 - alike ** 2) * noise()), fs=sr, nperseg=nper, noverlap=nper - hop)
+        wash[:, ch] = y[:n]
+    tt = np.arange(n) / sr
+    er = _early_echoes(sr, n, p["size"], rt60, 1.3 * t_mix, rng)
+    er = sosfilt(butter(1, min(9000, 0.45 * sr), "low", fs=sr, output="sos"), er, axis=0)
+    near = (tt > 0.7 * t_mix) & (tt < t_mix)
+    wash *= np.sqrt((er[near] ** 2).mean() / max((wash[near] ** 2).mean(), 1e-30))
+    first = max(np.argmax(np.abs(er).sum(1) > 0) / sr, 0.005)
+    wash *= np.clip((tt - first) / (t_mix - first), 0, 1)[:, None]
+    ir = er * np.clip((1.3 * t_mix - tt) / (0.3 * t_mix), 0, 1)[:, None] + wash
     return ir / np.sqrt((ir ** 2).sum(0).mean())
 
 
@@ -96,21 +184,20 @@ def fades(x, sr, fade_in=1.0, fade_out=None, duck=None):
     return x * g[:, None]
 
 
-def reverb(x, sr, wet_db, music, tail=3.0, rt60=2.1):
+def reverb(x, sr, wet_db, music, hall=DEFAULT_HALL, rt60=None):
     """Add a synthetic hall; nothing below 180 Hz feeds it.
 
     In plain words: places the recording in a hall. The low notes are kept out of it, so the bass stays clear. The amount is
     set by comparing the hall's sound with the music itself, so it comes out the same for a soft recording as for a loud
-    one.
+    one. Silence is added at the end, as long as the hall needs to ring out.
 
-    Technically: convolution with hall_ir. Each side gets 85% of its own channel and 15% of the other. The input goes
-    through a 180 Hz high pass, run forwards and backwards so that its phase isn't shifted.
+    Technically: convolution with hall_ir(sr, hall, rt60). Each side gets 85% of its own channel and 15% of the other.
+    The input goes through a 180 Hz high pass, run forwards and backwards so that its phase isn't shifted.
       wet_db   the RMS level of the hall relative to the dry sound, over the `music` (start, end) window in seconds:
                -12 is 'more', -17 is 'slight'
-      tail     seconds of silence added at the end for the hall to ring out in
     """
-    ir = hall_ir(sr, rt60=rt60)
-    x = np.vstack([x, np.zeros((int(tail * sr), 2))])
+    ir = hall_ir(sr, hall, rt60)
+    x = np.vstack([x, np.zeros((len(ir), 2))])
     src = sosfiltfilt(butter(2, 180, "high", fs=sr, output="sos"), x, axis=0)
     wet = np.zeros_like(x)
     for c in range(2):

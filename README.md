@@ -273,7 +273,9 @@ only re-runs stage 3: about 15–20 seconds for a 4-minute piece.
   then skipped entirely. While anything plays, a change is heard at once (the same filters in the browser, level-matched, with **Bypass**); live it comes after
   the hall and limiter, so render to hear it exactly. A 40 Hz low cut is
   suggested when the sound below 40 Hz during the music is more than -30 dB against the music's total (a preference).
-- **Reverb** is a synthetic hall (RT60 2.1 s, 22 ms predelay). Nothing below 180 Hz feeds it.
+- **Reverb** is a synthetic hall: early echoes of a shoebox room, then a wash whose highs die away first and whose bass
+  stays centred. Four to choose from (Small hall 1.4 s, Concert hall 2.0 s, Large hall 2.6 s, Church 3.5 s); the one whose
+  decay is nearest the recording's own room is suggested, with how sure the measurement is. Nothing below 180 Hz feeds it.
 - **No compression by default**, because it lifts the room noise in quiet passages. A downward-only "ride"
   can lower the climaxes while leaving quiet passages untouched.
 

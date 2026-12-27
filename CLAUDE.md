@@ -41,6 +41,9 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
 - `tools/repair_eval.py` scores each repair preset against the approved hand-made repairs (residual left above the
   surroundings, music cut). Run it after touching `PRESETS`, `AGGRESSIVE` or `decough`; change a preset only if no
   case of its kind gets worse. It measures levels, not artifacts, so listen too.
+- `tools/room_eval.py` checks `analysis.room_decay` and the synthetic halls against eight rooms measured in open
+  datasets (CC BY impulse responses on Zenodo, Aalto's anechoic orchestra), downloaded once into a cache. Run it after
+  touching `room_decay` or `ROOM_DECAY`; unlike the other evaluations it needs no private recordings.
 - `tools/make_icon.py` draws the app icon (packaging/hallnotes.icns): the tab icon's bronze Georgia "H".
 - `tools/make_showcase.py` builds 5 s before/after MP3 pairs + docs/samples/SAMPLES.md from a project JSON.
 - `private/` is gitignored: Scott's real piece configs (`private/configs/*.hallnotes.json`), his mastering playbook

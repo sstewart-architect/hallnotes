@@ -28,6 +28,7 @@ How it fits together:
   analyze              everything, as one dict; each measurement below adds its part
   frame_features, level_db                      the notes on each moment
   _room, _lowpass_hz, _clipping, ...            the state of the recording
+  room_decay           how long the hall the recording was made in takes to die away
   find_structure       applause and music: _find_applause, then _find_music
   noise_candidates     possible noises: find the events, describe and score each, merge, keep the likeliest
 
@@ -40,13 +41,15 @@ Known limits, for anyone looking for something to improve:
   - Noises are compared with the median of the second around them, so one that lasts longer than about half a second
     raises its own reference and stands out less.
   - Features come from the mono mix, so a sound that is opposite in the two channels is partly hidden.
+  - room_decay needs notes that stop and leave the hall ringing. Sustained music (voice, winds, organ) gives few such
+    moments, and in a long room (a church) the sound rarely falls far enough between notes, so it reads short there.
 
 Changing this file? Run tools/noise_eval.py before and after, and compare the music start and end on recordings you know.
 """
 import numpy as np
 import soundfile as sf
-from scipy.signal import stft, welch
-from scipy.ndimage import median_filter, uniform_filter1d
+from scipy.signal import butter, sosfilt, stft, welch
+from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 
 from . import measure
 from .pipeline import load
@@ -428,6 +431,75 @@ def music_spectrum(x, sr, start, end):
     return {"hz": [int(round(c)) for c in cen], "db": np.round(L - L.max(), 1).tolist()}
 
 
+# How room_decay measures the hall's decay, and how its reading is corrected.
+#   bands     the octave bands it measures in, Hz
+#   win_s     each fall is measured over this long
+#   below_db  only falls that start this many dB under the loudest moment of the look_s seconds before (the late part
+#             of a fall, after the note's own sound has stopped, which is the hall's)
+#   floor_db  and stay this many dB above the quietest moments (the room noise)
+#   rise_db   no frame may rise by more than this (a new note)
+#   min_dbs   only falls steeper than this many dB per second
+#   r2        and this straight (the share of the level's variation a straight line explains)
+# Checked with tools/room_eval.py: anechoic orchestra recordings played through eight measured rooms from open datasets
+# (a 1.0 s theatre to a 3.8 s church), at the rooms' own seats and with the direct sound 10 dB stronger, as close
+# microphones give. Where 30 or more falls were found, the reading was 1.00 of the room's true decay (its T30 from 500
+# Hz to 2 kHz) in the median, and between 0.70 and 1.27 of it in 8 cases out of 10. A long room reads short: the church
+# read 1.4 to 1.9 s, from fewer than 100 falls.
+ROOM_DECAY = dict(bands=(500, 1000, 2000), win_s=0.3, look_s=2.0, below_db=12.0, floor_db=6.0, rise_db=1.5, min_dbs=8.0,
+                  r2=0.9)
+
+
+def room_decay(x, sr, start, end):
+    """How long the hall the recording was made in takes to die away (its reverberation time, RT60).
+
+    In plain words: when a note stops, what you hear next is the hall: its sound fades at a rate set by the room, the
+    same for every note. This finds moments where the sound is fading steadily after a note, measures how fast, and
+    takes the typical rate. Close microphones and music without rests give few such moments, so the answer comes with
+    how many were found and whether the pitches agree, for recommend.py to say how sure it is.
+
+    Technically: the mono mix from start to 3 s after end, filtered in each octave band of ROOM_DECAY["bands"] (third-
+    order Butterworth band passes), as 10 ms frame levels in dB (smoothed over 3 frames). In every window of win_s the
+    level is fitted with a straight line; the window counts as a fall when it starts below_db under the loudest frame of
+    the look_s before it, stays floor_db above the 5th percentile of the levels, rises by no more than rise_db from one
+    frame to the next, falls faster than min_dbs, and the fit's R^2 is above r2. Each fall's slope s (dB/s) gives a
+    decay time -60 / s. Returns
+      rt60_s      the median over all falls (None with no falls); see ROOM_DECAY for how close it comes
+      falls       how many falls were found
+      bands       for each band: [falls, median decay in s or None]
+    """
+    P = ROOM_DECAY
+    a, b = int(max(0.0, start) * sr), min(len(x), int((end + 3.0) * sr))
+    y = (x[a:b].mean(axis=1) if x.ndim > 1 else x[a:b]).astype(np.float32)
+    hop = int(sr * HOP_S)
+    w = int(P["win_s"] / HOP_S)
+    tc = np.arange(w) * HOP_S
+    tc -= tc.mean()
+    every, bands = [], {}
+    for fc in P["bands"]:
+        hi = min(fc * 2 ** 0.5, 0.45 * sr)
+        yb = sosfilt(butter(3, [fc / 2 ** 0.5, hi], "band", fs=sr, output="sos"), y)
+        nb = len(yb) // hop
+        if nb < 2 * w:
+            bands[fc] = [0, None]
+            continue
+        L = _db(uniform_filter1d((yb[:nb * hop].reshape(nb, hop).astype(np.float64) ** 2).mean(1), 3))
+        floor = np.percentile(L, 5)
+        before = int(P["look_s"] / HOP_S)
+        loudest = maximum_filter1d(L, before, origin=before // 2 - 1)   # the loudest of the look_s before each frame
+        W = np.lib.stride_tricks.sliding_window_view(L, w)
+        mean = W.mean(1)
+        slope = ((W - mean[:, None]) @ tc) / (tc ** 2).sum()
+        resid = W - mean[:, None] - slope[:, None] * tc
+        r2 = 1 - (resid ** 2).sum(1) / np.maximum(((W - mean[:, None]) ** 2).sum(1), 1e-9)
+        ok = ((W[:, 0] <= loudest[:len(W)] - P["below_db"]) & (W.min(1) >= floor + P["floor_db"])
+              & (np.diff(W, axis=1).max(1) <= P["rise_db"]) & (slope < -P["min_dbs"]) & (r2 > P["r2"]))
+        s = slope[ok]
+        every.extend(s.tolist())
+        bands[fc] = [int(len(s)), round(float(-60 / np.median(s)), 2) if len(s) else None]
+    rt = round(float(-60 / np.median(every)), 2) if every else None
+    return {"rt60_s": rt, "falls": len(every), "bands": bands}
+
+
 def analyze(path, max_candidates=15):
     """Measure a recording. Returns a dict of numbers, times (seconds in the recording) and noise candidates, which the
     Analysis tab shows and recommend.py reads. Nothing is changed or written.
@@ -452,6 +524,7 @@ def analyze(path, max_candidates=15):
     res.update(_structure_report(x, sr, lv, start, end, applause, res, dur))
     res["sub40_in_music_db"] = _sub40_in_music(F, start, end)
     res["music_spectrum"] = music_spectrum(x, sr, start, end)
+    res["room_decay"] = room_decay(x, sr, start, end)
     res["room_at_target_dbfs"] = None  # filled by recommend() with the chosen target
 
     every = noise_candidates(x, sr, F, lv, start, end, _frames_in(applause, len(lv)), None)

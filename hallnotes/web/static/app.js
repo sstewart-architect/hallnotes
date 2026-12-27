@@ -97,6 +97,7 @@ async function init() {
   S.presets = info.repair_presets;
   S.repairValues = info.repair_values;   // what Adjust starts from (server._repair_values)
   S.repairSaved = info.repair_saved || {};
+  S.halls = info.halls || {};   // the halls to choose from (dsp/master.HALLS): label and decay time
   S.eqInfo = info.eq;   // the bands a piece starts with in the EQ tab (dsp/master.EQ_BANDS)   // your repair presets (Adjust > Save as repair preset…)
   S.defaults = info.defaults || {};
   S.demo = info.demo;   // the demo (server --demo): one recording, nothing saved for everyone; null in the app
@@ -379,12 +380,13 @@ function markAt(kind) {
 const NAMES = { trim: "Cut the head", fade_in: "Fade in", noise_region: "Noise sample", denoise: "Room reduction",
   opening: "Opening reduction", widen_db: "Stereo width", reverb_wet_db: "Reverb", air_db: "Air EQ", compress: "Compression",
   target_lufs: "Loudness", duck: "Applause duck", fade_out: "Fade out", music: "Music span", ride: "Downward ride",
-  low_cut_hz: "Low cut" };
+  low_cut_hz: "Low cut", reverb_hall: "Hall" };
 const TIMES = { trim: [0, 1], music: [0, 1], duck: [0, 1], fade_out: [0, 1], noise_region: [0, 1] };
 function valStr(v, setting) {
   if (v === null) return "off";
   if (setting === "duck" && Array.isArray(v)) return `${fmt(v[1])}, ${v[2]} dB`;
   if (setting === "low_cut_hz") return `${v} Hz`;
+  if (setting === "reverb_hall") return (S.halls[v] || {}).label || String(v);
   if (Array.isArray(v) && TIMES[setting]) return v.slice(0, 2).map((x) => (x == null ? "end" : fmt(x))).join(" – ") + (v.length > 2 ? `, ${v[2]} dB` : "");
   if (setting === "opening" && v && typeof v === "object")
     return `over ${v.over_db} dB, ends at ${fmt(v.end)}`;
@@ -575,8 +577,10 @@ const HELP = {
     "notes suffer). It blends back to normal reduction over the 2 s after it ends (the blue dashed line), which you set " +
     "under This piece > Start and end.",
   "Reverb": "Adds a synthetic concert hall to a dry room. Slight is -17 dB and more is -12 dB of hall relative to the direct sound, " +
-    "measured over the music span. Nothing below 180 Hz feeds it, so the bass stays clear. RT60 is how long the hall takes to " +
-    "die away (60 dB quieter), 2.1 s by default.",
+    "measured over the music span. Nothing below 180 Hz feeds it, so the bass stays clear.",
+  "Hall": "The hall the reverb puts the music in. Small hall suits solo and chamber music, Concert hall most concerts, Large " +
+    "hall an orchestra or choir, Church a long, dark stone space. The suggestion matches the recording's own room. RT60 is how " +
+    "long the hall takes to die away (60 dB quieter) at middle pitches; leave it empty for the hall's own.",
   "Air shelf 10 kHz": "Raises everything above about 10 kHz by this many dB, for the openness distant microphones lose. 0 is off.",
   "Width (side)": "Widens a narrow, near-mono recording: the difference between left and right (the side) is raised by this many dB " +
     "above 150 Hz, so the bass stays centred. 0 is off. Use it only when the recording sounds mono.",
@@ -625,7 +629,10 @@ function renderSettings() {
     c.opening ? field("", h("span", { class: "muted" }, "over"), num(c.opening, "over_db", null, 0.5), h("span", { class: "muted" }, "dB")) : null,
     field("Reverb", h("select", { onchange: (e) => { c.reverb_wet_db = { off: null, slight: -17, more: -12, custom: customReverb(c.reverb_wet_db) }[e.target.value]; renderSettings(); } },
       ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
-      rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null, h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: "2.1" })),
+      rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null),
+    field("Hall", h("select", { onchange: (e) => { c.reverb_hall = e.target.value; renderSettings(); } },
+      ...Object.entries(S.halls).map(([k, v]) => h("option", { value: k, selected: k === (c.reverb_hall || "concert") }, `${v.label} (${v.rt60} s)`))),
+      h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: String((S.halls[c.reverb_hall || "concert"] || {}).rt60 || "") })),
     field("Air shelf 10 kHz", num(c, "air_db", null, 0.5), h("span", { class: "muted" }, "dB")),
     field("Width (side)", num(c, "widen_db", null, 0.5), h("span", { class: "muted" }, "dB above 150 Hz")),
     field("Downward ride", toggle("on (keeps quiet parts, lowers peaks)", !!c.ride, (on) => c.ride = on ? keptOr("ride", { thr_db: -26, ratio: 1.8 }) : null)),

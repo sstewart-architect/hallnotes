@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **A more natural hall, and four to choose from** (#101). The synthetic reverb now starts with the early echoes of a
+  room of the hall's size, which thicken gradually into the wash; its highs fade smoothly; its bass is nearly the same in
+  both channels (centred, as in a real hall) while its higher sounds differ (wide); and its length follows its decay
+  time, so a long tail is never cut off. Settings > **Hall**: Small hall (1.4 s), Concert hall (2.0 s, the default),
+  Large hall (2.6 s) and Church (3.5 s); RT60 still overrides the decay time.
+- **A hall matched to the recording.** The analysis measures how long the recording's own room takes to die away, from
+  the moments where a note fades out, and suggests the hall nearest to it, saying how sure it is ("fairly sure", "less
+  sure", or not measured, then Concert hall). Close microphones and music without rests give few such moments.
+
+**Mastering output.** Different with reverb on: the hall is new (Concert hall replaces the old 2.1 s hall).
+
 ## [0.7.5](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.5) · 2026-12-25
 
 Adds undo and redo, so trying a setting or a repair is always safe to take back.

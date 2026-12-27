@@ -71,7 +71,8 @@ DEFAULTS = {
     "duck": None,             # [t0, t1, dB]
     "music": None,            # [start, end] span used for loudness and reverb level; null = whole file
     "reverb_wet_db": -12,     # null = no reverb
-    "reverb_rt60": 2.1,
+    "reverb_hall": "concert", # one of dsp/master.HALLS: small, concert, large, church
+    "reverb_rt60": None,      # decay time in s at middle pitches; null = the hall's own
     "compress": None,         # {"thr_db": -36, "ratio": 2}
     "ride": None,             # {"thr_db": -26, "ratio": 1.8} downward-only, before loudness
     "air_db": 1.5,
@@ -317,7 +318,7 @@ def _prelimit(c):
     y = M.fades(y, sr, c["fade_in"], sh(c["fade_out"]), sh(c["duck"]))
     y = M.eq(y, sr, c["low_cut_hz"], c["eq"])   # flat: unchanged
     if c["reverb_wet_db"] is not None:
-        y = M.reverb(y, sr, c["reverb_wet_db"], music, rt60=c["reverb_rt60"])
+        y = M.reverb(y, sr, c["reverb_wet_db"], music, c["reverb_hall"] or M.DEFAULT_HALL, c["reverb_rt60"])
     else:
         y = np.vstack([y, np.zeros((int(.5 * sr), 2))])
     gr = 0.0
