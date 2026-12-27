@@ -698,3 +698,20 @@ def test_undo_and_redo_take_back_and_put_back_changes(app):
     assert p.locator("#btn-redo").is_disabled()
     app.open()                                         # opening a recording starts a new history
     assert p.locator("#btn-undo").is_disabled() and p.locator("#btn-redo").is_disabled()
+
+
+def test_choosing_a_hall(app):
+    """Settings > Hall lists the four halls with their decay times and starts on the suggested one; choosing another is
+    saved for the piece without turning the sound profile into Custom, and the RT60 box shows the hall's own decay."""
+    app.page.click('nav.tabs button[data-tab="settings"]')
+    box = app.page.locator(".sound-box .field", has=app.page.locator("option[value=church]"))
+    hall = box.locator("select")
+    assert hall.locator("option").all_text_contents() == ["Small hall (1.4 s)", "Concert hall (2 s)", "Large hall (2.6 s)",
+                                                          "Church (3.5 s)"]
+    assert hall.input_value() == app.js("S.cfg.reverb_hall")
+    assert app.js("S.recs.find((r) => r.id === 'hall').value") == app.js("S.cfg.reverb_hall")
+    hall.select_option("church")
+    assert app.js("S.cfg.reverb_hall") == "church" and app.js("S.sound.set") == "defaults"
+    rt = box.locator("input")
+    assert rt.get_attribute("placeholder") == "3.5" and rt.input_value() == ""
+    assert app.saved()["settings"]["reverb_hall"] == "church"

@@ -51,6 +51,13 @@ DEFAULT_PREFS = {
     "auto_timing": False,
     "ride": None,                  # {"thr_db": -26, "ratio": 1.8}: downward-only ride, keeps quiet parts, lowers peaks
     "noise_list_first": 15,        # the Noises tab lists this many likeliest noises, and Show more adds as many again
+    # The suggested hall (Settings > Reverb > Hall) matches the recording's own decay. It is "fairly sure" with at least
+    # room_falls_sure measured falls whose pitches agree within room_band_spread (a fraction), "less sure" from
+    # room_falls_least, and below that not measured (Concert hall is suggested). On four approved concert recordings two
+    # had over 200 falls, two had 7 and 25.
+    "room_falls_sure": 100,
+    "room_falls_least": 30,
+    "room_band_spread": 0.25,
 }
 
 # What each preference may hold: the Preferences dialog and PUT /api/prefs accept nothing else.
@@ -74,6 +81,9 @@ PREF_SPEC = {
     "auto_timing": ("bool",),
     "ride": ("ride",),
     "noise_list_first": ("num", 5, 100),
+    "room_falls_sure": ("num", 10, 2000),
+    "room_falls_least": ("num", 1, 1000),
+    "room_band_spread": ("num", 0.05, 1.0),
 }
 
 # Sound presets: named sets of preferences for a kind of sound. In Preferences one fills in the defaults for new

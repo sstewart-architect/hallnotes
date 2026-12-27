@@ -279,6 +279,7 @@ def info():
             "repair_saved": load_repair_presets(_repair_presets_path()),
             "eq": {"bands": master.EQ_BANDS, "tone_066": master.TONE_066_BANDS, "slope": master.EQ_SLOPE, "q": master.EQ_Q,
                    "low_cuts": master.LOW_CUTS},
+            "halls": {k: {"label": v["label"], "rt60": v["rt60"]} for k, v in master.HALLS.items()},
             "defaults": {k: v for k, v in pipeline.DEFAULTS.items() if k != "src"},
             "ui": load_ui(_ui_path())}
 

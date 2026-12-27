@@ -17,7 +17,7 @@ the advice into the settings a new project starts with.
   _start             fade in, and where the music is
   _noise_sample      a moment with only the room
   _room_reduction    how much to turn the room down, and more for a quiet opening
-  _width, _tone, _low_cut, _loudness    stereo, hall, air, dynamics, rumble and level
+  _width, _tone, _hall, _low_cut, _loudness    stereo, reverb, hall, air, dynamics, rumble and level
   _ending            the applause and the last fade
   _noises            how many possible noises there are to listen to
 
@@ -33,6 +33,9 @@ Known limits, for anyone looking for something to improve:
 
 Times are seconds in the RAW recording.
 """
+import math
+
+from .dsp.master import DEFAULT_HALL, HALLS
 from .preferences import DEFAULT_PREFS
 
 # The piece's settings a sound preset sets (Settings > Sound preset)
@@ -73,7 +76,7 @@ def recommend(a, prefs=None):
     sample = _room_only_stretch(a, head)
     a["room_at_target_dbfs"] = _room_at_target(a, P)
     R = [*_check_source(a), *_start(a, P, head, timing), *_noise_sample(sample), *_room_reduction(a, P, sample),
-         *_width(a, P), *_tone(P), *_low_cut(a, P), *_loudness(a, P), *_ending(a, P, timing), *_noises(a)]
+         *_width(a, P), *_tone(P), *_hall(a, P), *_low_cut(a, P), *_loudness(a, P), *_ending(a, P, timing), *_noises(a)]
     return R, _config(a, P, R, sample)
 
 
@@ -102,7 +105,7 @@ def _config(a, P, R, sample):
         "opening": value("opening"),
         "music": [a["music_start"], a["music_end"]] if auto else [0.0, round(a["duration"], 2)],
         "widen_db": value("widen"),
-        "reverb_wet_db": P["reverb_wet_db"], "air_db": P["air_db"], "compress": None,
+        "reverb_wet_db": P["reverb_wet_db"], "reverb_hall": value("hall"), "air_db": P["air_db"], "compress": None,
         "low_cut_hz": value("low_cut"), "eq": [],   # the EQ starts flat; a low cut only if there is rumble
         "ride": dict(P["ride"]) if P["ride"] else None,
         "target_lufs": P["target_lufs"], "ceiling_db": P["ceiling_db"],
@@ -322,6 +325,42 @@ def _low_cut(a, P):
     return [rec("low_cut", "low_cut_hz", None, f"No low cut: little rumble below the music ({why}).", ev, "info")]
 
 
+def _hall(a, P):
+    """Which hall to add: the one whose decay is nearest the recording's own room, always with how sure that is.
+
+    In plain words: added reverb blends best when it dies away at about the rate of the hall the music was played in, so
+    it sounds like more of the same room rather than a second room around the first. The recording's own decay is
+    measured (analysis.room_decay); when there are few clean moments to measure, the advice says it is less sure, and
+    with almost none it suggests Concert hall and says why.
+
+    Technically: the hall in dsp/master.HALLS whose rt60 is nearest the measured rt60_s on a log scale. Sure when at
+    least room_falls_sure falls were found and every band with 20 or more falls has a median within room_band_spread
+    (a fraction) of the overall one, of at least two such bands; less sure from room_falls_least falls; below that, not
+    measured. The card is shown even with no reverb, as the hall to use if you add some.
+    """
+    d = a.get("room_decay") or {}
+    rt, n = d.get("rt60_s"), d.get("falls") or 0
+    label = lambda h: f"{HALLS[h]['label']} ({HALLS[h]['rt60']:g} s)"
+    if rt is None or n < P["room_falls_least"]:
+        why = f"only {n} moments where a note dies away cleanly" if n else "no moment where a note dies away cleanly"
+        return [rec("hall", "reverb_hall", DEFAULT_HALL,
+                    f"{label(DEFAULT_HALL)}: the recording's own hall couldn't be measured ({why}; close microphones "
+                    f"and music without rests give few). Choose another by ear if it doesn't suit the room.", d)]
+    hall = min(HALLS, key=lambda h: abs(math.log(HALLS[h]["rt60"] / rt)))
+    meds = [m for k, m in (d.get("bands") or {}).values() if k >= 20 and m]
+    overall = rt
+    agree = len(meds) >= 2 and all(abs(m / overall - 1) <= P["room_band_spread"] for m in meds)
+    sure = n >= P["room_falls_sure"] and agree
+    how = (f"measured from {n} moments where a note dies away" + ("" if sure else
+           (", fewer than usual" if n < P["room_falls_sure"] else ", but the low and high pitches disagree")))
+    conf = "Fairly sure" if sure else "Less sure"
+    long = (" Long halls (over about 2.5 s) are hard to measure and tend to read short, so trust your ears here."
+            if rt > 2.5 else "")
+    return [rec("hall", "reverb_hall", hall,
+                f"{label(hall)}: the recording's own hall dies away in about {rt:.1f} s ({how}). {conf}: a hall that "
+                f"decays at the same rate sounds like more of the same room.{long}", d)]
+
+
 def _tone(P):
     """The hall, the air and the dynamics. These come straight from the preferences: no measurement changes them.
 
@@ -336,7 +375,7 @@ def _tone(P):
         R.append(rec("reverb", "reverb_wet_db", None, "No synthetic hall: your preferences add no reverb.", level="info"))
     else:
         R.append(rec("reverb", "reverb_wet_db", P["reverb_wet_db"],
-                     f"Synthetic hall at {P['reverb_wet_db']:g} dB wet (RT60 2.1 s; nothing below 180 Hz feeds it)."))
+                     f"Synthetic hall at {P['reverb_wet_db']:g} dB wet (nothing below 180 Hz feeds it)."))
     if P["air_db"]:
         R.append(rec("air", "air_db", P["air_db"], f"+{P['air_db']:g} dB high shelf at 10 kHz."))
     else:
