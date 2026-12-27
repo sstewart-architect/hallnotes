@@ -90,10 +90,12 @@ PREF_SPEC = {
 # projects; in Settings one is applied to the current piece (the rules then decide per recording, e.g. widening
 # only a near-mono source). Each covers the same keys, so switching presets never leaves a value from another.
 SOUND_PRESETS = {
+    # The id stays "concert_hall" (it is saved in projects and preferences); the label became Standard in 0.8.1, so
+    # that it isn't mistaken for the Concert hall among the halls (dsp/master.HALLS), which a profile doesn't choose.
     "concert_hall": {
-        "label": "Concert hall",
-        "about": "Hallnotes' defaults, from the composer's own mastering decisions across many concerts: a synthetic "
-                 "hall at -12 dB (RT60 2.1 s), +1.5 dB air at 10 kHz, stronger room reduction, no compression, "
+        "label": "Standard",
+        "about": "Hallnotes' defaults, from the composer's own mastering decisions across many concerts: reverb at "
+                 "-12 dB in the hall that suits the room, +1.5 dB air at 10 kHz, stronger room reduction, no compression, "
                  "-19 LUFS with a -1.3 dBTP ceiling. -19 was chosen over -16 and -14 even for loud sources, to keep "
                  "the dynamics and room noise low.",
         "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": -12, "air_db": 1.5, "widen_db": 3.0,
@@ -101,7 +103,7 @@ SOUND_PRESETS = {
     },
     "intimate": {
         "label": "Intimate",
-        "about": "Less hall, closer sound: 'slight' reverb (-17 dB) and +1 dB air, otherwise as Concert hall. For solo "
+        "about": "Less hall, closer sound: 'slight' reverb (-17 dB) and +1 dB air, otherwise as Standard. For solo "
                  "and chamber music in a room that already has some warmth. It's the 'slight' alternative offered "
                  "in the opening comparisons.",
         "prefs": {"target_lufs": -19.0, "ceiling_db": -1.3, "reverb_wet_db": -17, "air_db": 1.0, "widen_db": 3.0,
@@ -120,7 +122,7 @@ SOUND_PRESETS = {
         "about": "-14 LUFS, the level Spotify and YouTube play everything at, so it doesn't sound quieter than the "
                  "track before it. A slow downward ride (threshold -26 dB, ratio 1.8) takes the loudest passages down "
                  "first, so the limiter works less and quiet openings keep their level; it was used this way on a "
-                 "loud orchestral premiere mastered at -14. Hall, air and width as Concert hall.",
+                 "loud orchestral premiere mastered at -14. Reverb, air and width as Standard.",
         "prefs": {"target_lufs": -14.0, "ceiling_db": -1.3, "reverb_wet_db": -12, "air_db": 1.5, "widen_db": 3.0,
                   "denoise_default": "stronger", "ride": {"thr_db": -26.0, "ratio": 1.8}},
     },

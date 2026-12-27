@@ -325,7 +325,7 @@ controls says so, since applying it switches the piece to Custom.
 
 | Preset | What it does |
 |---|---|
-| Concert hall | Hallnotes' own defaults: synthetic hall at -12 dB, +1.5 dB air, stronger room reduction, -19 LUFS. |
+| Standard | Hallnotes' own defaults: reverb at -12 dB in the hall that suits the room, +1.5 dB air, stronger room reduction, -19 LUFS. |
 | Intimate | Slight hall (-17 dB) and +1 dB air: solo and chamber music in a room with some warmth. |
 | Natural, no additions | No reverb, air or widening, light room reduction: auditions, archival, a hall that already sounds right. |
 | Louder for streaming | -14 LUFS with a slow downward ride, so loud passages need less limiting and quiet ones keep their level. |

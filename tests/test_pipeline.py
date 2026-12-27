@@ -490,7 +490,7 @@ def test_sound_presets_shape_the_recommendations(analysis):
     assert st["target_lufs"] == -14.0 and st["ride"] == {"thr_db": -26.0, "ratio": 1.8}
     hall = preset_settings(analysis, DEFAULT_PREFS, SOUND_PRESETS["concert_hall"]["prefs"])
     _, default_cfg = recommend(dict(analysis), DEFAULT_PREFS)
-    assert all(hall[k] == default_cfg[k] for k in PRESET_SETTINGS)   # Concert hall is the defaults
+    assert all(hall[k] == default_cfg[k] for k in PRESET_SETTINGS)   # Standard is the defaults
 
 
 def test_server_prefs_and_sound_preset(raw, own_prefs_file):
