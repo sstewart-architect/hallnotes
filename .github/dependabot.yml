@@ -13,3 +13,8 @@ updates:
     directory: /packaging/demo
     schedule:
       interval: monthly
+    ignore:
+      # Stay on Python 3.13, like the Mac app and the tests: only refreshed 3.13 images (security patches) are
+      # proposed, not a new Python, which the libraries may not support yet. Move to a new one deliberately.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
