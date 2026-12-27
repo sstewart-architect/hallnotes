@@ -83,8 +83,10 @@ DEFAULTS = {
     "ceiling_db": -1.3,
 }
 
-# The cache: the last _MEM_MAX results in memory, and all of them on disk until clear_cache().
+# The cache: the last _MEM_MAX results in memory, and on disk up to CACHE_MAX_BYTES ($HALLNOTES_CACHE_MAX_GB, else 20 GB;
+# the demo sets 2 GB), the least recently used going first.
 _CACHE_DIR = Path(os.environ.get("HALLNOTES_CACHE", Path.home() / ".cache" / "hallnotes"))
+CACHE_MAX_BYTES = int(float(os.environ.get("HALLNOTES_CACHE_MAX_GB") or 20) * 1024 ** 3)
 _MEM = OrderedDict()
 _MEM_MAX = 6
 _LOCK = threading.Lock()
@@ -121,7 +123,9 @@ def _cached(key, fn):
     """The result called `key`: from memory, from disk, or else made by fn() and kept in both.
 
     Technically: the disk copy is 32-bit float, so a result read back can differ from a new one by rounding: less
-    than the last bit of a 24-bit file. Callers must not change the array they get, since it is shared.
+    than the last bit of a 24-bit file. Callers must not change the array they get, since it is shared. A file is
+    written under a temporary name and then renamed, so another thread never reads half of one; reading one marks it
+    as just used (its modification time), which is what _trim_cache goes by.
     """
     with _LOCK:
         if key in _MEM:
@@ -130,15 +134,47 @@ def _cached(key, fn):
     p = _CACHE_DIR / f"{key}.npy"
     if p.exists():
         y = np.load(p).astype(np.float64)
+        try:
+            os.utime(p)
+        except OSError:
+            pass
     else:
         y = fn()
         _CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        np.save(p, y.astype(np.float32))
+        tmp = _CACHE_DIR / f"{key}.{threading.get_ident()}.tmp.npy"
+        np.save(tmp, y.astype(np.float32))
+        os.replace(tmp, p)
+        _trim_cache(keep=p)
     with _LOCK:
         _MEM[key] = y
         while len(_MEM) > _MEM_MAX:
             _MEM.popitem(last=False)
     return y
+
+
+def _trim_cache(keep=None):
+    """Delete the least recently used results on disk until they fit in CACHE_MAX_BYTES; `keep` (the one just written)
+    always stays. A file another thread removes first is skipped."""
+    files = []
+    for f in _CACHE_DIR.glob("*.npy"):
+        if f.name.endswith(".tmp.npy"):
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        files.append((st.st_mtime, st.st_size, f))
+    total = sum(size for _, size, _ in files)
+    for _, size, f in sorted(files, key=lambda t: t[0]):
+        if total <= CACHE_MAX_BYTES:
+            break
+        if f == keep:
+            continue
+        try:
+            f.unlink()
+        except OSError:
+            pass
+        total -= size
 
 
 def clear_cache():
@@ -427,6 +463,8 @@ def output_paths(cfg):
     c = normalize(cfg)
     src = Path(c["src"])
     stem = c["stem"] or src.stem.replace("-RAW", "").replace("_RAW", "")
+    if not isinstance(stem, str) or any(ch in stem for ch in "/\\:") or stem.strip(". ") == "" or ".." in stem:
+        raise ValueError(f"The exported files' name can't contain / \\ : or .. ({stem!r}).")
     out_dir = Path(c["out_dir"] or project.exports_dir(src))
     return out_dir, stem
 

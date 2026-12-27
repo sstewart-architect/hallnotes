@@ -19,6 +19,10 @@ How it fits together:
     folders are kept; past that, the longest idle goes first.
   - The server refuses what would change things for everyone (defaults, profiles, repair presets) and exports only
     the MP3 (see server.py, "demo").
+  - Limits, because anyone can reach it: previews of at most PREVIEW_MAX_S, at most MAX_VARIANTS kept per visitor, all
+    visitors' own files within MAX_VISITOR_BYTES (the longest idle go first), a render cache of DEMO_CACHE_BYTES, and
+    requests of at most server.DEMO_MAX_BODY. A folder is made only when a visitor's page first uses the API. Limiting
+    how many requests one address may send belongs in front of the container (the website's load balancer).
 
 Known limits: visitors are told apart by a cookie only, so clearing it starts over; one container keeps its visitors
 on its own disk, so a website should run one instance (or sticky sessions).
@@ -36,7 +40,11 @@ NAME = "hallnotes-demo.wav"        # the synthetic recording's name, when no URL
 COOKIE = "hallnotes_demo"
 IDLE_S = 3600                      # a visitor's project is deleted after this long without a request (see keep_s)
 MAX_VISITORS = 300
+MAX_VISITOR_BYTES = 2 * 1024 ** 3  # all visitors' own files together; past this, the longest idle go first
+PREVIEW_MAX_S = 60                 # the longest preview a visitor can render, in seconds
+MAX_VARIANTS = 12                  # previews a visitor can keep at once (their originals to compare with don't count)
 MAX_DOWNLOAD = 2 * 1024 ** 3       # the largest recording setup() will download, in bytes
+DEMO_CACHE_BYTES = 2 * 1024 ** 3   # the render cache's size in the demo (pipeline.CACHE_MAX_BYTES)
 
 VISITOR_ROOT = contextvars.ContextVar("hallnotes_visitor_root", default=None)
 STATE = {"on": False, "dir": None, "recordings": [], "source": None, "ready": False, "error": None}
@@ -80,6 +88,8 @@ def setup(folder, urls=None, warm=None):
     STATE.update(on=True, dir=folder, recordings=recs, ready=False, error=None)
     from . import pipeline
     pipeline.CANONICAL[:] = [str(r) for r in recs]
+    if not os.environ.get("HALLNOTES_CACHE_MAX_GB"):   # the container's disk is small and shared by every visitor
+        pipeline.CACHE_MAX_BYTES = DEMO_CACHE_BYTES
 
     def run():
         try:
@@ -116,7 +126,7 @@ def _download(url, dest):
     """Fetch the recording to dest (through a temporary name, so a broken download leaves nothing behind), and check
     that it can be read as audio."""
     import soundfile as sf
-    if not url.startswith(("https://", "http://")):
+    if not url.startswith("https://"):
         raise ValueError(f"The demo recording's URL must start with https:// ({url!r}).")
     tmp = dest.with_suffix(".part")
     req = urllib.request.Request(url, headers={"User-Agent": "Hallnotes demo"})
@@ -150,7 +160,9 @@ def visitor_folder(vid):
     """The visitor's own folder, made the first time (a hard link to each recording, or a copy if the disk can't link),
     and marked as just used."""
     d = STATE["dir"] / "visitors" / vid
-    d.mkdir(parents=True, exist_ok=True)
+    if not d.exists():
+        d.mkdir(parents=True, exist_ok=True)
+        tidy()   # a new visitor: keep to MAX_VISITORS and MAX_VISITOR_BYTES now, not only at the next round
     for src in STATE["recordings"]:
         rec = d / src.name
         if not rec.exists():
@@ -178,13 +190,40 @@ def render_lock(vid):
         return _LOCKS.setdefault(vid, threading.Lock())
 
 
+def variant_count(folder):
+    """How many previews a visitor keeps: their variants' audio, without the level-matched originals (O.wav)."""
+    return sum(1 for p in Path(folder).rglob("variants/*/*.wav") if p.name != "O.wav")
+
+
+def own_bytes(folder):
+    """The size of a visitor's own files: the recordings are hard links shared by everyone, so they don't count."""
+    total = 0
+    for p in Path(folder).rglob("*"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if p.is_file() and st.st_nlink == 1:
+            total += st.st_size
+    return total
+
+
 def tidy(now=None):
-    """Delete visitors' folders unused for IDLE_S, then the longest idle ones past MAX_VISITORS. Returns how many."""
+    """Delete visitors' folders unused for IDLE_S, then the longest idle ones past MAX_VISITORS, then the longest idle
+    ones until all visitors' own files fit in MAX_VISITOR_BYTES (the newest visitor is always kept). Returns how many."""
     now = now or time.time()
     folders = sorted((p for p in (STATE["dir"] / "visitors").iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
     gone = [p for p in folders if now - p.stat().st_mtime > IDLE_S]
     rest = [p for p in folders if p not in gone]
     gone += rest[:max(0, len(rest) - MAX_VISITORS)]
+    rest = [p for p in rest if p not in gone]
+    sizes = {p: own_bytes(p) for p in rest}
+    total = sum(sizes.values())
+    for p in rest[:-1]:
+        if total <= MAX_VISITOR_BYTES:
+            break
+        gone.append(p)
+        total -= sizes[p]
     for p in gone:
         shutil.rmtree(p, ignore_errors=True)
         _LOCKS.pop(p.name, None)
@@ -222,7 +261,8 @@ class Visitors:
         if fresh:
             vid = new_id()
         scope.setdefault("state", {})["visitor"] = vid
-        token = VISITOR_ROOT.set(visitor_folder(vid))
+        # the page itself (and the guide, the fonts) needs only the cookie; a folder is made for the API's requests
+        token = VISITOR_ROOT.set(visitor_folder(vid)) if scope.get("path", "").startswith("/api/") else None
 
         async def send_with_cookie(msg):
             if fresh and msg["type"] == "http.response.start":
@@ -233,7 +273,8 @@ class Visitors:
         try:
             await self.app(scope, receive, send_with_cookie)
         finally:
-            VISITOR_ROOT.reset(token)
+            if token is not None:
+                VISITOR_ROOT.reset(token)
 
 
 def _forwarded_https(scope):

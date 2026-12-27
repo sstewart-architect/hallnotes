@@ -17,6 +17,9 @@ def main(argv=None):
                                    "file the app's Preferences dialog saves, in ~/Library/Application Support/Hallnotes/")
     s.add_argument("--no-browser", action="store_true")
     s.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 in a container")
+    s.add_argument("--allow-network", action="store_true",
+                   help="allow a --host other than this machine (0.0.0.0, a network address) outside --demo: anyone who "
+                        "can reach it can read and change your recordings")
     s.add_argument("--demo", nargs="?", const="hallnotes-demo", metavar="FOLDER",
                    help="the demo: its recordings ($HALLNOTES_DEMO_URL, WAVs separated by spaces, or else a synthetic one) kept in FOLDER, "
                         "a fresh project for each visitor, nothing saved for everyone, MP3 export only")
@@ -47,7 +50,8 @@ def main(argv=None):
 
     if args.cmd == "serve":
         from .server import run
-        run(args.root, args.port, args.prefs, not args.no_browser, host=args.host, demo_dir=args.demo)
+        run(args.root, args.port, args.prefs, not args.no_browser, host=args.host, demo_dir=args.demo,
+            allow_network=args.allow_network)
     elif args.cmd == "analyze":
         from .analysis import analyze
         from .preferences import load_prefs, user_prefs_path
