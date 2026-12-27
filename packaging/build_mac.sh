@@ -78,6 +78,20 @@ if [ -n "${HALLNOTES_NOTARY_KEY:-}" ]; then
   NOTARIZE=1
 fi
 
+# Each Developer ID signature carries a timestamp from Apple's timestamp server, which now and then doesn't answer
+# or gives one codesign rejects ("A timestamp was expected but was not found", "The timestamp was not trusted";
+# twice in the 0.7.5 builds). Signing again replaces the signature, so a failed step is simply tried again, up to
+# three times, half a minute apart.
+retry() {
+  local try
+  for try in 1 2 3; do
+    "$@" && return 0
+    [ "$try" = 3 ] && return 1
+    echo "signing failed (try $try of 3), trying again in 30 s"
+    sleep 30
+  done
+}
+
 machos() {   # every compiled program and library inside the app (not the links to them)
   find "$APP/Contents" -type f -print0 | xargs -0 file --no-pad | grep -E ': +Mach-O' | sed -E 's/: +Mach-O.*$//'
 }
@@ -89,10 +103,16 @@ else
   # with the hardened runtime and a secure timestamp (both required for notarization). Entitlements go only on
   # the app's main program.
   SIGN=(codesign --force --timestamp --options runtime --sign "$IDENTITY")
-  machos | grep -v -x "$APP/Contents/MacOS/Hallnotes" | tr '\n' '\0' \
-    | xargs -0 -n 20 -P 4 "${SIGN[@]}" 2>"$OUT/sign.log" || { cat "$OUT/sign.log"; exit 1; }
-  find "$APP/Contents/Frameworks" -type d -name '*.framework' -prune -print0 | xargs -0 -n 1 "${SIGN[@]}"
-  "${SIGN[@]}" --entitlements packaging/entitlements.plist "$APP"
+  sign_libraries() {
+    machos | grep -v -x "$APP/Contents/MacOS/Hallnotes" | tr '\n' '\0' \
+      | xargs -0 -n 20 -P 4 "${SIGN[@]}" 2>"$OUT/sign.log"
+  }
+  sign_frameworks() {
+    find "$APP/Contents/Frameworks" -type d -name '*.framework' -prune -print0 | xargs -0 -n 1 "${SIGN[@]}"
+  }
+  retry sign_libraries || { cat "$OUT/sign.log"; exit 1; }
+  retry sign_frameworks
+  retry "${SIGN[@]}" --entitlements packaging/entitlements.plist "$APP"
   TEAM="$(codesign -dv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
   # PyInstaller signs the libraries ad hoc, so check each one now carries this team's signature
   wrong="$(machos | while read -r f; do
@@ -144,7 +164,7 @@ if [ "$DMG" = 1 ]; then
     sleep 5
   done
   rm -rf "$STAGE"
-  if [ -n "$IDENTITY" ]; then codesign --force --timestamp --sign "$IDENTITY" "$DMGFILE"; fi
+  if [ -n "$IDENTITY" ]; then retry codesign --force --timestamp --sign "$IDENTITY" "$DMGFILE"; fi
   if [ "$NOTARIZE" = 1 ]; then
     notarize "$DMGFILE"
     xcrun stapler staple -q "$DMGFILE"
