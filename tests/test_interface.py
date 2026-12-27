@@ -165,7 +165,15 @@ def test_running_version_in_header_and_guide(browser, site, monkeypatch):
         assert page.get_attribute(".brand", "title") == version
         page.click("#btn-help")
         page.wait_for_selector("#help-dlg[open]")
-        assert page.inner_text("#guide-version") == version
+        assert page.inner_text("#guide-version") == f"version {__version__}"
+        page.evaluate("document.querySelector('#help-dlg').scrollTop = 4000")   # the header and its × stay in view
+        box = page.locator("#help-dlg .dlg-close").bounding_box()
+        dlg = page.locator("#help-dlg").bounding_box()
+        assert dlg["y"] <= box["y"] <= dlg["y"] + 40
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2 + 400)   # inside: stays open
+        assert page.is_visible("#help-dlg[open]")
+        page.mouse.click(5, 5)                                                # outside, on the dimmed page
+        page.wait_for_selector("#help-dlg:not([open])", state="attached")
     finally:
         page.close()
 
