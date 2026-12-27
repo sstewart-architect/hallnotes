@@ -249,20 +249,22 @@ function liveText() {
   return (note ? note + " " : "") + (isFlatEq(S.cfg) ? "" :
     "Live, the EQ comes after the hall and the limiter, so it is close to the render but not exact. Render a preview to check.");
 }
-// The Web Audio chain: player -> filters -> level -> speakers. Made the first time an EQ has to be heard, and only
-// from something you did (a change here, or Play), because browsers start audio only after a click and Web Audio takes
-// over the player's sound for good once connected. Then rebuilt on each change.
+// The Web Audio chain: player -> filters -> level -> speakers, with the meters (meters.js) tapped off the level. Made
+// the first time something plays or the EQ changes, and only from something you did, because browsers start audio only
+// after a click; Web Audio then carries the player's sound for good (with a flat EQ it passes it through unchanged).
+// Rebuilt on each change.
 const LIVE = { ctx: null, src: null, nodes: [], level: null };
 function liveEq(mayStart = false) {
   const t = $("#eq-live");
   if (t) t.textContent = liveText();
   const pl = $("#player");
   if (!LIVE.ctx) {
-    if (!mayStart || !(liveSections(48000).sections.length || rangeSections(48000).length) || !window.AudioContext) return;   // leave the player alone
+    if (!mayStart || !window.AudioContext) return;
     try {
       LIVE.ctx = new AudioContext(); LIVE.src = LIVE.ctx.createMediaElementSource(pl); LIVE.level = LIVE.ctx.createGain();
       LIVE.level.connect(LIVE.ctx.destination);
     } catch (e) { console.error(e); LIVE.ctx = null; return; }
+    startMeter(LIVE.ctx, LIVE.level);
   }
   const sr = LIVE.ctx.sampleRate, { sections } = liveSections(sr);
   LIVE.src.disconnect(); LIVE.nodes.forEach((n) => n.disconnect());

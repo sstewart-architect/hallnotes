@@ -742,3 +742,50 @@ def test_a_variant_names_its_hall_and_own_decay(app):
     assert "reverb -12 Concert hall" in app.js("summary(S.cfg)")
     app.js("S.cfg.reverb_wet_db = null")
     assert "no reverb" in app.js("summary(S.cfg)") and "hall" not in app.js("summary(S.cfg)")
+
+
+METER_CHECK = """async ([kind]) => {
+  const sr = 48000, n = sr * 4, ctx = new OfflineAudioContext(2, n, sr);
+  await ctx.audioWorklet.addModule("meter-worklet.js");
+  const buf = ctx.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++)
+      d[i] = kind === "1k" ? 0.1 * Math.sin(2 * Math.PI * 1000 * i / sr)        // -20 dBFS peak, 1 kHz
+                           : 0.5 * Math.sin(2 * Math.PI * (sr / 4) * i / sr + Math.PI / 4);   // samples at 0.354, peak 0.5
+  }
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const node = new AudioWorkletNode(ctx, "hallnotes-meter", { numberOfOutputs: 0 });
+  const got = []; node.port.onmessage = (e) => got.push(e.data);
+  src.connect(node); src.start();
+  await ctx.startRendering();
+  await new Promise((r) => setTimeout(r, 300));
+  const last = got[got.length - 1];
+  return { lufs: last.lufs, tp: Math.max(...got.map((m) => Math.max(...m.tp))), n: got.length };
+}"""
+
+
+def test_meter_measures_known_signals(app):
+    """The live meter's numbers on signals whose answers are known: a 1 kHz sine at -20 dBFS on both channels is
+    -20.0 LUFS (BS.1770) and -20 dBTP; a sine at a quarter of the sample rate with its samples at 45 degrees has sample
+    peaks 3 dB below its true peak of -6 dBTP, which the 4x interpolation must find."""
+    one_k = app.page.evaluate(METER_CHECK, ["1k"])
+    assert one_k["n"] >= 30
+    assert abs(one_k["lufs"] - -20.0) < 0.1
+    assert abs(one_k["tp"] - -20.0) < 0.1
+    quarter = app.page.evaluate(METER_CHECK, ["quarter"])
+    assert abs(quarter["tp"] - -6.02) < 0.5
+
+
+def test_meters_show_while_playing(app):
+    assert app.js("document.querySelector('#meters').hidden")
+    app.page.click("#variants .variant .play")
+    app.page.wait_for_function("METER.last && Number.isFinite(METER.last.lufs)", timeout=20000)
+    text = app.js("document.querySelector('#meters').textContent")
+    assert "LUFS" in text and "target" in text and "highest" in text
+    assert app.js("METER.held.length") >= 1
+    app.pause()
+    app.page.wait_for_function("document.querySelector('#meters').classList.contains('paused')")
+    app.page.click("#meters .meter-row:nth-child(2)")       # clicking the peaks resets the highest
+    assert app.js("METER.held.length") == 0
+    assert "highest −∞ dBTP" in app.js("document.querySelector('#meters').textContent")

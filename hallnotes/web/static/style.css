@@ -381,3 +381,18 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; backg
 .demo-bar span { flex: 1; min-width: 280px; }
 .demo-bar a { color: var(--accent); }
 .demo-dl { margin-left: 8px; }
+
+/* The meters under the player (meters.js): loudness against the target, true peak against the ceiling. */
+.meters { display: grid; gap: 6px; margin-top: 10px; font-size: 13px; }
+.meters.paused { opacity: 0.55; }
+.meter-row { display: grid; grid-template-columns: 6.5em 1fr 13em; align-items: center; gap: 10px; }
+.meter-row[title] { cursor: pointer; }
+.meter-name { color: var(--muted); }
+.meter-num { font-variant-numeric: tabular-nums; text-align: right; }
+.meter-num.bad { color: var(--bad); }
+.meter-pair { display: grid; gap: 3px; }
+.meter-bar { position: relative; height: 10px; background: var(--well); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.meter-bar.thin { height: 5px; }
+.meter-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--music); transition: width 80ms linear; }
+.meter-fill.over { background: var(--bad); }
+.meter-mark { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--text); }
