@@ -581,8 +581,9 @@ const HELP = {
   "Reverb": "Adds a synthetic concert hall to a dry room. Slight is -17 dB and more is -12 dB of hall relative to the direct sound, " +
     "measured over the music span. Nothing below 180 Hz feeds it, so the bass stays clear.",
   "Hall": "The hall the reverb puts the music in. Small hall suits solo and chamber music, Concert hall most concerts, Large " +
-    "hall an orchestra or choir, Church a long, dark stone space. The suggestion matches the recording's own room. RT60 is how " +
-    "long the hall takes to die away (60 dB quieter) at middle pitches; leave it empty for the hall's own.",
+    "hall an orchestra or choir, Church a long, dark stone space. The suggestion matches the recording's own room. Each hall " +
+    "has its own decay time (RT60: how long it takes to die away, 60 dB quieter, at middle pitches); tick 'override' to " +
+    "set another, untick it to go back to the hall's own.",
   "Air shelf 10 kHz": "Raises everything above about 10 kHz by this many dB, for the openness distant microphones lose. 0 is off.",
   "Width (side)": "Widens a narrow, near-mono recording: the difference between left and right (the side) is raised by this many dB " +
     "above 150 Hz, so the bass stays centred. 0 is off. Use it only when the recording sounds mono.",
@@ -633,8 +634,12 @@ function renderSettings() {
       ...["off", "slight", "more", "custom"].map((o) => h("option", { value: o, selected: o === rv }, o))),
       rv === "custom" ? num(c, "reverb_wet_db", null, 0.5) : null),
     field("Hall", h("select", { onchange: (e) => { c.reverb_hall = e.target.value; renderSettings(); } },
-      ...Object.entries(S.halls).map(([k, v]) => h("option", { value: k, selected: k === (c.reverb_hall || "concert") }, `${v.label} (${v.rt60} s)`))),
-      h("span", { class: "muted" }, "RT60"), num(c, "reverb_rt60", null, 0.1, { ph: String((S.halls[c.reverb_hall || "concert"] || {}).rt60 || "") })),
+      ...Object.entries(S.halls).map(([k, v]) => h("option", { value: k, selected: k === (c.reverb_hall || "concert") }, `${v.label} (${v.rt60} s)`)))),
+    // The hall's own decay time unless overridden: ticking starts from the hall's own, unticking clears it.
+    field("", toggle("override the hall's decay time", c.reverb_rt60 != null,
+      (on) => c.reverb_rt60 = on ? ((S.halls[c.reverb_hall || "concert"] || {}).rt60 || 2.0) : null)),
+    c.reverb_rt60 != null ? field("", h("span", { class: "muted" }, "decay (RT60)"), num(c, "reverb_rt60", null, 0.1,
+      { after: () => { if (c.reverb_rt60 == null) renderSettings(); } }), h("span", { class: "muted" }, "s")) : null,
     field("Air shelf 10 kHz", num(c, "air_db", null, 0.5), h("span", { class: "muted" }, "dB")),
     field("Width (side)", num(c, "widen_db", null, 0.5), h("span", { class: "muted" }, "dB above 150 Hz")),
     field("Downward ride", toggle("on (keeps quiet parts, lowers peaks)", !!c.ride, (on) => c.ride = on ? keptOr("ride", { thr_db: -26, ratio: 1.8 }) : null)),

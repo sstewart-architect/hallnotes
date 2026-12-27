@@ -702,7 +702,8 @@ def test_undo_and_redo_take_back_and_put_back_changes(app):
 
 def test_choosing_a_hall(app):
     """Settings > Hall lists the four halls with their decay times and starts on the suggested one; choosing another is
-    saved for the piece without turning the sound profile into Custom, and the RT60 box shows the hall's own decay."""
+    saved for the piece without turning the sound profile into Custom. The decay time is the hall's own until
+    'override' is ticked: then a box starts from the hall's own decay, and unticking clears it again."""
     app.page.click('nav.tabs button[data-tab="settings"]')
     box = app.page.locator(".sound-box .field", has=app.page.locator("option[value=church]"))
     hall = box.locator("select")
@@ -712,9 +713,19 @@ def test_choosing_a_hall(app):
     assert app.js("S.recs.find((r) => r.id === 'hall').value") == app.js("S.cfg.reverb_hall")
     hall.select_option("church")
     assert app.js("S.cfg.reverb_hall") == "church" and app.js("S.sound.set") == "defaults"
-    rt = box.locator("input")
-    assert rt.get_attribute("placeholder") == "3.5" and rt.input_value() == ""
     assert app.saved()["settings"]["reverb_hall"] == "church"
+    override = app.page.locator(".sound-box label.chk", has_text="override the hall's decay time")
+    assert app.page.locator(".sound-box input[type=number][step='0.1']").count() == 0 or app.js("S.cfg.reverb_rt60") is None
+    assert not override.locator("input").is_checked()
+    override.locator("input").check()
+    assert app.js("S.cfg.reverb_rt60") == 3.5
+    rt = app.page.locator(".sound-box .field", has_text="decay (RT60)").locator("input")
+    assert rt.input_value() == "3.5"
+    rt.fill("2.8"); rt.dispatch_event("change")
+    assert app.js("S.cfg.reverb_rt60") == 2.8 and app.saved()["settings"]["reverb_rt60"] == 2.8
+    app.page.locator(".sound-box label.chk", has_text="override the hall's decay time").locator("input").uncheck()
+    assert app.js("S.cfg.reverb_rt60") is None
+    assert app.page.locator(".sound-box .field", has_text="decay (RT60)").count() == 0
 
 
 def test_compare_halls_renders_each_hall_and_names_it(app):
