@@ -24,7 +24,12 @@ Where it is heading:
 3. **Measurements you can trust:** meters while listening, and every exported file measured and checked against the
    ceiling (begun in 0.6.4).
 
-## 0.7 (this version)
+## 0.8 (this version)
+- [x] A more natural synthetic hall, checked against eight measured rooms; four halls to choose from (Small hall,
+      Concert hall, Large hall, Church); the hall nearest the recording's own room suggested, with how sure it is
+      ([#101](https://github.com/sstewart-architect/hallnotes/issues/101))
+
+## 0.7
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
       response curve with the music's spectrum behind it, Reset to flat, and live, level-matched listening with Bypass
 - [x] 0.7.1: a demo container, the whole app on a few chosen recordings with a fresh project per visitor

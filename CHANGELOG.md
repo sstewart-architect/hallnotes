@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.8.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.0) · 2026-12-26
+
+A new synthetic hall, four halls to choose from, and a suggestion of the one that matches the room you played in.
 
 - **A more natural hall, and four to choose from** (#101). The synthetic reverb now starts with the early echoes of a
   room of the hall's size, which thicken gradually into the wash; its highs fade smoothly; its bass is nearly the same in
@@ -11,7 +13,10 @@
   the moments where a note fades out, and suggests the hall nearest to it, saying how sure it is ("fairly sure", "less
   sure", or not measured, then Concert hall). Close microphones and music without rests give few such moments.
 
-**Mastering output.** Different with reverb on: the hall is new (Concert hall replaces the old 2.1 s hall).
+- **Mac builds retry signing** when Apple's timestamp server fails, instead of failing the release.
+
+**Mastering output.** Different with reverb on: the hall is new (Concert hall replaces the old 2.1 s hall). Re-render
+to hear it; with reverb off, masters are identical to 0.7.5's.
 
 ## [0.7.5](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.7.5) · 2026-12-25
 
