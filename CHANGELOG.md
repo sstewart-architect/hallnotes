@@ -10,6 +10,8 @@ Hear the four halls side by side, and meters while you listen.
 - **Meters while playing** (#106). Under the player: short-term loudness (the last 3 s, LUFS) with the piece's target
   marked, and true peak per channel with the ceiling marked and the highest peak held (click to reset). They measure
   what you hear, after the live EQ, for anything that plays.
+- **The Concert hall sound profile is now called Standard**, so it isn't mistaken for the Concert hall among the
+  halls: a profile doesn't choose the hall. Its settings are the same, and projects that use it need no change.
 
 ## [0.8.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.0) · 2026-12-26
 
