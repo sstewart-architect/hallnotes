@@ -28,6 +28,9 @@ Where it is heading:
 - [x] A more natural synthetic hall, checked against eight measured rooms; four halls to choose from (Small hall,
       Concert hall, Large hall, Church); the hall nearest the recording's own room suggested, with how sure it is
       ([#101](https://github.com/sstewart-architect/hallnotes/issues/101))
+- [x] 0.8.1: Compare halls ([#104](https://github.com/sstewart-architect/hallnotes/issues/104)); the hall named in a
+      variant's description ([#105](https://github.com/sstewart-architect/hallnotes/issues/105)); loudness and
+      true-peak meters while playing ([#106](https://github.com/sstewart-architect/hallnotes/issues/106))
 
 ## 0.7
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
@@ -111,9 +114,7 @@ Where it is heading:
 - [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
-- [ ] Loudness and true-peak meters while playing ([#106](https://github.com/sstewart-architect/hallnotes/issues/106))
 - [ ] Repairs: find more noises like one you marked ([#64](https://github.com/sstewart-architect/hallnotes/issues/64))
-- [ ] Compare halls: the same excerpt in each of the four halls ([#104](https://github.com/sstewart-architect/hallnotes/issues/104)); the hall named in a variant's description ([#105](https://github.com/sstewart-architect/hallnotes/issues/105))
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027: [#107](https://github.com/sstewart-architect/hallnotes/issues/107))

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.8.1](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.1) · 2026-12-27
+
+Hear the four halls side by side, and meters while you listen.
 
 - **Compare halls** (#104). Select a passage and click **Compare halls** to render it once in each of the four halls,
   each at its own decay time, and switch between them while it plays; **use this hall** sets the piece's Hall.
