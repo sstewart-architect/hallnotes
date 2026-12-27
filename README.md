@@ -22,8 +22,41 @@ On a Mac, the simplest way is to [download the app](#mac-app), which needs nothi
 for running Hallnotes from Python, on any system.
 
 You need **Python 3.10 or newer** and **[ffmpeg](https://ffmpeg.org)** on your PATH. Hallnotes is developed
-on macOS, and every change is also tested on Linux (Python 3.10 and 3.13) and Windows (Python 3.13). The commands
-below are for macOS and Linux. On Windows, follow the PowerShell steps below.
+on macOS, and every change is also tested on Linux (Python 3.10 and 3.13) and Windows (Python 3.13). The
+steps for [macOS and Linux](#macos-and-linux) and for [Windows](#windows) follow.
+
+### macOS and Linux
+
+On macOS, the built-in `python3` is 3.9, which is too old. Install both with [Homebrew](https://brew.sh):
+
+```bash
+brew install python ffmpeg
+```
+
+Then install Hallnotes and start it. The short way uses [pipx](https://pipx.pypa.io/) (on macOS, `brew install pipx`)
+and [git](https://git-scm.com):
+
+```bash
+pipx install git+https://github.com/sstewart-architect/hallnotes.git
+hallnotes serve --root ~/Music/recordings
+```
+
+If the `hallnotes` command isn't found, run `pipx ensurepath` and open a new terminal. To update later, run
+`pipx reinstall hallnotes`.
+
+Or, to have the source code too, clone the repository:
+
+```bash
+git clone https://github.com/sstewart-architect/hallnotes.git
+cd hallnotes
+python3 --version                 # must be 3.10 or newer
+python3 -m venv .venv
+source .venv/bin/activate
+pip install .
+hallnotes serve --root ~/Music/recordings
+```
+
+To update a clone later, run `git pull`, then `pip install .` again.
 
 ### Windows
 
@@ -59,37 +92,10 @@ isolated by using its executables directly:
 
 This fallback does not require changing PowerShell's execution policy.
 
-On macOS, the built-in `python3` is 3.9, which is too old. Install both with [Homebrew](https://brew.sh):
-
-```bash
-brew install python ffmpeg
-```
-
-Then install Hallnotes and start it. The short way uses [pipx](https://pipx.pypa.io/) (on macOS, `brew install pipx`)
-and [git](https://git-scm.com):
-
-```bash
-pipx install git+https://github.com/sstewart-architect/hallnotes.git
-hallnotes serve --root ~/Music/recordings
-```
-
-If the `hallnotes` command isn't found, run `pipx ensurepath` and open a new terminal. To update later, run
-`pipx reinstall hallnotes`.
-
-Or, to have the source code too, clone the repository:
-
-```bash
-git clone https://github.com/sstewart-architect/hallnotes.git
-cd hallnotes
-python3 --version                 # must be 3.10 or newer
-python3 -m venv .venv
-source .venv/bin/activate
-pip install .
-hallnotes serve --root ~/Music/recordings
-```
+### Using it
 
 Your browser opens at http://127.0.0.1:8765. The server listens only on your own machine and only reads
-and writes inside the `--root` folder. To update a clone later, run `git pull`, then `pip install .` again.
+and writes inside the `--root` folder.
 
 In the app, a strip at the top lists the five steps (analyze, check the start and end, fix noises, preview, export);
 click one to go there, or **Hide** it for good. **Help** opens a guide for people new to mastering: the steps with
