@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.8.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.2) · 2026-12-27
+
+Security hardening; no change to how anything sounds.
 
 - **Security hardening**, from a review of the whole code. Nothing found let anyone run code or read another demo
   visitor's work; the fixes keep files where they belong and the demo up for everyone.
