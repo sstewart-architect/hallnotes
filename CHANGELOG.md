@@ -5,6 +5,9 @@
 - **Compare halls** (#104). Select a passage and click **Compare halls** to render it once in each of the four halls,
   each at its own decay time, and switch between them while it plays; **use this hall** sets the piece's Hall.
 - **The hall in a variant's description** (#105): "reverb -12 Church", with the decay when the piece sets its own.
+- **Meters while playing** (#106). Under the player: short-term loudness (the last 3 s, LUFS) with the piece's target
+  marked, and true peak per channel with the ceiling marked and the highest peak held (click to reset). They measure
+  what you hear, after the live EQ, for anything that plays.
 
 ## [0.8.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.0) · 2026-12-26
 

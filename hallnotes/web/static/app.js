@@ -119,7 +119,7 @@ async function init() {
   renderWelcome(f.files.length);
   document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
   $("#analyze").onclick = analyze;
-  setupWaveView(); setupWaveMouse(); setupLane(); setupPlayer(); setupEq(); setupUndo();
+  setupWaveView(); setupWaveMouse(); setupLane(); setupPlayer(); setupEq(); setupMeters(); setupUndo();
   $("#btn-preview").onclick = renderPreview;
   $("#btn-orig").onclick = () => playClip(S.sel[0], S.sel[1], 0);
   fmtBoxes().forEach((b) => b.addEventListener("change", () => { $("#btn-export").disabled = !chosenFormats().length; markDirty(); }));
