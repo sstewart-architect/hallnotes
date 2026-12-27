@@ -22,8 +22,10 @@ On a Mac, the simplest way is to [download the app](#mac-app), which needs nothi
 for running Hallnotes from Python, on any system.
 
 You need **Python 3.10 or newer** and **[ffmpeg](https://ffmpeg.org)** on your PATH. Hallnotes is developed
-on macOS, and every change is also tested on Linux (Python 3.10 and 3.13) and Windows (Python 3.13). The commands
-below are for macOS and Linux; steps for Windows are [still to be written](https://github.com/sstewart-architect/hallnotes/issues/15).
+on macOS, and every change is also tested on Linux (Python 3.10 and 3.13) and Windows (Python 3.13). The
+steps for [macOS and Linux](#macos-and-linux) and for [Windows](#windows) follow.
+
+### macOS and Linux
 
 On macOS, the built-in `python3` is 3.9, which is too old. Install both with [Homebrew](https://brew.sh):
 
@@ -54,8 +56,46 @@ pip install .
 hallnotes serve --root ~/Music/recordings
 ```
 
+To update a clone later, run `git pull`, then `pip install .` again.
+
+### Windows
+
+Install [Python](https://www.python.org/downloads/windows/) 3.10 or newer and [Git for Windows](https://git-scm.com/download/win).
+Install FFmpeg from the [official FFmpeg download page](https://ffmpeg.org/download.html#build-windows) (for example, the
+Windows build linked there), extract it, and add its `bin` directory to your user PATH. In **Environment Variables**, edit
+the user `Path`, choose **New**, add the full path ending in `ffmpeg\bin`, then open a new PowerShell window. Verify both
+commands before continuing:
+
+```powershell
+py -3 --version
+ffmpeg -version
+```
+
+Clone Hallnotes, create and activate a virtual environment, install the package, and start the server:
+
+```powershell
+git clone https://github.com/sstewart-architect/hallnotes.git
+cd hallnotes
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install .
+hallnotes serve --root "C:\Recordings"
+```
+
+Replace `C:\Recordings` with the folder containing your recordings. If PowerShell blocks activation, keep the environment
+isolated by using its executables directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\hallnotes.exe serve --root "C:\Recordings"
+```
+
+This fallback does not require changing PowerShell's execution policy.
+
+### Using it
+
 Your browser opens at http://127.0.0.1:8765. The server listens only on your own machine and only reads
-and writes inside the `--root` folder. To update a clone later, run `git pull`, then `pip install .` again.
+and writes inside the `--root` folder.
 
 In the app, a strip at the top lists the five steps (analyze, check the start and end, fix noises, preview, export);
 click one to go there, or **Hide** it for good. **Help** opens a guide for people new to mastering: the steps with

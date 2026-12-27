@@ -228,6 +228,26 @@ def test_server_project_flow(raw):
     assert client.post("/api/analyze", json={"path": name}).json()["project"] is None
 
 
+@pytest.mark.parametrize("relative", ["Concert/piece.wav", "Concert/Evening set/piece.wav"])
+def test_files_returns_nested_recording_paths_with_forward_slashes(raw, tmp_path, monkeypatch, relative):
+    """The recordings API uses URL-style paths for nested recordings on every platform."""
+    import shutil
+    from fastapi.testclient import TestClient
+    from hallnotes import project, server
+
+    nested = tmp_path.joinpath(*relative.split("/"))
+    nested.parent.mkdir(parents=True)
+    shutil.copyfile(raw, nested)
+    project.save(nested, {})
+    monkeypatch.setitem(server.STATE, "root", tmp_path)
+
+    response = TestClient(server.app, base_url="http://127.0.0.1").get("/api/files")
+
+    assert response.status_code == 200
+    assert response.json()["files"] == [relative]
+    assert response.json()["projects"] == [relative]
+
+
 def test_open_repairs_excerpt_before_zero(raw):
     """Projects saved before selections were clamped can hold an excerpt starting just before 0 with an empty
     original: opening the project clamps it and writes the original again."""
