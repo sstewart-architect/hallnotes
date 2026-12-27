@@ -30,7 +30,8 @@ Where it is heading:
       ([#101](https://github.com/sstewart-architect/hallnotes/issues/101))
 - [x] 0.8.1: Compare halls ([#104](https://github.com/sstewart-architect/hallnotes/issues/104)); the hall named in a
       variant's description ([#105](https://github.com/sstewart-architect/hallnotes/issues/105)); loudness and
-      true-peak meters while playing ([#106](https://github.com/sstewart-architect/hallnotes/issues/106))
+      true-peak meters while playing ([#106](https://github.com/sstewart-architect/hallnotes/issues/106)); Windows setup
+      steps by [@Yashzz26](https://github.com/Yashzz26) ([#15](https://github.com/sstewart-architect/hallnotes/issues/15))
 
 ## 0.7
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a

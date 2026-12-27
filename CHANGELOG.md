@@ -14,6 +14,9 @@ Hear the four halls side by side, and meters while you listen.
   halls: a profile doesn't choose the hall. Its settings are the same, and projects that use it need no change.
 - **Override the hall's decay time** with a tickbox under Hall in Settings: ticking it shows the decay (RT60), starting
   from the hall's own; unticking goes back to the hall's own.
+- **Windows setup steps** in the README (Python, Git, ffmpeg on the PATH, a PowerShell virtual environment), and a test
+  that recordings in subfolders reach the page with forward-slash paths on every system, by
+  [@Yashzz26](https://github.com/Yashzz26) (#15).
 
 ## [0.8.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.0) · 2026-12-26
 
