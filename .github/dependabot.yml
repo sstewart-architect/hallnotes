@@ -1,0 +1,15 @@
+# The workflows' actions are pinned to commits (a tag can be moved to other code); Dependabot proposes a pull request
+# when one has a new release, so the pins don't go stale.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker       # the demo image's base, pinned to a digest in packaging/demo/Dockerfile
+    directory: /packaging/demo
+    schedule:
+      interval: monthly

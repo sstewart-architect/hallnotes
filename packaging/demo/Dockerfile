@@ -18,19 +18,19 @@
 # Hallnotes goes in a virtual environment built in another, without the optional numba (the limiter is a second or
 # two slower on a full export, for 200 MB less).
 
-FROM python:3.13-slim AS ffmpeg
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS ffmpeg
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential nasm curl ca-certificates xz-utils \
     && rm -rf /var/lib/apt/lists/*
 COPY packaging/build_ffmpeg.sh /build_ffmpeg.sh
 RUN bash /build_ffmpeg.sh /ffmpeg
 
-FROM python:3.13-slim AS app
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS app
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY hallnotes ./hallnotes
 RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir . && /venv/bin/pip uninstall -y -q pip
 
-FROM python:3.13-slim
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 COPY --from=ffmpeg /ffmpeg/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /ffmpeg/SOURCES.txt /ffmpeg/sources/ /usr/share/hallnotes/ffmpeg-sources/
 COPY --from=app /venv /venv

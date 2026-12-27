@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Security hardening**, from a review of the whole code. Nothing found let anyone run code or read another demo
+  visitor's work; the fixes keep files where they belong and the demo up for everyone.
+  - Exports and a project's variant files can only be written inside the recordings folder, whatever a shared
+    project file says.
+  - Settings far outside what any recording needs are refused before work starts, with a message saying which.
+  - Hallnotes answers only its own page: requests that other websites send it from your browser are refused.
+  - Requests over 50 MB are refused; `hallnotes serve` refuses a network address without `--allow-network`.
+  - The render cache is capped at 20 GB (`$HALLNOTES_CACHE_MAX_GB`), least recently used first.
+  - The demo keeps previews to 60 s, 12 per visitor, all visitors' files to 2 GB, and its cache to 2 GB.
+  - The workflows' actions are pinned to commits (updated by Dependabot), as is the demo image's base; the dependency
+    floors exclude versions with known problems.
+
 ## [0.8.1](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.1) · 2026-12-27
 
 Hear the four halls side by side, and meters while you listen.

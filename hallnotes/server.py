@@ -32,7 +32,7 @@ import re
 import threading
 import time
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import numpy as np
 import soundfile as sf
@@ -42,7 +42,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
-from . import pipeline, measure, project, demo, __version__
+from . import pipeline, measure, project, demo, limits, __version__
 from . import analysis, spectrum
 from .analysis import analyze
 from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
@@ -61,8 +61,85 @@ app = FastAPI(title="Hallnotes", version=__version__)
 # carry its own host name, so they are refused here.
 # The demo (hallnotes serve --demo) is reached by its website's name and holds nothing of anyone's, so it allows any.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+MAX_BODY = 50 * 1024 ** 2        # the largest request the server reads, in bytes (a project with many excerpts is < 1 MB)
+DEMO_MAX_BODY = 2 * 1024 ** 2    # the same in the demo, which anyone can reach
+
+
+class Guard:
+    """ASGI middleware in front of everything: refuses the API's requests that come from another website, and
+    requests larger than MAX_BODY (DEMO_MAX_BODY in the demo).
+
+    In plain words: Hallnotes runs on your computer, and any web page you visit could try to send it requests, for
+    example to start heavy work or to guess which recordings you have. The browser says where each request comes from,
+    so the server answers only its own page.
+
+    Technically: browsers send Sec-Fetch-Site with every request; "cross-site" and "same-site" (another port of
+    localhost counts as the same site) are refused with 403 for /api/, as is an Origin header that isn't this server's
+    own. Requests without them (curl, older browsers) pass, since only a browser is a way in for another site. The
+    demo's /api/demo/status is meant for its website and is open. Bodies: 413 when Content-Length is over the limit;
+    a body sent without one (chunked) is read here first, up to the limit, and then handed on.
+    """
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        path = scope.get("path", "")
+        if path.startswith("/api/") and path != "/api/demo/status" and self._foreign(headers):
+            return await self._answer(send, 403, "Hallnotes only answers its own page.")
+        limit = DEMO_MAX_BODY if demo.STATE["on"] else MAX_BODY
+        try:
+            if int(headers.get("content-length") or 0) > limit:
+                return await self._answer(send, 413, f"The request is larger than {limit // 1024 ** 2} MB.")
+        except ValueError:
+            return await self._answer(send, 400, "Bad Content-Length.")
+        if "content-length" in headers or scope.get("method") in ("GET", "HEAD", "OPTIONS"):
+            return await self.app(scope, receive, send)   # its length was checked above, or it has no body
+        # A body sent without its length (chunked): read it here, up to the limit, then hand it on.
+        chunks, got = [], 0
+        while True:
+            msg = await receive()
+            if msg["type"] != "http.request":
+                return
+            got += len(msg.get("body", b""))
+            if got > limit:
+                return await self._answer(send, 413, f"The request is larger than {limit // 1024 ** 2} MB.")
+            chunks.append(msg.get("body", b""))
+            if not msg.get("more_body"):
+                break
+        body, sent = b"".join(chunks), False
+
+        async def replay():
+            nonlocal sent
+            if sent:
+                return await receive()
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    def _foreign(headers):
+        if headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+            return True
+        origin = headers.get("origin")
+        if origin is None:
+            return False
+        from urllib.parse import urlparse
+        return origin == "null" or urlparse(origin).netloc != headers.get("host")
+
+    @staticmethod
+    async def _answer(send, status, text):
+        body = json.dumps({"detail": text}).encode()
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+
 app.add_middleware(demo.Visitors)   # in the demo, each visitor's requests work in their own folder
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+app.add_middleware(Guard)           # outermost: other sites' requests and oversized ones go no further
 # What the server was started with: the recordings folder and the preferences file (None = the usual one).
 STATE = {"root": Path(os.environ.get("HALLNOTES_ROOT", Path.cwd())).resolve(),
          "prefs": os.environ.get("HALLNOTES_PREFS")}
@@ -138,12 +215,18 @@ def _safe(rel):
 
     In plain words: the page can only reach files in your recordings folder, whatever it asks for.
 
-    Technically: resolves ".." and links first, then requires the result to be inside the recordings folder (_root()). 400 if it is
-    outside, 404 if it doesn't exist. Every path that comes from the page must go through here.
+    Technically: refuses an absolute path, a Windows drive or network share (\\\\server\\share, which Windows would try
+    to reach while resolving it) and "..", before touching the disk; then resolves links and requires the result to be
+    inside the recordings folder (_root()). 400 if it is outside, 404 if it doesn't exist. Every path that comes from
+    the page must go through here.
     """
     root = _root()
+    win = PureWindowsPath(str(rel))
+    if (not isinstance(rel, str) or PurePosixPath(rel).is_absolute() or win.drive or win.root
+            or ".." in PurePosixPath(rel.replace("\\", "/")).parts):
+        raise HTTPException(400, "path outside root")
     p = (root / rel).resolve()
-    if root not in p.parents and p != root:
+    if not project.inside(root, p):
         raise HTTPException(400, "path outside root")
     if not p.exists():
         raise HTTPException(404, f"not found: {rel}")
@@ -151,17 +234,32 @@ def _safe(rel):
 
 
 def _full_cfg(rel, cfg):
-    """The settings from the page, with the full path of the recording as "src". An output folder must be inside the
-    recordings folder too."""
+    """The settings from the page, with the full path of the recording as "src", checked (limits.check_config): an
+    output folder must be inside the recordings folder, and the files' name ("stem") can't name a folder, so exports
+    are always written there. A project file someone shares could hold either."""
     c = dict(cfg or {})
     c["src"] = str(_safe(rel))
-    for k in ("out_dir",):
-        if c.get(k):
-            out = (_root() / c[k]).resolve()
-            if _root() not in out.parents and out != _root():
-                raise HTTPException(400, "out_dir outside root")
-            c[k] = str(out)
+    try:
+        limits.check_config(c)
+    except ValueError as e:
+        raise HTTPException(400, f"Settings refused: {e}")
+    if c.get("out_dir"):
+        out = (_root() / c["out_dir"]).resolve()
+        if not project.inside(_root(), out):
+            raise HTTPException(400, "out_dir outside root")
+        c["out_dir"] = str(out)
+    try:
+        out_dir, stem = pipeline.output_paths(c)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not project.inside(_root(), out_dir / f"{stem}_x"):
+        raise HTTPException(400, "Exports must be written inside the recordings folder.")
     return c
+
+
+def _shown_root():
+    """The recordings folder as the page shows it: its full path, or in the demo just "the demo"."""
+    return "the demo" if demo.STATE["on"] else str(_root())
 
 
 def _rel_root(p):
@@ -198,34 +296,33 @@ def _repair_excerpt(src, ex):
     """Projects saved before selections were kept inside the recording can hold an excerpt that starts just
     before 0, whose original was written empty. Clamp the excerpt and write the original again, matched to
     the excerpt's first variant."""
-    base = project.folder(src)
     dur = sf.info(str(src)).duration
     a, b = (min(max(float(t), 0.0), dur) for t in ex["excerpt"])
     ex["excerpt"] = [a, b]
     items = ex.get("items", [])
+    path = lambda v: project.item_path(src, v.get("file"))   # None for a file outside the hallnotes folder
     orig = next((v for v in items if v.get("original")), None)
-    var = next((v for v in items if not v.get("original") and (base / v.get("file", "")).is_file()), None)
-    if not orig or not var or b - a < 0.05:
+    var = next((v for v in items if not v.get("original") and path(v) and path(v).is_file()), None)
+    if not orig or not var or b - a < 0.05 or not path(orig):
         return
-    of = base / orig.get("file", "")
+    of = path(orig)
     if of.is_file() and sf.info(str(of)).frames > 0:
         return
-    y, vsr = sf.read(str(base / var["file"]), dtype="float64", always_2d=True)
+    y, vsr = sf.read(str(path(var)), dtype="float64", always_2d=True)
     _write_original(src, a, b, of, measure.lufs(y, vsr)[0])
 
 
 def _with_urls(src, proj):
     """Add playable URLs to the project's variants (paths in the file are relative to the hallnotes folder);
-    a variant whose file has gone is marked missing rather than dropped."""
-    base = project.folder(src)
+    a variant whose file has gone, or that points outside the hallnotes folder, is marked missing rather than dropped."""
     for ex in proj.get("excerpts", []):
         try:
             _repair_excerpt(src, ex)
         except Exception:
             pass   # a damaged excerpt shouldn't stop the project opening
         for v in ex.get("items", []):
-            f = base / v.get("file", "")
-            v["missing"] = not f.is_file()
+            f = project.item_path(src, v.get("file"))
+            v["missing"] = not (f and f.is_file())
             if not v["missing"]:
                 v["url"] = _file_url(f)
     return proj
@@ -273,7 +370,7 @@ class VerifyReq(BaseModel):
 def info():
     """What the page needs once, when it opens: the version, the repair presets, the default settings, and what the
     interface remembers."""
-    return {"version": __version__, "root": str(_root()), "demo": _demo_info(),
+    return {"version": __version__, "root": _shown_root(), "demo": _demo_info(),
             "repair_presets": {k: v["label"] for k, v in REPAIR_PRESETS.items()},
             "repair_values": _repair_values(),
             "repair_saved": load_repair_presets(_repair_presets_path()),
@@ -322,7 +419,7 @@ def files():
     if demo.STATE["on"]:   # the demo's recordings, in the order they were given
         order = {n: i for i, n in enumerate(demo.names())}
         out.sort(key=lambda f: order.get(f, len(order)))
-    return {"root": str(root), "files": out, "projects": projects}
+    return {"root": _shown_root(), "files": out, "projects": projects}
 
 
 # ---------- preferences and profiles ----------
@@ -402,7 +499,9 @@ class SoundPresetReq(BaseModel):
 def api_prefs():
     """Everything the Defaults dialog and the Profile menu show."""
     path = _prefs_path()
-    return {"prefs": load_prefs(path), "defaults": DEFAULT_PREFS, "path": str(path), "sets_path": str(_sets_path()),
+    hide = demo.STATE["on"]   # the demo's folders say nothing a visitor needs, and show how the server is laid out
+    return {"prefs": load_prefs(path), "defaults": DEFAULT_PREFS, "path": "the demo" if hide else str(path),
+            "sets_path": "the demo" if hide else str(_sets_path()),
             "presets": _all_sets(), "repair_saved": load_repair_presets(_repair_presets_path())}
 
 
@@ -534,6 +633,13 @@ def api_preview(req: PreviewReq):
     a, b = (min(max(float(t), 0.0), dur) for t in req.excerpt)   # a selection can't start before the recording
     if b - a < 0.2:
         raise HTTPException(400, f"The selection is too short to preview ({b - a:.2f} s): select at least 0.2 s.")
+    if demo.STATE["on"]:   # the demo's disk is shared by everyone: previews are kept short and few
+        if b - a > demo.PREVIEW_MAX_S:
+            raise HTTPException(400, f"In the demo a preview can be at most {demo.PREVIEW_MAX_S} s: select a shorter "
+                                     "passage. Download Hallnotes to preview whole pieces.")
+        if demo.variant_count(_root()) >= demo.MAX_VARIANTS:
+            raise HTTPException(409, f"The demo keeps up to {demo.MAX_VARIANTS} previews: remove some under Variants "
+                                     "(Remove these) to make more.")
     with _render_slot(req.job):
         res = pipeline.render_excerpt(cfg, a, b)
     if res is None:
@@ -625,8 +731,11 @@ def api_repair_clip(request: Request, path: str, repairs: str, a: float, b: floa
     if data is None:
         try:
             entries = json.loads(repairs)
-        except ValueError:
-            raise HTTPException(400, "repairs must be a JSON list")
+            limits.check_repairs(entries)
+        except ValueError as e:
+            raise HTTPException(400, f"Repairs refused: {e}")
+        if not 0 <= b - a <= REMOVED_MAX_S:
+            raise HTTPException(400, f"A repair's clip can be at most {REMOVED_MAX_S:g} s long.")
         sr = sf.info(str(src)).samplerate
         s0 = max(0, int((a - REPAIR_PAD_S) * sr))
         y, _ = sf.read(str(src), start=s0, stop=int((b + REPAIR_PAD_S) * sr), dtype="float64", always_2d=True)
@@ -727,8 +836,10 @@ class RangeReq(BaseModel):
 def api_noise_range(req: RangeReq):
     """Where in pitch the noise from a to b is, for a repair's Range (analysis.noise_range): {lo, hi, over_db}, or
     {found: false} if nothing there stands out clearly from the sound beside it."""
-    x, sr = pipeline.load(str(_safe(req.path)))
-    r = analysis.noise_range(x, sr, *req.event)
+    src = _safe(req.path)
+    with _render_slot():   # it reads the whole recording: shares the render slots, like the other whole-piece tools
+        x, sr = pipeline.load(str(src))
+        r = analysis.noise_range(x, sr, *req.event)
     return dict(r, found=True) if r else {"found": False}
 
 
@@ -750,8 +861,9 @@ def api_verify(req: VerifyReq):
     It measures levels, not artifacts, so listen too.
     """
     cfg = pipeline.normalize(_full_cfg(req.path, req.config))
-    x, sr = pipeline.load(cfg["src"])
-    r, _ = pipeline.stage_repair(cfg)
+    with _render_slot():   # the repairs over the whole recording: one of the render slots
+        x, sr = pipeline.load(cfg["src"])
+        r, _ = pipeline.stage_repair(cfg)
     a, b = req.event
     pad = 0.4
     o = measure.band_envelopes(x, sr, a - pad, b + pad)
@@ -821,6 +933,8 @@ def api_save_project(req: ProjectReq):
     for ex in proj.get("excerpts", []):          # URLs and flags are for the browser, not the file
         for v in ex.get("items", []):
             v.pop("url", None); v.pop("missing", None)
+            if v.get("file") is not None and not project.item_path(src, v.get("file")):
+                raise HTTPException(400, "A variant's file must be inside the recording's hallnotes folder.")
     try:
         pf = project.save(src, proj, base=req.base, force=req.force)
     except project.Conflict as c:
@@ -904,9 +1018,16 @@ def api_spectrogram(path: str, a: float, b: float, stage: str = "raw", config: s
     except ImportError:
         raise HTTPException(501, "pip install matplotlib for spectrograms")
     src = _safe(path)
+    if not 0 < b - a <= 600:
+        raise HTTPException(400, "A spectrogram can show at most 10 minutes.")
     if stage == "repaired":
-        cfg = pipeline.normalize(_full_cfg(path, json.loads(config)))
-        y, _ = pipeline.stage_repair(cfg)
+        try:
+            settings = json.loads(config)
+        except ValueError:
+            raise HTTPException(400, "config must be JSON")
+        cfg = pipeline.normalize(_full_cfg(path, settings))
+        with _render_slot():   # the repairs over the whole recording: one of the render slots
+            y, _ = pipeline.stage_repair(cfg)
         sr = sf.info(str(src)).samplerate
         seg = y[int(a * sr):int(b * sr)].mean(1)
     else:
@@ -981,12 +1102,22 @@ class PageFiles(StaticFiles):
 app.mount("/", PageFiles(directory=STATIC, html=True), name="static")
 
 
-def run(root=None, port=8765, prefs=None, open_browser=True, host="127.0.0.1", demo_dir=None):
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def run(root=None, port=8765, prefs=None, open_browser=True, host="127.0.0.1", demo_dir=None, allow_network=False):
     """Start the server and open the page: what `hallnotes serve` does. Runs until you stop it (Ctrl+C).
 
     With demo_dir, the demo (demo.py): the recordings from $HALLNOTES_DEMO_URL (or the synthetic one) in that folder, a
-    folder per visitor, the built-in defaults, and any host name allowed."""
+    folder per visitor, the built-in defaults, and any host name allowed.
+
+    Another address than this machine's own (0.0.0.0, a network address) is refused outside the demo unless
+    allow_network: anyone who can reach it could then read and change the recordings, since the server has no
+    password."""
     import uvicorn
+    if host not in LOOPBACK and not demo_dir and not allow_network:
+        raise SystemExit(f"Refusing to listen on {host}: anyone on that network could read and change the recordings "
+                         f"in your folder. Use --allow-network to do it anyway.")
     if root:
         STATE["root"] = Path(root).expanduser().resolve()
     if prefs:

@@ -17,6 +17,8 @@ dependencies = [
   "fastapi>=0.110",
   "opentelemetry-api<1.46",   # fastapi 0.165's built-in telemetry crashes every request with 1.46 (Dec 2026)
   "uvicorn>=0.27",
+  "starlette>=0.49.1",        # older ones can be slowed to a halt by a crafted Range header (CVE-2025-62727)
+  "h11>=0.16",                # older ones accept malformed requests (CVE-2025-43859)
   "matplotlib>=3.7",
 ]
 keywords = ["audio", "mastering", "live recording", "classical", "denoise", "loudness"]

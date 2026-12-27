@@ -54,6 +54,22 @@ def folder(src):
     return Path(src).parent / FOLDER
 
 
+def inside(base, path):
+    """Whether path, with ".." and links resolved, is base or inside it. Every path that comes from the page or from a
+    project file is checked with this (or server._safe) before anything is read or written there."""
+    base, p = Path(base).resolve(), Path(path).resolve()
+    return p == base or base in p.parents
+
+
+def item_path(src, rel):
+    """The full path of a variant's file, as a project stores it (relative to the hallnotes folder), or None if it
+    points outside that folder: a project file someone shares can't make Hallnotes read or write anywhere else."""
+    if not isinstance(rel, str) or not rel:
+        return None
+    p = folder(src) / rel
+    return p if inside(folder(src), p) else None
+
+
 def _owner(pf):
     """The recording file name a project file belongs to ("../piece-RAW.wav" -> "piece-RAW.wav"), or None."""
     try:
