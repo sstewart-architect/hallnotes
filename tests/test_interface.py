@@ -715,3 +715,30 @@ def test_choosing_a_hall(app):
     rt = box.locator("input")
     assert rt.get_attribute("placeholder") == "3.5" and rt.input_value() == ""
     assert app.saved()["settings"]["reverb_hall"] == "church"
+
+
+def test_compare_halls_renders_each_hall_and_names_it(app):
+    """Compare halls renders the selection once per hall, at each hall's own decay; each variant names its hall, and
+    'use this hall' sets only the piece's Hall."""
+    app.js("S.cfg.reverb_rt60 = 1.8; S.cfg.reverb_wet_db = -12; markDirty()")
+    app.js("S.sel = [12, 13]; updateSel(); drawWave()")
+    app.page.click("#btn-halls")
+    app.page.wait_for_function("S.variants.filter((v) => v.hall).length === 4", timeout=240000)
+    rows = app.js("S.variants.filter((v) => v.hall).map((v) => [v.hall, v.sum, v.cfg.reverb_rt60])")
+    assert [r[0] for r in rows] == ["small", "concert", "large", "church"]
+    assert all(r[2] is None for r in rows)                                   # each at its own decay time
+    assert "reverb -12 Church" in rows[3][1] and "1.8 s" not in rows[3][1]
+    app.page.wait_for_function("document.querySelector('#sel-status').textContent.includes('Rendered the 4 halls')")
+    assert "not your RT60 of 1.8 s" in app.js("document.querySelector('#sel-status').textContent")
+    app.page.locator(".variant", has_text="Church").get_by_text("use this hall").click()
+    assert app.js("S.cfg.reverb_hall") == "church" and app.js("S.cfg.reverb_rt60") is None
+    assert app.saved()["settings"]["reverb_hall"] == "church"
+
+
+def test_a_variant_names_its_hall_and_own_decay(app):
+    app.js("S.cfg.reverb_hall = 'large'; S.cfg.reverb_rt60 = 2.2; S.cfg.reverb_wet_db = -12")
+    assert "reverb -12 Large hall 2.2 s" in app.js("summary(S.cfg)")
+    app.js("S.cfg.reverb_hall = null; S.cfg.reverb_rt60 = null")
+    assert "reverb -12 Concert hall" in app.js("summary(S.cfg)")
+    app.js("S.cfg.reverb_wet_db = null")
+    assert "no reverb" in app.js("summary(S.cfg)") and "hall" not in app.js("summary(S.cfg)")

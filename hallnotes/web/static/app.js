@@ -129,6 +129,7 @@ async function init() {
   $("#btn-noise").onclick = () => { S.cfg.noise_region = S.sel.map(r2); refresh(); };
   $("#btn-repair").onclick = () => showNewRepair(laneBox() ? repairBox(laneBox()) : addRepair(S.sel[0], S.sel[1], "burst"));
   $("#btn-compare").onclick = openCompareDialog;
+  $("#btn-halls").onclick = compareHalls;
   $("#btn-removed").onclick = playRemoved;
   $("#btn-zoomall").onclick = zoomAll;
   $("#btn-selall").onclick = selectAll;
@@ -225,7 +226,7 @@ function saveOnLeave() {
 const when = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
 // variants as stored in the project file <-> as shown
 function fromStored(v) {
-  return { label: v.label, original: !!v.original, url: v.url, file: v.file, missing: !!v.missing, cfg: v.settings, set: v.set,
+  return { label: v.label, original: !!v.original, url: v.url, file: v.file, missing: !!v.missing, cfg: v.settings, set: v.set, hall: v.hall,
     sum: v.summary, met: v.metrics, report: v.report, rendered: v.rendered,
     title: v.original ? "" : "Measured on this excerpt; the loudness gain comes from the whole piece." };
 }
@@ -233,6 +234,7 @@ function toStored(v) {
   const o = { label: v.label, file: v.file, summary: v.sum, rendered: v.rendered };
   if (v.original) o.original = true; else Object.assign(o, { settings: v.cfg, metrics: v.met, report: v.report });
   if (v.set) o.set = v.set;   // a Compare profiles variant: "use this sound" switches to that profile
+  if (v.hall) o.hall = v.hall;   // a Compare halls variant: "use this hall" sets only the piece's Hall
   return o;
 }
 // Saves from this window run one after another, so an autosave and a click can't race into a false conflict.
@@ -870,6 +872,26 @@ function openCompareDialog() {
       h("button", { type: "button", class: "quiet", onclick: () => dlg.close() }, "Cancel"))
   );
   dlg.showModal();
+}
+
+// Compare halls: one variant of the selection per hall (dsp/master.HALLS), each at its own decay time, with every other
+// setting as the piece has it. "use this hall" then sets only the piece's Hall.
+async function compareHalls() {
+  const ex = previewExcerpt();
+  if (!ex) return;
+  const halls = Object.entries(S.halls);
+  if (S.cfg.reverb_wet_db == null) { status("Reverb is off for this piece: turn it on in Settings to compare halls.", false, $("#sel-status")); return; }
+  let n = 0;
+  await busy(`Rendering ${halls.length} halls…`, async () => {
+    for (const [id, hl] of halls) {
+      n += 1;
+      status(`Rendering ${hl.label} (${n} of ${halls.length})…`, true, $("#sel-status"));
+      await renderVariant(ex, Object.assign(clone(S.cfg), { reverb_hall: id, reverb_rt60: null }), null, null, id);
+    }
+    await saveProject(true);
+  }, { where: "#sel-status", button: "#btn-halls", progress: true });
+  status(`Rendered the ${halls.length} halls, each at its own decay time` + (S.cfg.reverb_rt60 ? ` (not your RT60 of ${S.cfg.reverb_rt60} s)` : "") +
+    ". Click one while playing to switch at the same moment; 'use this hall' sets it for the piece.", false, $("#sel-status"));
 }
 
 // Compare profiles: one variant of the selection per chosen sound profile, to switch between while playing.
@@ -1590,7 +1612,9 @@ function renderAnalysis() {
 const nRepairs = (n) => (n === 1 ? "1 repair" : `${n} repairs`);
 function summary(c) {
   const dn = c.denoise == null ? "no room reduction" : `room ${typeof c.denoise === "string" ? c.denoise : "custom"}${c.opening ? ` + opening ${c.opening.over_db} dB` : ""}`;
-  const rv = c.reverb_wet_db == null ? "no reverb" : `reverb ${c.reverb_wet_db}`;
+  // the hall by name (a project from before 0.8.0 has none: Concert hall), and its decay when the piece sets its own
+  const hall = (S.halls[c.reverb_hall || "concert"] || {}).label || c.reverb_hall;
+  const rv = c.reverb_wet_db == null ? "no reverb" : `reverb ${c.reverb_wet_db} ${hall}${c.reverb_rt60 ? ` ${c.reverb_rt60} s` : ""}`;
   const eqb = eqBands(c), eqs = eqb.map((b, i) => [b, bandName(eqb, i)]).filter(([b]) => b.gain_db)
     .map(([b, n]) => `${n.toLowerCase()} ${b.gain_db > 0 ? "+" : ""}${b.gain_db}`);
   return [dn, c.low_cut_hz ? `low cut ${c.low_cut_hz} Hz` : null, eqs.length ? `EQ ${eqs.join(" ")}` : null, rv,
@@ -1632,14 +1656,14 @@ function previewExcerpt() {
   return ex;
 }
 // Render one variant of the excerpt with cfg; name (a preference set) goes before its summary.
-async function renderVariant(ex, cfg, name, setId) {
+async function renderVariant(ex, cfg, name, setId, hallId) {
   const label = String.fromCharCode(65 + S.variants.filter((v) => !v.original).length);
   const r = await api("/api/preview", { path: S.path, config: cfg, excerpt: ex, label, job: S.job || "" });
   const t = new Date().toISOString();
   if (!S.variants.some((v) => v.original)) S.variants.unshift({ original: true, label: "O", url: r.original_url, file: r.original_file,
     sum: `Original recording, level-matched to ${r.label}`, rendered: t });
   const rp = r.report;
-  S.variants.push({ label: r.label, url: r.url, file: r.file, cfg: clone(cfg), set: setId, sum: (name ? `${name}: ` : "") + summary(cfg), report: rp, rendered: t,
+  S.variants.push({ label: r.label, url: r.url, file: r.file, cfg: clone(cfg), set: setId, hall: hallId, sum: (name ? `${name}: ` : "") + summary(cfg), report: rp, rendered: t,
     met: `this excerpt: ${rp.lufs} LUFS, peak ${rp.true_peak} dBTP, limiter ${rp.limiter_max_db} dB`,
     title: "Measured on this excerpt; the loudness gain comes from the whole piece." });
   selectVariant(S.variants.length - 1, true);
@@ -1697,7 +1721,7 @@ function renderVariants() {
       h("div", { class: "tag" }, v.label),
       h("div", {}, h("div", {}, v.sum), v.cfg ? h("a", { href: "#", class: "sum", title: v.set ? "Use this variant's sound (the Sound box) for the piece; times, repairs and tags stay as they are now."
         : "Go back to every setting this variant was rendered with, repairs and times included.",
-      onclick: (e) => { e.preventDefault(); e.stopPropagation(); useVariant(v); } }, v.set ? "use this sound" : "use all its settings") : null),
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); useVariant(v); } }, v.hall ? "use this hall" : v.set ? "use this sound" : "use all its settings") : null),
       h("div", { class: "met", title: v.title || "" }, v.met || ""),
       v.original ? h("span") : h("button", { class: "quiet small variant-x", "aria-label": `Remove variant ${v.label}`, title: `Remove variant ${v.label}`,
         onclick: (e) => { e.stopPropagation(); removeVariants([S.excerpts[cur]], v); } }, "×")));
@@ -1737,6 +1761,12 @@ async function removeVariants(excerpts, only = null) {
 // A Compare profiles variant gives the piece only its sound settings (the profile box; the opening keeps its current
 // times). Any other variant is a snapshot of the whole piece, so going back to it replaces everything, after asking.
 function useVariant(v) {
+  if (v.hall) {
+    if (!S.halls[v.hall]) { status(`The hall variant ${v.label} used is no longer offered.`); return; }
+    S.cfg.reverb_hall = v.hall; S.cfg.reverb_rt60 = null; markDirty(); refresh();
+    status(`The piece now uses ${S.halls[v.hall].label}, at its own decay time.`);
+    return;
+  }
   if (v.set) {
     if (v.set === "custom" && S.sound.custom && !same(soundOf(v.cfg), S.sound.custom) &&
         !confirm(`Variant ${v.label} was rendered with Custom values you have changed since. Make those your Custom values again?`)) return;
