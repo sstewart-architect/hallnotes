@@ -12,6 +12,8 @@ Hear the four halls side by side, and meters while you listen.
   what you hear, after the live EQ, for anything that plays.
 - **The Concert hall sound profile is now called Standard**, so it isn't mistaken for the Concert hall among the
   halls: a profile doesn't choose the hall. Its settings are the same, and projects that use it need no change.
+- **Override the hall's decay time** with a tickbox under Hall in Settings: ticking it shows the decay (RT60), starting
+  from the hall's own; unticking goes back to the hall's own.
 
 ## [0.8.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.0) · 2026-12-26
 
