@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Compare halls** (#104). Select a passage and click **Compare halls** to render it once in each of the four halls,
+  each at its own decay time, and switch between them while it plays; **use this hall** sets the piece's Hall.
+- **The hall in a variant's description** (#105): "reverb -12 Church", with the decay when the piece sets its own.
+
 ## [0.8.0](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.0) · 2026-12-26
 
 A new synthetic hall, four halls to choose from, and a suggestion of the one that matches the room you played in.
