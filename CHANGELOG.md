@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.8.5](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.5) · 2026-12-28
+
+Playback that follows your speakers or earphones.
 
 - **Sound follows your speakers or earphones.** When AirPods moved to a phone and back, or earphones were plugged in
   or out, playback could go silent until Hallnotes was reopened. It now picks up the new output by itself, and
