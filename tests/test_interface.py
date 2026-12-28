@@ -833,3 +833,19 @@ def test_use_the_new_suggestions(app):
     assert app.js(f"S.cfg['{sc}']") == "mine"
     assert app.page.query_selector("#btn-new-suggestions") is None
     assert b in app.saved()["suggestions"]
+
+
+def test_live_chain_is_kept_when_the_sound_changes(app):
+    """The live audio chain runs at the recording's rate and isn't rebuilt when another sound loads (a rebuild while
+    playing can be heard as a brief rise in speed and pitch); it is rebuilt when the EQ changes."""
+    app.page.click("#variants .variant .play")
+    app.page.wait_for_function("LIVE.ctx && LIVE.key !== null", timeout=20000)
+    assert app.js("LIVE.ctx.sampleRate") == app.js("S.a.sr")
+    app.js("window._nodes = LIVE.nodes; window._key = LIVE.key")
+    app.js("liveEq(); document.querySelector('#player').dispatchEvent(new Event('loadstart'))")
+    assert app.js("LIVE.nodes === window._nodes && LIVE.key === window._key")
+    app.js("S.cfg.low_cut_hz = 60; liveEq()")
+    assert app.js("LIVE.key !== window._key && LIVE.nodes.length > window._nodes.length")
+    app.js("S.cfg.low_cut_hz = null; liveEq()")
+    assert app.js("LIVE.key === window._key")
+    app.pause()

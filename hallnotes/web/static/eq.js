@@ -252,8 +252,11 @@ function liveText() {
 // The Web Audio chain: player -> filters -> level -> speakers, with the meters (meters.js) tapped off the level. Made
 // the first time something plays or the EQ changes, and only from something you did, because browsers start audio only
 // after a click; Web Audio then carries the player's sound for good (with a flat EQ it passes it through unchanged).
-// Rebuilt on each change.
-const LIVE = { ctx: null, src: null, nodes: [], level: null };
+// Rebuilt only when the filters change: rebuilding while a sound plays starves the chain for a moment, and the browser
+// can then play the buffered sound faster to catch up, which is heard as a brief rise in speed and pitch. The new
+// filters are connected before the old ones are let go, for the same reason. The engine runs at the recording's
+// sample rate (the previews have the same), so the player's sound isn't resampled on its way in.
+const LIVE = { ctx: null, src: null, nodes: [], level: null, key: null };
 function liveEq(mayStart = false) {
   const t = $("#eq-live");
   if (t) t.textContent = liveText();
@@ -261,16 +264,29 @@ function liveEq(mayStart = false) {
   if (!LIVE.ctx) {
     if (!mayStart || !window.AudioContext) return;
     try {
-      LIVE.ctx = new AudioContext(); LIVE.src = LIVE.ctx.createMediaElementSource(pl); LIVE.level = LIVE.ctx.createGain();
+      const rate = S.a && S.a.sr;
+      try { LIVE.ctx = rate ? new AudioContext({ sampleRate: rate }) : new AudioContext(); }
+      catch (e) { LIVE.ctx = new AudioContext(); }   // a rate the browser doesn't offer: its own
+      LIVE.src = LIVE.ctx.createMediaElementSource(pl); LIVE.level = LIVE.ctx.createGain();
       LIVE.level.connect(LIVE.ctx.destination);
     } catch (e) { console.error(e); LIVE.ctx = null; return; }
     startMeter(LIVE.ctx, LIVE.level);
   }
   const sr = LIVE.ctx.sampleRate, { sections } = liveSections(sr);
-  LIVE.src.disconnect(); LIVE.nodes.forEach((n) => n.disconnect());
-  LIVE.nodes = [...sections, ...rangeSections(sr)].map(([b0, b1, b2, , a1, a2]) => LIVE.ctx.createIIRFilter([b0, b1, b2], [1, a1, a2]));
-  [LIVE.src, ...LIVE.nodes].reduce((a, b) => (a.connect(b), b)).connect(LIVE.level);
-  LIVE.level.gain.value = 10 ** (-eqLevelDb(sections, sr) / 20);
+  const all = [...sections, ...rangeSections(sr)], gain = 10 ** (-eqLevelDb(sections, sr) / 20);
+  const key = JSON.stringify([all, gain]);
+  if (key !== LIVE.key) {
+    const old = LIVE.nodes;
+    LIVE.nodes = all.map(([b0, b1, b2, , a1, a2]) => LIVE.ctx.createIIRFilter([b0, b1, b2], [1, a1, a2]));
+    const chain = [...LIVE.nodes, LIVE.level];
+    for (let i = 0; i + 1 < chain.length; i++) chain[i].connect(chain[i + 1]);
+    LIVE.src.connect(chain[0]);                                     // the new path first...
+    if (old.length) LIVE.src.disconnect(old[0]);
+    else if (LIVE.key !== null && chain[0] !== LIVE.level) LIVE.src.disconnect(LIVE.level);
+    old.forEach((n) => n.disconnect());                             // ...then let the old one go
+    LIVE.level.gain.value = gain;
+    LIVE.key = key;
+  }
   if (!pl.paused && LIVE.ctx.state === "suspended") LIVE.ctx.resume();
 }
 function setupEq() {
