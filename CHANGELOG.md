@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Sound follows your speakers or earphones.** When AirPods moved to a phone and back, or earphones were plugged in
+  or out, playback could go silent until Hallnotes was reopened. It now picks up the new output by itself, and
+  **No sound? Reconnect** under the player does the same by hand if the browser doesn't report the change.
+
 ## [0.8.4](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.4) · 2026-12-28
 
 A repair for sniffs and breaths, and Start fresh that keeps your repairs.

@@ -9,7 +9,7 @@
 // starts it, draws the two meters and keeps the highest true peak until you click it. There is no integrated
 // loudness here: the rendered report's numbers, measured by ffmpeg on the file, are the exact ones.
 
-const METER = { node: null, starting: false, held: [], last: null };
+const METER = { node: null, starting: false, held: [], last: null, heard: 0 };   // heard: when the audio thread last sent
 const LUFS_RANGE = [-40, -6];     // what the loudness bar shows, in LUFS
 const TP_RANGE = [-30, 3];        // what the peak bars show, in dBTP
 
@@ -19,11 +19,15 @@ async function startMeter(ctx, from) {
   METER.starting = true;
   try {
     await ctx.audioWorklet.addModule("meter-worklet.js");
-    METER.node = new AudioWorkletNode(ctx, "hallnotes-meter", { numberOfOutputs: 0 });
-    METER.node.port.onmessage = (e) => showMeter(e.data);
-    from.connect(METER.node);
+    if (ctx === LIVE.ctx) {
+      METER.node = new AudioWorkletNode(ctx, "hallnotes-meter", { numberOfOutputs: 0 });
+      METER.node.port.onmessage = (e) => { METER.heard = performance.now(); showMeter(e.data); };
+      from.connect(METER.node);
+    }
   } catch (e) { console.error(e); }
   METER.starting = false;
+  // The chain was rebuilt while the worklet loaded (eq.js reconnectAudio): start the meter on the new one.
+  if (ctx !== LIVE.ctx && LIVE.ctx) startMeter(LIVE.ctx, LIVE.level);
 }
 function resetMeter() {
   if (METER.node) METER.node.port.postMessage("reset");

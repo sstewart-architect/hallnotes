@@ -391,6 +391,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; backg
 .demo-bar a { color: var(--accent); }
 .demo-dl { margin-left: 8px; }
 
+/* Under the player: rebuilds the sound's path when the speakers or earphones changed (eq.js reconnectAudio). */
+.audio-reconnect { display: block; margin: 6px 0 0 auto; }
 /* The meters under the player (meters.js): loudness against the target, true peak against the ceiling. */
 .meters { display: grid; gap: 6px; margin-top: 10px; font-size: 13px; }
 .meters.paused { opacity: 0.55; }

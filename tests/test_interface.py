@@ -818,6 +818,35 @@ def test_meters_show_while_playing(app):
     assert "highest −∞ dBTP" in app.js("document.querySelector('#meters').textContent")
 
 
+# ---------- when the speakers or earphones change ----------
+REBUILT = "LIVE.ctx && LIVE.ctx !== window._oldCtx && !LIVE.rebuilding"
+SOUNDING = "!document.querySelector('#player').paused && METER.node && performance.now() - METER.heard < 1000"
+
+
+def test_sound_follows_a_change_of_output(app):
+    """A paused chain is woken; a change of output (devicechange) or the Reconnect button builds a new chain on a new
+    player holding the same sound, which carries on playing, with its listeners (the meters) set up again."""
+    app.page.click("#variants .variant .play")
+    app.page.wait_for_function(SOUNDING, timeout=20000)
+    assert app.js("!document.querySelector('#audio-reconnect').hidden")
+    app.js("LIVE.ctx.suspend()")                                        # paused by the system: woken, not rebuilt
+    app.page.wait_for_function("LIVE.ctx.state === 'running'", timeout=10000)
+    src = app.js("(() => { window._oldPlayer = document.querySelector('#player'); window._oldCtx = LIVE.ctx;"
+                 " return window._oldPlayer.getAttribute('src'); })()")
+    app.js("navigator.mediaDevices.dispatchEvent(new Event('devicechange'))")
+    app.page.wait_for_function(REBUILT, timeout=10000)
+    assert app.js("document.querySelector('#player') !== window._oldPlayer")
+    assert app.js("document.querySelector('#player').getAttribute('src')") == src
+    assert app.js("window._oldCtx.state") == "closed"
+    app.page.wait_for_function(SOUNDING, timeout=20000)                 # still playing, through the new chain
+    app.pause()
+    app.page.wait_for_function("document.querySelector('#meters').classList.contains('paused')")
+    app.js("window._oldCtx = LIVE.ctx")
+    app.page.click("#audio-reconnect")
+    app.page.wait_for_function(REBUILT, timeout=10000)
+    assert app.js("document.querySelector('#player').paused")           # it was paused: it stays paused
+
+
 # ---------- suggestions new or changed since the project was saved ----------
 def test_use_the_new_suggestions(app):
     """A suggestion whose rule changed, and one new since the project was saved, are offered together; your own
