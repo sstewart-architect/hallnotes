@@ -49,6 +49,9 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
 - `tools/room_eval.py` checks `analysis.room_decay` and the synthetic halls against eight rooms measured in open
   datasets (CC BY impulse responses on Zenodo, Aalto's anechoic orchestra), downloaded once into a cache. Run it after
   touching `room_decay` or `ROOM_DECAY`; unlike the other evaluations it needs no private recordings.
+- `tools/sniff_eval.py` mixes open sniff recordings (VocalSound, CC BY-SA, 100 files downloaded once into a cache)
+  through a hall into the synthetic recording, or recordings you name, and scores the sniff label and the repairs
+  against the clean sound. Run it after touching `NOISE_SNIFF` or the sniff preset; it needs no private recordings.
 - `tools/make_icon.py` draws the app icon (packaging/hallnotes.icns): the tab icon's bronze Georgia "H".
 - `tools/make_showcase.py` builds 5 s before/after MP3 pairs + docs/samples/SAMPLES.md from a project JSON.
 - `private/` is gitignored: Scott's real piece configs (`private/configs/*.hallnotes.json`), his mastering playbook

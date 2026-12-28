@@ -61,6 +61,19 @@ PRESETS = {
                   params=dict(mode="fill", refmode="max", lowcut=20, ramp=0.04)),
     "burst": dict(label="Broadband burst over a held note (breath, sniff, rustle)",
                   params=dict(mode="clamp", lowcut=900, refmode="max", ramp=0.03)),
+    # Sniffs and breaths: a soft hiss at the very top, often over held notes. In plain words: the highs of the sniff
+    # are replaced by the highs of the sound just around it, only where they stand out, and only from 1.2 kHz up, so
+    # the notes underneath keep their body. Technically: fill (copied frames, not a gain, so nothing flutters), only
+    # bins above their surroundings (thr_db 0), compared with the louder side (refmode "max": a note entering or
+    # ending beside the sniff is kept), no top limit (much of a sniff's energy is above 10 kHz). The settings came from
+    # listening on a real sniff over strings, where clamping (a gain) warbled and "min" thinned the music. Where it
+    # starts: on the 12 approved repairs of bursts, rustles and breaths (tools/repair_eval.py) it left 8.8 dB on
+    # average from 1.2 kHz, none more than 3 dB worse than the hand-made repair, against 9.4 (one worse) from 1.5 kHz,
+    # 11.3 (five) from 1.8 kHz and 13.0 (six) from 2.5 kHz; the broadband burst preset leaves 9.9. On sniffs mixed into
+    # chamber recordings (tools/sniff_eval.py) starting at 1.2 rather than 2.5 kHz took no more sniff and cost about
+    # 0.3 dB more music, and stopping at 15 kHz instead of the top left nearly twice as much sniff.
+    "sniff": dict(label="Sniff or breath (rebuilds the highs from the sound around it)",
+                  params=dict(mode="fill", thr_db=0, refmode="max", lowcut=1200, ramp=0.05)),
     # Clicks last a few ms: above 300 Hz the analysis window is 5 ms (n=256), not 43 ms, which left each
     # spike of an orchestral click 12 dB above the room. Below 300 Hz a 5 ms window can't tell the notes
     # apart, so a click's thump is repaired with the usual 43 ms window. On the five approved clicks
