@@ -34,6 +34,8 @@ Where it is heading:
       steps by [@Yashzz26](https://github.com/Yashzz26) ([#15](https://github.com/sstewart-architect/hallnotes/issues/15))
 - [x] 0.8.2: security hardening from a review of the whole code: paths, settings limits, other websites, request
       size, the demo's limits, the cache, pinned CI actions
+- [x] 0.8.3: Use the new suggestions and `hallnotes update` for older projects; steadier playback after switching
+      variants; sniffs and breaths labelled; Compare halls variants named by hall; the guide's header stays in view
 
 ## 0.7
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
