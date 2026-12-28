@@ -41,6 +41,10 @@ viola). The presets and recommendation rules in Hallnotes come from these.
   bins down to the reference spectrum (noises over held notes).
 - **Broadband bursts over a note:** clamp with lowcut 900–1000 Hz, which leaves the pitched content alone.
 - **Short clicks:** `thr_db=-60, smooth=(3,5)`. The default smoothing blurs short events.
+- **Sniffs and breaths over held notes:** fill only the bins that stand out (thr_db 0), compared with the
+  louder side, from about 1.2 kHz up with no top limit (much of a sniff is above 10 kHz). A clamp, which
+  turns each bin down frame by frame, warbled; starting at 1.8 or 2.5 kHz left the lower part of breaths.
+  Mark about 0.4 s from the sniff's start: the detector marks only its loudest part.
 - **Low thuds under music:** apply the repair below about 350 Hz only (`x + lowpass(repaired - x)`). A
   full-band repair also pulled the music above 300 Hz down about 4 dB.
 - **Keep pizzicato:** start each repair 30–40 ms after the pluck, and split regions at each pluck.

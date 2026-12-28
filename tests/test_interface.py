@@ -855,3 +855,16 @@ def test_live_chain_is_kept_when_the_sound_changes(app):
     app.js("S.cfg.low_cut_hz = null; liveEq()")
     assert app.js("LIVE.key === window._key")
     app.pause()
+
+
+def test_repair_as_sniff_from_the_noises_list(app):
+    """A noise labelled sniff or breath has Repair as sniff, which adds a Sniff or breath repair reaching 0.4 s past
+    its start; other noises don't have the button."""
+    app.js("S.cfg.repairs = []; S.a.noise_candidates.forEach((c, i) => c.guess = i ? 'burst or click' : 'sniff or breath');"
+           "renderNoises(); showTab('noises')")
+    assert app.page.locator("#tab-noises button:has-text('Repair as sniff')").count() == 1
+    c = app.js("S.a.noise_candidates[0]")
+    app.page.click("#tab-noises button:has-text('Repair as sniff')")
+    r = app.js("S.cfg.repairs[0]")
+    assert r["preset"] == "sniff"
+    assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], max(c["t1"] + 0.05, c["t0"] + 0.4), 0.002)

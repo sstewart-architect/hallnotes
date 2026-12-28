@@ -1180,6 +1180,10 @@ function openPrefs() {
 }
 
 // ---------- repairs ----------
+// A sniff lasts longer than the part the detector marks: on 51 sniffs mixed into five recordings
+// (tools/sniff_eval.py), a repair from 0.05 s before its start to 0.4 s after it removed as much as one given the
+// sniff's real length (0.29 / 0.28 dB left), while one ending 0.15 s after its start left nearly three times as much.
+function repairSniff(c) { return addRepair(c.t0 - 0.05, Math.max(c.t1 + 0.05, c.t0 + 0.4), "sniff"); }
 function addRepair(a, b, preset) {
   S.cfg.repairs = S.cfg.repairs || [];
   const r = { preset, events: [[r3(a), r3(b)]], enabled: true };
@@ -1646,6 +1650,8 @@ function renderNoises() {
       h("td", {}, h("div", { class: "row" },
         h("button", { class: "small", onclick: () => auditionCandidate(c) }, "Play"),
         hasRepair(c) ? h("span", { class: "fixed-tag" }, "repair added") : null,
+        !hasRepair(c) && c.guess.startsWith("sniff") ? h("button", { class: "small", onclick: () => showNewRepair(repairSniff(c)),
+          title: "Add a Sniff or breath repair from just before it to 0.4 s after it starts" }, "Repair as sniff") : null,
         h("select", { class: "small", onchange: (e) => { if (e.target.value) showNewRepair(addRepair(c.t0 - 0.05, c.t1 + 0.05, e.target.value)); } },
           h("option", { value: "" }, "repair as…"), ...repairOptions(null))))))));
   if (more.length) {

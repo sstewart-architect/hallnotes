@@ -1,10 +1,12 @@
 # Hallnotes - mastering live acoustic recordings
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The detector calls a soft hiss at the very top a sniff or breath, and a noise that reaches the middle a cough."""
+"""The detector calls a soft hiss at the very top a sniff or breath, and a noise that reaches the middle a cough; the
+Sniff or breath repair takes the hiss out and leaves the note under it."""
 import numpy as np
 from scipy.signal import butter, sosfilt
 
 from hallnotes import analysis
+from hallnotes.dsp import repair
 
 
 def _scene(sr=48000, dur=8.0, seed=3):
@@ -32,3 +34,20 @@ def test_sniff_and_cough_are_told_apart():
     near = lambda t: next(h for h in hits if h["t0"] - 0.3 <= t <= h["t1"] + 0.3)
     assert near(2.1)["guess"].startswith("sniff or breath")
     assert near(5.1)["guess"].startswith("cough or rustle")
+
+
+def _band_db(x, sr, lo, hi, a, b):
+    z = sosfilt(butter(4, [lo, hi], "bandpass", fs=sr, output="sos"), x[:, 0])
+    return 10 * np.log10(np.mean(z[int(a * sr):int(b * sr)] ** 2) + 1e-20)
+
+
+def test_sniff_preset_removes_the_hiss_and_keeps_the_note():
+    x, sr = _scene()
+    clean, _ = _scene()
+    clean[int(2.0 * sr):int(2.45 * sr)] = x[int(1.0 * sr):int(1.45 * sr)]     # the same note without the sniff
+    y = repair.apply_repair(x, sr, {"preset": "sniff", "events": [[1.95, 2.5]]})
+    hi = lambda z: _band_db(z, sr, 3000, 11000, 2.0, 2.45)
+    assert hi(x) - hi(clean) > 10                     # the sniff stands well out at the top
+    assert hi(y) - hi(clean) < 2                      # and is gone after the repair
+    low = lambda z: _band_db(z, sr, 150, 1000, 2.0, 2.45)
+    assert abs(low(y) - low(x)) < 0.1                 # the note below 1.2 kHz is untouched

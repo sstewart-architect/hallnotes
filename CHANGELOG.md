@@ -4,6 +4,13 @@
 
 - **A repair keeps its Range when you choose another preset** on its card. A repair drawn as a box on the
   spectrogram used to lose its pitch range and work on every pitch.
+- **Sniffs and breaths get their own repair.** The new **Sniff or breath** preset rebuilds a sniff's highs, from
+  1.2 kHz up, out of the sound around it, so it doesn't warble and the notes under it keep their body. A noise the
+  Noises tab calls a sniff has **Repair as sniff**, which covers the 0.4 s a sniff usually lasts.
+- **The sniff label is retuned:** on sniffs mixed into chamber recordings it names three times as many as before and
+  fewer other noises. On real recordings sniffs and some soft bow or key noises still look alike, so listen first.
+- **`tools/sniff_eval.py`** tests the sniff label and repairs on open sniff recordings (VocalSound) mixed into the
+  synthetic recording or your own, so contributors can improve them without private recordings.
 
 ## [0.8.3](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.3) · 2026-12-28
 

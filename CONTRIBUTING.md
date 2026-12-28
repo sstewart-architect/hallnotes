@@ -112,8 +112,8 @@ Changes to `hallnotes/dsp/`, the repair presets, the detectors or the pipeline c
 get an extra check. The maintainer compares them with approved masters and hand-made repairs, using
 `tools/null_test.py`, `tools/noise_eval.py` and `tools/repair_eval.py`. Those recordings are private, so you
 can't run that comparison yourself, and you aren't expected to. The maintainer runs it before merging and posts the
-results on your pull request. `tools/room_eval.py` (the room measurement and the halls) uses only open data, so you can
-run that one yourself.
+results on your pull request. `tools/room_eval.py` (the room measurement and the halls) and `tools/sniff_eval.py` (the sniff
+label and repair) use only open data, so you can run those yourself.
 
 To help it go smoothly:
 

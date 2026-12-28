@@ -550,18 +550,22 @@ NOISE_SCORE = dict(flat=20.0, low_over=8.0, sustain=1.0)
 #   max_s    by at most this many seconds on each side
 NOISE_EDGE = dict(rise_db=3.0, max_s=0.3)
 
-# When a noisy event is called a sniff (or breath) rather than a cough, rustle or burst. Measured on the approved repairs
-# of four recordings: the three sniffs had their noise toward the very top (the band above 4 kHz rose within 3 dB of
-# 1.5-12 kHz, or more) with the middle (300 Hz-3 kHz) up 2.8-6.2 dB and the bass (30-150 Hz) up 0.8-2.5 dB. Every
-# cough and the sneeze raised the middle 10.4 dB or more; every rustle had little above 4 kHz or raised the bass
-# 3.2 dB or more. Only the label changes: the score, and so the list, are the same. Known limit: a rustle high up
-# with little bass can look the same (one approved rustle is called a sniff); three sniffs are
-# few to tune on, so add the next ones to private/noise_truth.json and check with tools/noise_eval.py.
+# When a noisy event is called a sniff (or breath) rather than a cough, rustle or burst.
+# In plain words: a sniff is a soft hiss almost all at the very top, a tenth of a second or longer, that leaves the
+# middle and the bass nearly alone.
+# Technically: tuned with tools/sniff_eval.py, on 51 open sniff recordings mixed through a hall into five chamber
+# recordings at known times. Of the 42 detector events on those sniffs, the rule below names 27, against 8 for the
+# rule it replaced, and it names fewer of the noises listeners had confirmed were not sniffs (3 of 7, against 7).
+# Tuned on four of the recordings at a time and checked on the fifth, the same rule was chosen four times out of
+# five. Known limit: on real recordings sniffs and some high, soft bow or key noises look alike in these numbers
+# (one of three confirmed real sniffs is named), so the label is a hint to listen, as every guess is. Only the label
+# changes: the score, and so the list, are the same.
+#   top_db    the > 4 kHz band rises at least this many dB more than 1.5-12 kHz as a whole
+#   mid_db    the middle (300 Hz-3 kHz) rises less than this
+#   low_db    the bass (30-150 Hz) rises less than this
 #   flat      noise-like at least this much (flatness of 1.5-12 kHz)
-#   top_db    the > 4 kHz band's rise at least the 1.5-12 kHz band's rise minus this
-#   mid_db    the middle rises less than this
-#   low_db    the bass rises less than this
-NOISE_SNIFF = dict(flat=0.15, top_db=3.0, mid_db=7.0, low_db=3.0)
+#   min_s     lasts at least this many seconds
+NOISE_SNIFF = dict(top_db=6.0, mid_db=7.0, low_db=7.0, flat=0.05, min_s=0.08)
 
 
 def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
@@ -649,8 +653,8 @@ def _describe(a, b, level, rise, flat_hi, lv, loud):
     peak = lambda band: rise[band][ia:ib].max()
     high, low = float(max(peak("hi"), peak("hi4k"))), float(peak("low"))
     S = NOISE_SNIFF
-    sniff = (flat_hi[ia:ib].mean() > S["flat"] and peak("hi4k") >= peak("hi") - S["top_db"]
-             and peak("mid") < S["mid_db"] and low < S["low_db"])
+    sniff = (b - a >= S["min_s"] and peak("hi4k") - peak("hi") >= S["top_db"] and peak("mid") < S["mid_db"]
+             and low < S["low_db"] and flat_hi[ia:ib].mean() >= S["flat"])
     flat = float(flat_hi[ia:ib].mean())
     sustain = float(np.median(level["mid"][post]) - np.median(level["mid"][pre])) if post.stop > post.start else 0.0
     score = high + W["flat"] * flat + max(low - W["low_over"], 0.0) - W["sustain"] * max(sustain, 0.0)
@@ -658,7 +662,7 @@ def _describe(a, b, level, rise, flat_hi, lv, loud):
     if low - W["low_over"] > high:
         kind = "low"
         guess = "likely a strong accent (coincides with a loud peak)" if at_loud_peak else "thump / knock"
-    elif b - a > 0.05 and sniff:
+    elif sniff:
         kind, guess = "high", "sniff or breath"
     elif b - a >= 0.12 and flat > 0.15:
         kind, guess = "high", "cough or rustle"
