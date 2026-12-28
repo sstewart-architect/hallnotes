@@ -256,7 +256,7 @@ function liveText() {
 // can then play the buffered sound faster to catch up, which is heard as a brief rise in speed and pitch. The new
 // filters are connected before the old ones are let go, for the same reason. The engine runs at the recording's
 // sample rate (the previews have the same), so the player's sound isn't resampled on its way in.
-const LIVE = { ctx: null, src: null, nodes: [], level: null, key: null };
+const LIVE = { ctx: null, src: null, nodes: [], level: null, key: null, builtAt: 0, rebuilding: false };
 function liveEq(mayStart = false) {
   const t = $("#eq-live");
   if (t) t.textContent = liveText();
@@ -270,6 +270,10 @@ function liveEq(mayStart = false) {
       LIVE.src = LIVE.ctx.createMediaElementSource(pl); LIVE.level = LIVE.ctx.createGain();
       LIVE.level.connect(LIVE.ctx.destination);
     } catch (e) { console.error(e); LIVE.ctx = null; return; }
+    const ctx = LIVE.ctx;
+    ctx.onstatechange = () => { if (ctx === LIVE.ctx && ctx.state !== "running" && !$("#player").paused) wakeAudio(); };
+    LIVE.builtAt = performance.now(); LIVE.key = null;
+    const r = $("#audio-reconnect"); if (r) r.hidden = false;
     startMeter(LIVE.ctx, LIVE.level);
   }
   const sr = LIVE.ctx.sampleRate, { sections } = liveSections(sr);
@@ -287,11 +291,66 @@ function liveEq(mayStart = false) {
     LIVE.level.gain.value = gain;
     LIVE.key = key;
   }
-  if (!pl.paused && LIVE.ctx.state === "suspended") LIVE.ctx.resume();
+  if (!pl.paused) wakeAudio();
+}
+
+// ---------- when the speakers or earphones change ----------
+// In plain words: the chain above is tied to the output that was in use when it was made. When macOS moves the sound
+// elsewhere (AirPods going to a phone and back, earphones in or out, headset mode during a call) the browser may
+// pause the chain or leave it on an output that has gone, and nothing is heard until the page is reloaded. So
+// Hallnotes first asks the chain to carry on, and if it doesn't, builds a new one on whatever macOS uses now.
+// Technically: wakeAudio resumes an AudioContext that isn't "running" (Safari and the Mac app's WebKit also have
+// "interrupted"). reconnectAudio closes the context and builds a new one; a media element can feed only one context
+// for good (createMediaElementSource), so the player is replaced by a copy holding the same sound and position, and
+// the player's listeners are set up again on it. It runs on the browser's devicechange event, when the meter's audio
+// thread has sent nothing for AUDIO_STALL_MS while something plays (the context has stopped rendering), and from the
+// "No sound? Reconnect" button under the player, for a lost output the browser doesn't report.
+const AUDIO_STALL_MS = 2500;
+function wakeAudio() {
+  const c = LIVE.ctx;
+  if (c && c.state !== "running" && c.state !== "closed") c.resume().catch(() => {});
+}
+function reconnectAudio() {
+  if (!LIVE.ctx || LIVE.rebuilding) return;
+  LIVE.rebuilding = true;
+  const old = $("#player"), src = old.getAttribute("src"), t = old.currentTime, playing = !old.paused;
+  old.pause();
+  LIVE.ctx.close().catch(() => {});
+  Object.assign(LIVE, { ctx: null, src: null, nodes: [], level: null, key: null });
+  METER.node = null; METER.last = null;
+  const pl = old.cloneNode(false);              // the same id, controls and sound
+  pl.volume = old.volume; pl.muted = old.muted;
+  old.replaceWith(pl); old.removeAttribute("src"); old.load();
+  setupPlayer(); setupEq(); setupMeters();
+  const done = () => { LIVE.rebuilding = false; };
+  if (!src) { liveEq(true); done(); return; }
+  pl.addEventListener("loadedmetadata", () => {
+    S.codeSeek = Date.now();                    // keeping the place: not a seek by the user
+    pl.currentTime = Math.min(t, Math.max(0, pl.duration - 0.05));
+    liveEq(true);
+    if (playing) play(pl);
+    done();
+  }, { once: true });
+  pl.addEventListener("error", done, { once: true });
 }
 function setupEq() {
   const pl = $("#player");
   // A new sound in the player (a variant, a clip) may have its own EQ; and the browser starts audio only after a click.
   pl.addEventListener("loadstart", () => liveEq());
-  pl.addEventListener("play", () => { if (LIVE.ctx && LIVE.ctx.state === "suspended") LIVE.ctx.resume(); liveEq(true); });
+  pl.addEventListener("play", () => { wakeAudio(); liveEq(true); });
+}
+function setupAudioOutput() {
+  let timer = 0;
+  // devicechange often comes several times for one change: act once, after they stop.
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
+    navigator.mediaDevices.addEventListener("devicechange", () => { clearTimeout(timer); timer = setTimeout(reconnectAudio, 500); });
+  setInterval(() => {
+    const pl = $("#player"), now = performance.now();
+    if (!LIVE.ctx || LIVE.rebuilding || !METER.node || pl.paused || pl.readyState < 3) return;
+    if (now - LIVE.builtAt < AUDIO_STALL_MS || now - (METER.heard || 0) < AUDIO_STALL_MS) return;
+    if (LIVE.ctx.state !== "running") { wakeAudio(); if (now - (LIVE.wokeAt || 0) > AUDIO_STALL_MS) { LIVE.wokeAt = now; return; } }
+    reconnectAudio();
+  }, 1000);
+  const b = $("#audio-reconnect");
+  if (b) b.addEventListener("click", () => { reconnectAudio(); status("Sound reconnected to the current speakers or earphones.", false, $("#sel-status")); });
 }
