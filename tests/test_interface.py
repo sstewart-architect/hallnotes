@@ -621,6 +621,12 @@ def test_box_on_the_spectrogram_makes_a_repair_and_its_edges_drag(app):
     assert r["params"]["lowcut"] == box["lo"] and r["below_hz"] == box["hi"]
     assert app.js("laneBox()") is None and p.locator("#btn-repair").inner_text() == "Add repair here"
     i = reps.index(r)
+    lo, hi = r["params"]["lowcut"], r["below_hz"]
+    app.js(f"chooseRepairPreset(S.cfg.repairs[{i}], {i}, 'cough_fill')")   # another recipe keeps the box's Range
+    r = app.js(f"S.cfg.repairs[{i}]")
+    assert r["preset"] == "cough_fill" and r["params"]["lowcut"] == lo and r["below_hz"] == hi
+    app.js(f"chooseRepairPreset(S.cfg.repairs[{i}], {i}, 'room_clamp')")
+    r = app.js(f"S.cfg.repairs[{i}]")
 
     p.wait_for_function(f"LANE.boxes.some((b) => b.ri === {i} && b.ranged)")
     top = at(14.6, r["below_hz"])
