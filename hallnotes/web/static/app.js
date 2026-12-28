@@ -1256,15 +1256,26 @@ function useSavedPreset(r, name) {
   r.saved = name;
   delete r.aggressive; delete r.adjusted; delete r.before_adjust;
 }
-// The repair card's menu: a built-in preset (any values of yours are dropped) or one of your presets.
+// The repair card's menu: a built-in preset (your other values are dropped) or one of your presets. A Range you set
+// (from a box on the spectrogram, in Adjust or by dragging its edges) is kept: it says where the noise is, which
+// doesn't change with the recipe.
 function chooseRepairPreset(r, i, value) {
+  const range = ownRange(r);
   if (r.adjusted) resetRepair(r);
   if (value.startsWith("u:")) useSavedPreset(r, value.slice(2));
   else {
     if (r.saved) { delete r.params; delete r.below_hz; delete r.saved; }
     r.preset = value;
   }
+  if (range) adjustRepairTo(i, range);
   repairChanged(i);
+}
+// The Range of an adjusted repair, when it differs from its preset's: { lowcut, below_hz }, else null.
+function ownRange(r) {
+  if (!r.adjusted) return null;
+  const v = repairValues(r), p = S.repairValues.presets[r.preset] || {};
+  const range = { lowcut: v.lowcut, below_hz: v.below_hz ?? null };
+  return range.lowcut !== p.lowcut || range.below_hz !== (p.below_hz ?? null) ? range : null;
 }
 // Save as repair preset…: the adjusted repair's values under a name, for every recording. The repair then uses it.
 async function saveRepairPreset(r, name, about) {

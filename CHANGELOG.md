@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A repair keeps its Range when you choose another preset** on its card. A repair drawn as a box on the
+  spectrogram used to lose its pitch range and work on every pitch.
+
 ## [0.8.3](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.3) · 2026-12-28
 
 Take an older project's new suggestions, steadier playback in the Mac app, and sniffs named as such.
