@@ -41,7 +41,7 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   export only. `.dockerignore` lets only the package in: never `private/`.
 - `tests/` pytest on a synthetic recording (`hallnotes/synthetic.py`, also the demo's default); no real audio in the repo. `test_interface.py` drives
   the interface in Chrome with Playwright: skipped without them, except on GitHub (`CI` set), where it must run.
-- `tools/noise_eval.py` scores the noise detector against known noises (the repairs in private configs plus
+- `tools/noise_eval.py` (also after touching `NOISE_SNIFF`) scores the noise detector against known noises (the repairs in private configs plus
   `private/noise_truth.json`). Run it after touching `analysis.noise_candidates` / `NOISE_SCORE` / `NOISE_EDGE`.
 - `tools/repair_eval.py` scores each repair preset against the approved hand-made repairs (residual left above the
   surroundings, music cut). Run it after touching `PRESETS`, `AGGRESSIVE` or `decough`; change a preset only if no

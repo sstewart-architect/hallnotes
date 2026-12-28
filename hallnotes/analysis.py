@@ -550,6 +550,19 @@ NOISE_SCORE = dict(flat=20.0, low_over=8.0, sustain=1.0)
 #   max_s    by at most this many seconds on each side
 NOISE_EDGE = dict(rise_db=3.0, max_s=0.3)
 
+# When a noisy event is called a sniff (or breath) rather than a cough, rustle or burst. Measured on the approved repairs
+# of four recordings: the three sniffs had their noise toward the very top (the band above 4 kHz rose within 3 dB of
+# 1.5-12 kHz, or more) with the middle (300 Hz-3 kHz) up 2.8-6.2 dB and the bass (30-150 Hz) up 0.8-2.5 dB. Every
+# cough and the sneeze raised the middle 10.4 dB or more; every rustle had little above 4 kHz or raised the bass
+# 3.2 dB or more. Only the label changes: the score, and so the list, are the same. Known limit: a rustle high up
+# with little bass can look the same (one approved rustle is called a sniff); three sniffs are
+# few to tune on, so add the next ones to private/noise_truth.json and check with tools/noise_eval.py.
+#   flat      noise-like at least this much (flatness of 1.5-12 kHz)
+#   top_db    the > 4 kHz band's rise at least the 1.5-12 kHz band's rise minus this
+#   mid_db    the middle rises less than this
+#   low_db    the bass rises less than this
+NOISE_SNIFF = dict(flat=0.15, top_db=3.0, mid_db=7.0, low_db=3.0)
+
 
 def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
     """Find events that may be noises, anywhere outside the applause (a cough before the detected music
@@ -619,7 +632,8 @@ def _describe(a, b, level, rise, flat_hi, lv, loud):
     """Measure one event from a to b (seconds), and say what it may be.
 
     In plain words: how far it jumps out, whether it sounds like noise, and whether the music is louder afterwards. A
-    thump is mostly low; a cough or breath is noisy and lasts a while; a click is over in an instant.
+    thump is mostly low; a sniff or breath is a soft hiss at the very top that leaves the middle and the bass alone; a
+    cough or rustle is noisy and lasts a while, and reaches lower; a click is over in an instant.
 
     Technically, over the event's frames:
       high     the largest rise of the 1.5-12 kHz or the > 4 kHz band, in dB
@@ -634,6 +648,9 @@ def _describe(a, b, level, rise, flat_hi, lv, loud):
     pre, post = slice(max(0, ia - 50), max(1, ia - 5)), slice(min(nf - 1, ib + 15), min(nf, ib + 50))
     peak = lambda band: rise[band][ia:ib].max()
     high, low = float(max(peak("hi"), peak("hi4k"))), float(peak("low"))
+    S = NOISE_SNIFF
+    sniff = (flat_hi[ia:ib].mean() > S["flat"] and peak("hi4k") >= peak("hi") - S["top_db"]
+             and peak("mid") < S["mid_db"] and low < S["low_db"])
     flat = float(flat_hi[ia:ib].mean())
     sustain = float(np.median(level["mid"][post]) - np.median(level["mid"][pre])) if post.stop > post.start else 0.0
     score = high + W["flat"] * flat + max(low - W["low_over"], 0.0) - W["sustain"] * max(sustain, 0.0)
@@ -641,12 +658,14 @@ def _describe(a, b, level, rise, flat_hi, lv, loud):
     if low - W["low_over"] > high:
         kind = "low"
         guess = "likely a strong accent (coincides with a loud peak)" if at_loud_peak else "thump / knock"
+    elif b - a > 0.05 and sniff:
+        kind, guess = "high", "sniff or breath"
     elif b - a >= 0.12 and flat > 0.15:
-        kind, guess = "high", "cough, breath or rustle"
+        kind, guess = "high", "cough or rustle"
     elif b - a <= 0.05:
         kind, guess = "high4k" if peak("hi4k") >= peak("hi") else "high", "click or sharp attack"
     else:
-        kind, guess = "high", "burst, breath or click"
+        kind, guess = "high", "burst or click"
     if sustain > 4:
         guess += "; the level stays up after it, so it may be a note entering"
     return dict(t0=round(float(a), 2), t1=round(float(b), 2), kind=kind, rise_db=round(max(high, low), 1), guess=guess,
