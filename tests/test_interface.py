@@ -868,3 +868,21 @@ def test_repair_as_sniff_from_the_noises_list(app):
     r = app.js("S.cfg.repairs[0]")
     assert r["preset"] == "sniff"
     assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], max(c["t1"] + 0.05, c["t0"] + 0.4), 0.002)
+
+
+def test_start_fresh_keeps_repairs_when_ticked(app):
+    """Start fresh with keep repairs ticked (the default) brings the repairs and the noises marked as not a noise into
+    the new project, and nothing else; unticked, the new project has none."""
+    app.page.on("dialog", lambda d: d.accept())
+    app.js("S.cfg.repairs = [{ preset: 'burst', events: [[10, 10.2]], enabled: true, below_hz: 6000, adjusted: true }];"
+           "S.notNoise = [12.3]; S.cfg.reverb_wet_db = -30; refresh()")
+    assert app.js("document.querySelector('#fresh-keep').checked")
+    app.page.click("#btn-fresh")
+    app.page.wait_for_function("document.querySelector('#status').textContent.includes('Kept 1 repair')")
+    assert app.js("S.cfg.repairs.map((r) => [r.preset, r.events, r.below_hz])") == [["burst", [[10, 10.2]], 6000]]
+    assert app.js("S.notNoise") == [12.3] and app.js("S.cfg.reverb_wet_db") != -30
+    assert app.saved()["settings"]["repairs"][0]["below_hz"] == 6000
+    app.page.uncheck("#fresh-keep")
+    app.page.click("#btn-fresh")
+    app.page.wait_for_function("document.querySelector('#status').textContent.startsWith('Analyzed again') && !document.querySelector('#status').textContent.includes('Kept')")
+    assert app.js("S.cfg.repairs || []") == [] and app.js("S.notNoise") == []

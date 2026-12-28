@@ -86,7 +86,10 @@
       <div id="export-status" class="local-status" role="status" aria-live="polite"></div>
       <div class="project-row">
         <p id="project-info" class="muted project-info"></p>
-        <button id="btn-fresh" class="quiet small" hidden title="Move this project to its history folder and start a new one: the recording is analyzed again, with new recommendations">Start fresh</button>
+        <span id="fresh-row" class="fresh-row" hidden>
+          <label class="muted small" title="Bring this piece's repairs, and the noises marked as not a noise, into the new project"><input type="checkbox" id="fresh-keep" checked> keep repairs</label>
+          <button id="btn-fresh" class="quiet small" title="Move this project to its history folder and start a new one: the recording is analyzed again, with new recommendations">Start fresh</button>
+        </span>
       </div>
       <div id="export-out" class="muted"></div>
     </div>
