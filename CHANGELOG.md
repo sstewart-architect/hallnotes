@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **No pitch jump while you move an EQ fader.** Dragging a fader while music played could make it play faster and
+  higher for a few seconds, because every small move rebuilt the live EQ. Its filters now run in the audio thread and
+  take each new setting as it comes, so the sound keeps flowing. The filters are the same, so what you hear and the
+  render still match as before.
+
 ## [0.8.5](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.5) · 2026-12-28
 
 Playback that follows your speakers or earphones.

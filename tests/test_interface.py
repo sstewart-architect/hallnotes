@@ -818,6 +818,50 @@ def test_meters_show_while_playing(app):
     assert "highest −∞ dBTP" in app.js("document.querySelector('#meters').textContent")
 
 
+# ---------- the live EQ in the audio thread ----------
+EQ_CHECK = """async () => {
+  const sr = 48000, n = sr, mk = () => new OfflineAudioContext(2, n, sr);
+  const secs = [shelfSection(sr, 100, 4, false, 0.7), bellSection(sr, 300, -3, 1), bellSection(sr, 3000, 2.5, 1),
+                shelfSection(sr, 8000, -2, true, 0.7), lowCutSection(sr, 60)];
+  const noise = (ctx) => { const b = ctx.createBuffer(2, n, sr); let x = 1;
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c);
+      for (let i = 0; i < n; i++) { x = (x * 16807) % 2147483647; d[i] = (x / 2147483647 - 0.5) * 0.5; } }
+    const s = ctx.createBufferSource(); s.buffer = b; return s; };
+  const a = mk(); await a.audioWorklet.addModule("eq-worklet.js");
+  const w = new AudioWorkletNode(a, "hallnotes-eq"); w.port.postMessage(secs);
+  await new Promise((r) => setTimeout(r, 100));
+  const sa = noise(a); sa.connect(w); w.connect(a.destination); sa.start();
+  const b = mk(), sb = noise(b);
+  const chain = secs.map(([b0, b1, b2, , a1, a2]) => b.createIIRFilter([b0, b1, b2], [1, a1, a2]));
+  [sb, ...chain, b.destination].reduce((p, q) => (p.connect(q), q)); sb.start();
+  const [ra, rb] = [await a.startRendering(), await b.startRendering()];
+  let diff = 0, peak = 0;
+  for (let c = 0; c < 2; c++) { const x = ra.getChannelData(c), y = rb.getChannelData(c);
+    for (let i = 0; i < n; i++) { diff = Math.max(diff, Math.abs(x[i] - y[i])); peak = Math.max(peak, Math.abs(y[i])); } }
+  return { diff, peak };
+}"""
+
+
+def test_eq_worklet_matches_the_iir_filters(app):
+    """The audio-thread EQ gives the same sound as Web Audio's own IIR filters with the same sections (well below the
+    16-bit step, 3e-5), so moving the filters there changes nothing you hear."""
+    r = app.page.evaluate(EQ_CHECK)
+    assert r["peak"] > 0.1
+    assert r["diff"] < 1e-5
+
+
+def test_moving_a_fader_while_playing_keeps_the_chain(app):
+    """Faders moved while something plays send the worklet new filters; the chain itself (its nodes) stays."""
+    app.page.click("#variants .variant .play")
+    app.page.wait_for_function("LIVE.eq && METER.node && performance.now() - METER.heard < 1000", timeout=20000)
+    app.js("window._eq = LIVE.eq; window._src = LIVE.src")
+    for g in (1, 2, 3, -2, 0.5):
+        app.js(f"setBand(1, 'gain_db', {g}, false)")
+    assert app.js("LIVE.eq === window._eq && LIVE.src === window._src && LIVE.nodes.length === 0")
+    assert app.js("!document.querySelector('#player').paused")
+    app.pause()
+
+
 # ---------- when the speakers or earphones change ----------
 REBUILT = "LIVE.ctx && LIVE.ctx !== window._oldCtx && !LIVE.rebuilding"
 SOUNDING = "!document.querySelector('#player').paused && METER.node && performance.now() - METER.heard < 1000"
@@ -871,16 +915,16 @@ def test_use_the_new_suggestions(app):
 
 
 def test_live_chain_is_kept_when_the_sound_changes(app):
-    """The live audio chain runs at the recording's rate and isn't rebuilt when another sound loads (a rebuild while
-    playing can be heard as a brief rise in speed and pitch); it is rebuilt when the EQ changes."""
+    """The live audio chain runs at the recording's rate and isn't rebuilt when another sound loads or the EQ changes
+    (a rebuild while playing can be heard as a rise in speed and pitch): the EQ's worklet takes the new filters."""
     app.page.click("#variants .variant .play")
-    app.page.wait_for_function("LIVE.ctx && LIVE.key !== null", timeout=20000)
+    app.page.wait_for_function("LIVE.ctx && LIVE.eq && LIVE.key !== null", timeout=20000)
     assert app.js("LIVE.ctx.sampleRate") == app.js("S.a.sr")
-    app.js("window._nodes = LIVE.nodes; window._key = LIVE.key")
+    app.js("window._eq = LIVE.eq; window._key = LIVE.key")
     app.js("liveEq(); document.querySelector('#player').dispatchEvent(new Event('loadstart'))")
-    assert app.js("LIVE.nodes === window._nodes && LIVE.key === window._key")
+    assert app.js("LIVE.eq === window._eq && LIVE.key === window._key")
     app.js("S.cfg.low_cut_hz = 60; liveEq()")
-    assert app.js("LIVE.key !== window._key && LIVE.nodes.length > window._nodes.length")
+    assert app.js("LIVE.key !== window._key && LIVE.eq === window._eq && LIVE.nodes.length === 0")
     app.js("S.cfg.low_cut_hz = null; liveEq()")
     assert app.js("LIVE.key === window._key")
     app.pause()

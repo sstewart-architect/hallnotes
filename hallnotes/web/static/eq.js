@@ -18,7 +18,7 @@
 //
 // Technically: the formulas are those of dsp/master.py, the Audio EQ Cookbook's shelves (slope S) and bell (Q), and a
 // 2nd-order Butterworth high-pass by the bilinear transform with the cutoff prewarped, as scipy's butter(). Each is one
-// second-order section [b0, b1, b2, 1, a1, a2], played with an IIRFilterNode at the audio context's sample rate.
+// second-order section [b0, b1, b2, 1, a1, a2], played in eq-worklet.js (an IIRFilterNode until it has loaded) at the audio context's sample rate.
 
 // ---------- the filters ----------
 // A band's name: by its place among the five a piece starts with, or by its kind in another list.
@@ -252,11 +252,14 @@ function liveText() {
 // The Web Audio chain: player -> filters -> level -> speakers, with the meters (meters.js) tapped off the level. Made
 // the first time something plays or the EQ changes, and only from something you did, because browsers start audio only
 // after a click; Web Audio then carries the player's sound for good (with a flat EQ it passes it through unchanged).
-// Rebuilt only when the filters change: rebuilding while a sound plays starves the chain for a moment, and the browser
-// can then play the buffered sound faster to catch up, which is heard as a brief rise in speed and pitch. The new
-// filters are connected before the old ones are let go, for the same reason. The engine runs at the recording's
-// sample rate (the previews have the same), so the player's sound isn't resampled on its way in.
-const LIVE = { ctx: null, src: null, nodes: [], level: null, key: null, builtAt: 0, rebuilding: false };
+// The filters run in eq-worklet.js, which takes new settings while it plays, so the chain is never rebuilt when the EQ
+// changes: rebuilding while a sound plays starves the chain for a moment, and the browser can then play the buffered
+// sound faster to catch up, which is heard as a rise in speed and pitch (a fader dragged rebuilt it dozens of times a
+// second). Until the worklet has loaded, or in a browser without worklets, IIRFilterNodes do the same, rebuilt when the
+// filters change, the new ones connected before the old are let go. The level is eased to its new value over about
+// 20 ms. The engine runs at the recording's sample rate (the previews have the same), so the player's sound isn't
+// resampled on its way in.
+const LIVE = { ctx: null, src: null, nodes: [], eq: null, level: null, key: null, builtAt: 0, rebuilding: false };
 function liveEq(mayStart = false) {
   const t = $("#eq-live");
   if (t) t.textContent = liveText();
@@ -275,11 +278,16 @@ function liveEq(mayStart = false) {
     LIVE.builtAt = performance.now(); LIVE.key = null;
     const r = $("#audio-reconnect"); if (r) r.hidden = false;
     startMeter(LIVE.ctx, LIVE.level);
+    startEqWorklet(ctx);
   }
   const sr = LIVE.ctx.sampleRate, { sections } = liveSections(sr);
   const all = [...sections, ...rangeSections(sr)], gain = 10 ** (-eqLevelDb(sections, sr) / 20);
   const key = JSON.stringify([all, gain]);
-  if (key !== LIVE.key) {
+  if (key !== LIVE.key && LIVE.eq) {
+    LIVE.eq.port.postMessage(all);
+    LIVE.level.gain.setTargetAtTime(gain, LIVE.ctx.currentTime, 0.005);
+    LIVE.key = key;
+  } else if (key !== LIVE.key) {
     const old = LIVE.nodes;
     LIVE.nodes = all.map(([b0, b1, b2, , a1, a2]) => LIVE.ctx.createIIRFilter([b0, b1, b2], [1, a1, a2]));
     const chain = [...LIVE.nodes, LIVE.level];
@@ -292,6 +300,21 @@ function liveEq(mayStart = false) {
     LIVE.key = key;
   }
   if (!pl.paused) wakeAudio();
+}
+// Load eq-worklet.js and move the filters into it: once, the first time the chain is made.
+async function startEqWorklet(ctx) {
+  if (!ctx.audioWorklet || !window.AudioWorkletNode) return;
+  try {
+    await ctx.audioWorklet.addModule("eq-worklet.js");
+    if (ctx !== LIVE.ctx) return;                          // rebuilt meanwhile (reconnectAudio): it loads its own
+    const eq = new AudioWorkletNode(ctx, "hallnotes-eq");
+    eq.connect(LIVE.level);
+    LIVE.src.connect(eq);                                  // the new path first...
+    try { LIVE.src.disconnect(LIVE.nodes.length ? LIVE.nodes[0] : LIVE.level); } catch (e) { /* not connected yet */ }
+    LIVE.nodes.forEach((n) => n.disconnect());             // ...then let the old one go
+    LIVE.nodes = []; LIVE.eq = eq; LIVE.key = null;
+    liveEq();
+  } catch (e) { console.error(e); }
 }
 
 // ---------- when the speakers or earphones change ----------
@@ -316,7 +339,7 @@ function reconnectAudio() {
   const old = $("#player"), src = old.getAttribute("src"), t = old.currentTime, playing = !old.paused;
   old.pause();
   LIVE.ctx.close().catch(() => {});
-  Object.assign(LIVE, { ctx: null, src: null, nodes: [], level: null, key: null });
+  Object.assign(LIVE, { ctx: null, src: null, nodes: [], eq: null, level: null, key: null });
   METER.node = null; METER.last = null;
   const pl = old.cloneNode(false);              // the same id, controls and sound
   pl.volume = old.volume; pl.muted = old.muted;
