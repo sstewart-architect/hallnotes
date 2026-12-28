@@ -12,6 +12,8 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   ALL times are RAW-file seconds (the old master_piece.py used the trimmed timeline for fades/duck/music).
 - `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions;
   `hallnotes/preferences.py` the targets and limits they use, sound profiles, and their files.
+- `hallnotes/update.py` which suggestions are new or changed since a project was saved (the project's "suggestions"
+  record) and `hallnotes update`; app.js `newSuggestions` follows the same rules: keep them in step.
 - `hallnotes/limits.py` the bounds every render's settings must keep to (server._full_cfg checks them): wide, against
   abuse, not taste. `server.Guard` refuses other websites' requests and oversized ones; paths from the page or a project
   file go through `server._safe` / `project.inside`. `tests/test_security.py` covers what is refused.

@@ -177,6 +177,7 @@ async function analyze() {
     S.openingKeep = (p && p.opening_times) || null; keepOpening(); S.sound = null; S.kept = clone((p && p.kept) || {}); keepAll();
     if (p) {
       (p.applied || []).forEach((id) => S.applied.add(id));
+      S.taken = p.suggestions ? clone(p.suggestions) : seedTaken(p);
       const D = S.a.duration, inRec = (r) => r && [Math.max(0, r[0]), Math.min(D, r[1])];   // older projects could start before 0
       if (p.view) S.view = inRec(p.view);
       S.sel = inRec(p.selection) || null;
@@ -189,7 +190,10 @@ async function analyze() {
       S.savedAt = p.imported_from ? null : p.modified;
       status(p.imported_from ? `Imported your settings from ${p.imported_from}; they'll be saved in the project.`
         : `Opened the project (last saved ${when(p.modified)}).`);
-    } else S.recs.forEach((x) => { if (x.setting && x.level === "suggest") S.applied.add(x.id); });
+    } else {
+      S.taken = {};
+      S.recs.forEach((x) => { if (x.setting && x.level === "suggest") { S.applied.add(x.id); S.taken[x.id] = clone(x.value); } });
+    }
     refresh();
     await initSound(p);
     S.dirty = !!(p && p.imported_from);   // opening is not a change; imported legacy settings save shortly
@@ -244,7 +248,7 @@ function saveProject(quiet = false, force = false) {
 }
 function projectData() {
   keepOpening();
-  const data = { tab: S.tab, kept: S.kept, sound: S.sound, opening_times: S.openingKeep, created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], view: S.view,
+  const data = { tab: S.tab, kept: S.kept, sound: S.sound, opening_times: S.openingKeep, created: S.project && S.project.created, settings: S.cfg, applied: [...S.applied], suggestions: S.taken || {}, view: S.view,
     selection: S.sel, excerpts: S.excerpts.map((ex) => ({ excerpt: ex.excerpt, items: ex.items.map(toStored) })),
     exports: S.exports, export_formats: chosenFormats(), false_positives: S.notNoise };
   if (S.compareProfiles) data.compare_profiles = S.compareProfiles;
@@ -470,7 +474,16 @@ function recCard(r) {
   const times = r.level === "info" ? [] : timeButtons(r);
   return h("div", { class: `rec ${r.level} ${applied ? "applied" : st === "yours" ? "yours" : ""}` },
     h("div", { class: "head" }, h("span", { class: "what" }, title), acts.length ? h("span", { class: "acts" }, ...acts) : null),
-    h("p", {}, r.reason), times.length ? h("div", { class: "row times" }, ...times) : null, setNote(r, st));
+    h("p", {}, r.reason), times.length ? h("div", { class: "row times" }, ...times) : null, freshNote(r), setNote(r, st));
+}
+// On a card whose suggestion is new or changed since the project was saved (see newSuggestions).
+function freshNote(r) {
+  const c = r.level === "suggest" && newSuggestions()[r.id];
+  if (!c) return null;
+  return h("p", { class: "note fresh-note" }, c.kind === "changed"
+    ? `The suggestion changed since this project was saved: it was ${valStr(c.old, r.setting)}.`
+    : c.kind === "new" ? "New since this project was saved."
+    : "This project was saved before Hallnotes recorded its suggestions, so this may be a value you set yourself.");
 }
 // On a card whose button would change a setting the piece's sound profile controls: say that it switches to Custom.
 function setNote(r, st) {
@@ -491,7 +504,10 @@ function renderRecs() {
     const head = [h("h3", {}, title)];
     if (level === "suggest") {
       const off = rs.filter((r) => recState(r) === "off");   // never a value you set yourself
+      const fresh = Object.keys(newSuggestions()).length;
       head.push(h("div", { class: "row rec-group-row" }, h("span", { class: "muted" }, about),
+        fresh ? h("button", { class: "small", id: "btn-new-suggestions", title: "Takes the suggestions that are new or have changed since this project was saved. Values you set yourself, suggestions you turned off, detected times and repairs aren't touched.",
+          onclick: useNewSuggestions }, `Use the new suggestions (${fresh})`) : null,
         off.length ? h("button", { class: "small", title: "Applies the suggested settings you turned off. Values you changed yourself and detected times aren't touched.",
           onclick: () => { off.forEach(apply); refresh(); } }, `Reapply suggested settings (${off.length})`) : null));
     } else head.push(h("p", { class: "muted rec-about" }, about));
@@ -505,6 +521,46 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 function apply(r) {
   if (recState(r) === "off") S.prev[r.id] = clone(S.cfg[r.setting] ?? null);
   S.cfg[r.setting] = clone(r.value); S.applied.add(r.id);
+  if (r.level === "suggest") (S.taken = S.taken || {})[r.id] = clone(r.value);
+}
+// ---------- suggestions new or changed since the project was saved ----------
+// The same rules as hallnotes/update.py (used by `hallnotes update`): keep the two in step.
+// The project records, in "suggestions", the value each suggested setting had when it was taken (applied, or turned
+// off). For a project saved before that record existed, seedTaken records what its settings show.
+function seedTaken(p) {
+  const raw = (p && p.settings) || {}, taken = {};
+  for (const r of S.recs.filter((x) => x.setting && x.level === "suggest")) {
+    if (S.applied.has(r.id) && same(S.cfg[r.setting], r.value)) taken[r.id] = clone(r.value);
+    else if (!S.applied.has(r.id) && r.setting in raw) taken[r.id] = clone(r.value);   // seen and turned off
+  }
+  return taken;
+}
+// The suggestions to offer: {id: {kind, old}} with kind "changed" (you have the old suggestion; the rule now
+// suggests another value), "new" (not seen when the project was saved) or "unknown" (an older project applied it,
+// and whether the difference is yours or the rule's isn't recorded). Values you set yourself and suggestions you
+// turned off aren't offered.
+function newSuggestions() {
+  const out = {}, taken = S.taken || {};
+  for (const r of (S.recs || []).filter((x) => x.setting && x.level === "suggest")) {
+    const v = S.cfg[r.setting];
+    if (same(v, r.value)) continue;
+    if (r.id in taken) {
+      if (S.applied.has(r.id) && same(v, taken[r.id]) && !same(taken[r.id], r.value)) out[r.id] = { kind: "changed", old: taken[r.id] };
+    } else out[r.id] = { kind: S.applied.has(r.id) ? "unknown" : "new", old: v ?? null };
+  }
+  return out;
+}
+function useNewSuggestions() {
+  const fresh = newSuggestions(), recs = S.recs.filter((r) => r.id in fresh);
+  const unsure = recs.filter((r) => fresh[r.id].kind === "unknown");
+  let take = recs;
+  if (unsure.length && !confirm("This project was saved before Hallnotes recorded its suggestions, so these may be values you set yourself:\n\n" +
+      unsure.map((r) => `${NAMES[r.setting] || r.setting}: you have ${valStr(S.cfg[r.setting] ?? null, r.setting)}, suggested ${valStr(r.value, r.setting)}`).join("\n") +
+      "\n\nOK takes them too; Cancel keeps them and takes only the others."))
+    take = recs.filter((r) => fresh[r.id].kind !== "unknown");
+  take.forEach(apply);
+  refresh();
+  status(take.length ? `Took ${take.length} new or changed suggestion${take.length > 1 ? "s" : ""}: ${take.map((r) => NAMES[r.setting] || r.setting).join(", ")}.` : "Kept your values.");
 }
 // The value "Turn off" restores: what you had before applying it, else the effect switched off, else the
 // pipeline default. undefined when none of these differs from the recommendation (nothing to turn off).
@@ -519,6 +575,7 @@ function unapply(r) {
   const v = offValue(r);
   if (v === undefined) return;
   S.cfg[r.setting] = clone(v); S.applied.delete(r.id); delete S.prev[r.id];
+  if (r.level === "suggest") (S.taken = S.taken || {})[r.id] = clone(r.value);   // seen and turned off: not offered again
 }
 
 // ---------- settings ----------
