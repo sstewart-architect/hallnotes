@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.8.4](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.4) · 2026-12-28
+
+A repair for sniffs and breaths, and Start fresh that keeps your repairs.
 
 - **A repair keeps its Range when you choose another preset** on its card. A repair drawn as a box on the
   spectrogram used to lose its pitch range and work on every pitch.

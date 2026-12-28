@@ -36,6 +36,8 @@ Where it is heading:
       size, the demo's limits, the cache, pinned CI actions
 - [x] 0.8.3: Use the new suggestions and `hallnotes update` for older projects; steadier playback after switching
       variants; sniffs and breaths labelled; Compare halls variants named by hall; the guide's header stays in view
+- [x] 0.8.4: a Sniff or breath repair preset and Repair as sniff, a retuned sniff label and `tools/sniff_eval.py`;
+      Start fresh can keep repairs; a repair keeps its Range when its preset changes
 
 ## 0.7
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
