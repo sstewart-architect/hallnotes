@@ -312,6 +312,7 @@ dialog.prefs input[type=number] { width: 84px; }
   font: 300 24px/1 var(--sans); color: var(--muted); background: transparent; border: 1px solid transparent; }
 .dlg-close:hover, .dlg-close:focus-visible { color: var(--text); border-color: var(--line); }
 .rec p.set-note { font-size: 12px; color: var(--accent-hover); }
+.rec p.fresh-note { font-size: 12px; color: var(--accent-hover); }
 /* removing variants: quiet until wanted */
 .excerpt-row .variant-clear { margin-left: auto; display: flex; gap: 10px; }
 .variant-hint { margin: 2px 0 6px; font-size: 12px; }

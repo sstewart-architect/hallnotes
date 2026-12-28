@@ -1,7 +1,7 @@
 # Hallnotes - mastering live acoustic recordings
 # Copyright (C) 2026 Scott Allen Stewart
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Command line: hallnotes serve | analyze | render | batch"""
+"""Command line: hallnotes serve | analyze | render | batch | update"""
 import argparse
 import json
 import sys
@@ -39,6 +39,13 @@ def main(argv=None):
     b.add_argument("recordings", nargs="+", help="RAW recording files")
     b.add_argument("--prefs", help="preferences JSON for each recording's timing; default: the app's preferences")
     b.add_argument("--formats", default="master,cd,mp3", help="files to write, comma-separated: master, cd, mp3, master_float, cleaned")
+    u = sub.add_parser("update", help="bring projects up to date with the current recommendations: new and changed "
+                                      "suggestions only, never times, repairs or values you set (the old version goes to history)")
+    u.add_argument("paths", nargs="+", help="project files, or folders to look for them in")
+    u.add_argument("--dry-run", action="store_true", help="only report what would change")
+    u.add_argument("--include-unknown", action="store_true",
+                   help="also take suggestions an older project applied but whose difference may be yours")
+    u.add_argument("--prefs", help="preferences JSON; default: the app's preferences")
     args = ap.parse_args(argv)
 
     from .measure import require_ffmpeg
@@ -82,6 +89,10 @@ def main(argv=None):
         if not formats or set(formats) - set(pipeline.ALL_FORMATS):
             ap.error(f"Choose one or more formats from {', '.join(pipeline.ALL_FORMATS)}.")
         return run_batch(args.config, args.recordings, formats, args.prefs)
+    elif args.cmd == "update":
+        from .update import run_update
+        reports = run_update(args.paths, args.dry_run, args.include_unknown, args.prefs)
+        return 1 if any("error" in r for r in reports) else 0
     elif args.cmd == "render":
         from . import pipeline, project
         cfg = json.load(open(args.config))

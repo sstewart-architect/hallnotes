@@ -18,7 +18,7 @@ const U = { past: [], future: [], cur: null, curKey: "", lastAt: 0, restoring: f
 // What a step brings back: everything about the piece that its settings and choices hold.
 function undoState() {
   return { cfg: clone(S.cfg), sound: clone(S.sound), applied: [...(S.applied || [])].sort(),
-    notNoise: clone(S.notNoise || []), openingKeep: clone(S.openingKeep) };
+    notNoise: clone(S.notNoise || []), openingKeep: clone(S.openingKeep), taken: clone(S.taken || {}) };
 }
 // Forget the history and start from the piece as it stands (after opening a recording).
 function undoReset() {
@@ -50,7 +50,7 @@ function undoStep(from, to, verb) {
   U.restoring = true;
   try {
     S.cfg = clone(s.state.cfg); S.sound = clone(s.state.sound); S.applied = new Set(s.state.applied);
-    S.notNoise = clone(s.state.notNoise); S.openingKeep = clone(s.state.openingKeep);
+    S.notNoise = clone(s.state.notNoise); S.openingKeep = clone(s.state.openingKeep); S.taken = clone(s.state.taken || {});
     S.hiRepair = null;   // its number may now be another repair's
     refresh();
   } finally { U.restoring = false; }

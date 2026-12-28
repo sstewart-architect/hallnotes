@@ -808,3 +808,26 @@ def test_meters_show_while_playing(app):
     app.page.click("#meters .meter-row:nth-child(2)")       # clicking the peaks resets the highest
     assert app.js("METER.held.length") == 0
     assert "highest −∞ dBTP" in app.js("document.querySelector('#meters').textContent")
+
+
+# ---------- suggestions new or changed since the project was saved ----------
+def test_use_the_new_suggestions(app):
+    """A suggestion whose rule changed, and one new since the project was saved, are offered together; your own
+    value isn't. The project records the suggestions it has taken."""
+    assert app.js("Object.keys(newSuggestions()).length") == 0          # a new project starts up to date
+    ids = app.js("""(() => { const rs = S.recs.filter((r) => r.setting && r.level === 'suggest' && r.setting !== 'target_lufs');
+      const [a, b, c] = rs;
+      S.taken[a.id] = 'older'; S.cfg[a.setting] = 'older';               // you have the old suggestion: changed
+      delete S.taken[b.id]; S.applied.delete(b.id); S.cfg[b.setting] = null;   // never seen: new
+      S.cfg[c.setting] = 'mine';                                          // set yourself: left alone
+      refresh(); return [a.id, b.id, c.id, a.setting, b.setting, c.setting]; })()""")
+    a, b, c, sa, sb, sc = ids
+    assert app.page.inner_text("#btn-new-suggestions") == "Use the new suggestions (2)"
+    assert "it was older" in app.page.inner_text("#tab-recs")
+    app.page.click("#btn-new-suggestions")
+    assert app.js("Object.keys(newSuggestions()).length") == 0
+    assert app.js(f"same(S.cfg['{sa}'], S.recs.find((r) => r.id === '{a}').value)")
+    assert app.js(f"same(S.cfg['{sb}'], S.recs.find((r) => r.id === '{b}').value)")
+    assert app.js(f"S.cfg['{sc}']") == "mine"
+    assert app.page.query_selector("#btn-new-suggestions") is None
+    assert b in app.saved()["suggestions"]

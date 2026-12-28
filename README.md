@@ -328,6 +328,7 @@ hallnotes serve --root DIR [--port 8765] [--prefs FILE] [--no-browser]
 hallnotes analyze concert-RAW.wav [--prefs FILE] [--json]   # measurements, noise candidates, recommendations
 hallnotes render hallnotes/piece.hallnotes-project.json [--web] [--formats LIST]   # full render + deliverables
 hallnotes batch settings.json first-RAW.wav second-RAW.wav [--formats LIST]
+hallnotes update DIR-or-project-files [--dry-run] [--include-unknown]   # take new and changed suggestions
 ```
 
 `render` takes a project file, or a settings file with a `"src"` key (see [examples/](examples/)), and
@@ -344,6 +345,14 @@ and prints a JSON summary of each recording's music loudness, peaks, files and s
 may leave a partial output folder; subsequent runs skip it too, rather than overwrite it. Per-recording
 errors are reported and the batch continues with an unsuccessful exit status. Use `--prefs FILE`
 to choose timing preferences. The analysis can get the times wrong: listen to the exports before using them.
+
+`update` brings saved projects up to date with the current recommendations, as **Use the new suggestions** does in
+the app: it analyzes each recording again and takes the suggested settings that are new or have changed since the
+project was saved. It never changes times, repairs, or values you set yourself, keeps the old version in the
+project's history folder, and prints what changed for each piece. `--dry-run` only reports. Projects saved before
+0.8.3 don't record their earlier suggestions; for those, a value that differs from an applied suggestion may be
+yours, so it is left (and listed) unless you add `--include-unknown`. It doesn't render: open or `render` the
+projects afterwards.
 
 ## Sound profiles and defaults
 
