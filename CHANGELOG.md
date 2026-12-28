@@ -10,6 +10,9 @@
 - **Compare halls** names each variant by its hall and decay first ("Church, 3.5 s: …").
 - **Playback** no longer briefly speeds up (and rises in pitch) after switching variants, which happened in the Mac
   app since 0.8.1.
+- **Sniffs and breaths** get their own label in the Noises tab: a soft hiss at the very top that leaves the middle
+  and the bass alone is now called "sniff or breath", and the rest "cough or rustle" or "burst or click". A sniff
+  repair that rebuilds the highs is planned (#124).
 
 ## [0.8.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.2) · 2026-12-27
 
