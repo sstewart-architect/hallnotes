@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.8.6](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.6) · 2026-12-28
+
+Steady pitch while you move an EQ fader.
 
 - **No pitch jump while you move an EQ fader.** Dragging a fader while music played could make it play faster and
   higher for a few seconds, because every small move rebuilt the live EQ. Its filters now run in the audio thread and

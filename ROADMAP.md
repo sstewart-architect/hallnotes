@@ -39,6 +39,7 @@ Where it is heading:
 - [x] 0.8.4: a Sniff or breath repair preset and Repair as sniff, a retuned sniff label and `tools/sniff_eval.py`;
       Start fresh can keep repairs; a repair keeps its Range when its preset changes
 - [x] 0.8.5: playback follows a change of speakers or earphones (AirPods), with a No sound? Reconnect button
+- [x] 0.8.6: the live EQ runs in the audio thread, so moving a fader while playing no longer raises the pitch
 
 ## 0.7
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
