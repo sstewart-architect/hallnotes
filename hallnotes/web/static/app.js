@@ -1966,9 +1966,16 @@ async function openHelp() {
       const r = await fetch("guide.html");
       if (!r.ok) throw new Error(r.statusText);
       dlg.innerHTML = await r.text();
-      dlg.querySelector("#guide-version").textContent = `Hallnotes ${S.version}`;
+      dlg.querySelector("#guide-version").textContent = `version ${S.version}`;
     } catch (e) { status("Couldn't open the guide: " + e.message); return; }
     dlg.querySelector(".dlg-close").onclick = () => dlg.close();
+    // A click on the dimmed page around the guide closes it: the guide holds nothing to lose. (Only the guide:
+    // the other dialogs hold unsaved values.) Clicks inside it land on its contents or its padding, both inside the box.
+    dlg.addEventListener("click", (e) => {
+      if (e.target !== dlg) return;
+      const r = dlg.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+    });
     dlg.querySelector("#guide-steps").onclick = () => { dlg.close(); setSteps(!!S.ui.hide_steps); };
     dlg.querySelectorAll("a[href^='#']").forEach((a) => a.onclick = (e) => {
       e.preventDefault(); dlg.querySelector(a.getAttribute("href")).scrollIntoView();

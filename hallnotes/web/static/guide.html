@@ -3,8 +3,8 @@
      SPDX-License-Identifier: GPL-3.0-or-later
      The guide, shown in a dialog by openHelp() in app.js. Pictures: tools/make_guide_shots.py. -->
 <div class="prefs-head">
-  <button type="button" class="dlg-close" aria-label="Close the guide" title="Close (Esc)">×</button>
-  <h2>Hallnotes guide</h2>
+  <button type="button" class="dlg-close" aria-label="Close the guide" title="Close (Esc, or click outside the guide)">×</button>
+  <h2>Hallnotes guide <span id="guide-version" class="muted"></span></h2>
   <p class="muted">For a first master, read the five steps. The rest is there when you need it.</p>
 </div>
 <div class="guide-toc">
@@ -219,4 +219,3 @@ Its previews are deleted.</p>
     their tooltips say what they will change. Up to 100 changes are kept until you open another recording; variants
     and exports are files, so they aren't undone. While you type in a box, these keys undo the typing.</li>
 </ul>
-<p id="guide-version" class="muted"></p>
