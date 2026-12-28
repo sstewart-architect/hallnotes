@@ -4,6 +4,9 @@
 
 - **The guide** shows the version next to its title, keeps its title and close button in view while you scroll, and
   closes when you click outside it.
+- **Use the new suggestions** (Recommendations): an older project's suggestions that are new or have changed since it
+  was saved say so on their cards, and one button takes them, never touching values you set yourself, detected times
+  or repairs. `hallnotes update` does the same for a folder of projects (`--dry-run` to see first).
 
 ## [0.8.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.2) · 2026-12-27
 
