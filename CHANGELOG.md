@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The guide** shows the version next to its title, keeps its title and close button in view while you scroll, and
+  closes when you click outside it.
+
 ## [0.8.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.2) · 2026-12-27
 
 Security hardening; no change to how anything sounds.
