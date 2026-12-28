@@ -7,6 +7,7 @@
 - **Use the new suggestions** (Recommendations): an older project's suggestions that are new or have changed since it
   was saved say so on their cards, and one button takes them, never touching values you set yourself, detected times
   or repairs. `hallnotes update` does the same for a folder of projects (`--dry-run` to see first).
+- **Compare halls** names each variant by its hall and decay first ("Church, 3.5 s: …").
 
 ## [0.8.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.2) · 2026-12-27
 

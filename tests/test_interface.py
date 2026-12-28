@@ -747,6 +747,8 @@ def test_compare_halls_renders_each_hall_and_names_it(app):
     assert [r[0] for r in rows] == ["small", "concert", "large", "church"]
     assert all(r[2] is None for r in rows)                                   # each at its own decay time
     assert "reverb -12 Church" in rows[3][1] and "1.8 s" not in rows[3][1]
+    assert [r[1].split(":")[0] for r in rows] == ["Small hall, 1.4 s", "Concert hall, 2 s", "Large hall, 2.6 s", "Church, 3.5 s"]
+    app.page.screenshot(path=os.environ["HALL_SHOT"]) if os.environ.get("HALL_SHOT") else None
     app.page.wait_for_function("document.querySelector('#sel-status').textContent.includes('Rendered the 4 halls')")
     assert "not your RT60 of 1.8 s" in app.js("document.querySelector('#sel-status').textContent")
     app.page.locator(".variant", has_text="Church").get_by_text("use this hall").click()
