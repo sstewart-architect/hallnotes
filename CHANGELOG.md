@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [0.8.3](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.3) · 2026-12-28
+
+Take an older project's new suggestions, steadier playback in the Mac app, and sniffs named as such.
 
 - **The guide** shows the version next to its title, keeps its title and close button in view while you scroll, and
   closes when you click outside it.
