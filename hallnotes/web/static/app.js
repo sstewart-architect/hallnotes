@@ -948,7 +948,8 @@ async function compareHalls() {
     for (const [id, hl] of halls) {
       n += 1;
       status(`Rendering ${hl.label} (${n} of ${halls.length})…`, true, $("#sel-status"));
-      await renderVariant(ex, Object.assign(clone(S.cfg), { reverb_hall: id, reverb_rt60: null }), null, null, id);
+      // Named first, like Compare profiles' rows ("Church, 3.5 s: …"), so the four rows differ at a glance.
+      await renderVariant(ex, Object.assign(clone(S.cfg), { reverb_hall: id, reverb_rt60: null }), `${hl.label}, ${hl.rt60} s`, null, id);
     }
     await saveProject(true);
   }, { where: "#sel-status", button: "#btn-halls", progress: true });
