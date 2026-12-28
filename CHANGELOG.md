@@ -8,6 +8,8 @@
   was saved say so on their cards, and one button takes them, never touching values you set yourself, detected times
   or repairs. `hallnotes update` does the same for a folder of projects (`--dry-run` to see first).
 - **Compare halls** names each variant by its hall and decay first ("Church, 3.5 s: …").
+- **Playback** no longer briefly speeds up (and rises in pitch) after switching variants, which happened in the Mac
+  app since 0.8.1.
 
 ## [0.8.2](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.2) · 2026-12-27
 
