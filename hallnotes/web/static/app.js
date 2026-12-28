@@ -284,29 +284,46 @@ const defaultTitle = (path) => path.split("/").pop().replace(/\.[^.]+$/, "").rep
 async function startFresh() {
   if (!S.path || !S.a) return false;
   const hasProject = S.project && !S.project.imported_from;
+  // Keep repairs: the repairs (as they are, adjusted or switched off ones too) and the noises marked as not a noise go
+  // into the new project; everything else, the EQ included, starts again from the new recommendations.
+  const keep = $("#fresh-keep").checked ? { repairs: JSON.parse(JSON.stringify((S.cfg && S.cfg.repairs) || [])),
+    notNoise: [...(S.notNoise || [])] } : null;
   const msg = (hasProject ? "Move this project to its history folder and start a new one?"
     : S.project && S.project.imported_from ? "Start a new project instead of using the settings saved earlier?"
     : "Start over?") +
-    "\n\nThe recording is analyzed again and gets new recommendations, based on your current defaults. They replace this piece's settings, repairs and times. The preview variants (A, B, C…) are deleted. Exports stay on disk" +
+    "\n\nThe recording is analyzed again and gets new recommendations, based on your current defaults. " +
+    (keep ? `They replace this piece's settings and times; its ${keep.repairs.length} repair${keep.repairs.length === 1 ? "" : "s"} and the noises marked as not a noise are kept.`
+      : "They replace this piece's settings, repairs and times.") +
+    " The preview variants (A, B, C…) are deleted. Exports stay on disk" +
     (hasProject ? ", and the old project file is kept in history." : ".");
   if (!confirm(msg)) return false;
+  // A save still waiting (a change made just before) would write the old project back after it is moved aside, and
+  // the analysis would then reopen it: stop autosave and let any save under way finish first.
+  clearTimeout(S.saveTimer); S.autosavePaused = true;
+  await (S.saveChain || Promise.resolve());
   const pl = $("#player"); pl.pause(); pl.removeAttribute("src");   // stop playing a variant about to be deleted
   let archived = null, removed = 0;
   try { ({ archived, variants_removed: removed } = await api("/api/project/start-fresh", { path: S.path })); }
-  catch (e) { status("Couldn't start fresh: " + e.message); return false; }
+  catch (e) { S.autosavePaused = false; status("Couldn't start fresh: " + e.message); return false; }
   S.project = null;
   $("#file").value = S.path;
   markProject(S.path, false);       // the project is in history now: this is a new analysis
   await analyze();                  // a new analysis: measurements, noise candidates and recommendations
   if (S.project) return false;      // shouldn't happen: the project was just moved aside
+  if (keep) {
+    S.cfg.repairs = keep.repairs; S.notNoise = keep.notNoise;
+    refresh();
+  }
+  S.autosavePaused = false;
   await saveProject(true);          // the new project replaces any 0.1 settings for good
   const gone = removed ? ` Deleted ${removed} preview file${removed === 1 ? "" : "s"}.` : "";
-  status((archived ? `Analyzed again and started fresh with new recommendations. The old project is in ${archived}.` : "Analyzed again and started fresh with new recommendations.") + gone);
+  const kept = keep ? ` Kept ${keep.repairs.length} repair${keep.repairs.length === 1 ? "" : "s"}.` : "";
+  status((archived ? `Analyzed again and started fresh with new recommendations. The old project is in ${archived}.` : "Analyzed again and started fresh with new recommendations.") + kept + gone);
   return true;
 }
 function renderProjectInfo() {
   const el = $("#project-info"); if (!el) return;
-  $("#btn-fresh").hidden = !(S.path && S.a);
+  $("#fresh-row").hidden = !(S.path && S.a);
   if (!S.path) { el.textContent = ""; return; }
   const f = S.projectFile || "the hallnotes folder next to the recording";
   el.textContent = S.autosavePaused ? `Project ${f}. Autosave is paused: it was saved from another window. Reload to open that version.`
@@ -1956,7 +1973,7 @@ function setupDemo(sel) {
     " Suggested settings are applied for you: read them, and turn off any you don't want.";
   STEPS[4][1] = "In the demo, the MP3: render the whole piece and download it. The app also writes WAV masters and a cleaned WAV for a DAW.";
   renderSteps();
-  $("#btn-fresh").hidden = true;   // Start over, in the demo bar, does this for the demo
+  $("#fresh-row").hidden = true;   // Start over, in the demo bar, does this for the demo
   sel.options[0].textContent = one ? "— the demo's recording —" : `— the demo's ${recs.length} recordings —`;   // not the server's folder
   if (!sel.value) sel.value = recs[0];
   sel.disabled = one;

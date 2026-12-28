@@ -71,6 +71,8 @@ header {
 .local-status:empty { display: none; }
 .project-row { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; margin-top: 10px; }
 .project-info { margin: 0; }
+.fresh-row { display: flex; gap: 10px; align-items: baseline; white-space: nowrap; }
+.fresh-row label { display: flex; gap: 4px; align-items: baseline; }
 .project-info.unsaved { color: var(--accent-hover); }
 .excerpt-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
 .excerpt-row select { padding: 2px 8px; font-size: 12.5px; }

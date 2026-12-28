@@ -159,7 +159,8 @@ one back. Variants are never overwritten either: each new one gets the next free
 reads **Open project** for recordings that already have one, and the list marks them.
 
 To begin again, click **Start fresh** in the Finish panel. The recording is analyzed again and gets new
-recommendations, based on your current defaults. The old project moves to
+recommendations, based on your current defaults; with **keep repairs** ticked (the default) its repairs and the
+noises marked as not a noise come with it. The old project moves to
 `history/` as `archived-…`, where it is kept for good, and its preview variants are deleted. Exports stay
 where they are.
 

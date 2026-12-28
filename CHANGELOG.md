@@ -9,6 +9,10 @@
   Noises tab calls a sniff has **Repair as sniff**, which covers the 0.4 s a sniff usually lasts.
 - **The sniff label is retuned:** on sniffs mixed into chamber recordings it names three times as many as before and
   fewer other noises. On real recordings sniffs and some soft bow or key noises still look alike, so listen first.
+- **Start fresh, keeping repairs:** a **keep repairs** tickbox beside Start fresh (ticked at first) brings the piece's
+  repairs and the noises marked as not a noise into the new project, so a piece can be mastered again from today's
+  defaults without redoing its repairs. Start fresh also no longer reopens the old project when a change made just
+  before it was still waiting to be saved.
 - **`tools/sniff_eval.py`** tests the sniff label and repairs on open sniff recordings (VocalSound) mixed into the
   synthetic recording or your own, so contributors can improve them without private recordings.
 
