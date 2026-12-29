@@ -51,7 +51,7 @@ import soundfile as sf
 from scipy.signal import butter, sosfilt, stft, welch
 from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 
-from . import measure
+from . import measure, suggest
 from .pipeline import load
 
 HOP_S = 0.01  # feature frame hop (10 ms)
@@ -530,6 +530,7 @@ def analyze(path, max_candidates=15):
     every = noise_candidates(x, sr, F, lv, start, end, _frames_in(applause, len(lv)), None)
     res["noise_candidates"] = _likeliest([dict(h) for h in every if h["rank"] <= max_candidates], max_candidates)
     res["more_candidates"] = sorted((h for h in every if h["rank"] > max_candidates), key=lambda h: h["rank"])
+    suggest.suggest_all(x, sr, res["noise_candidates"] + res["more_candidates"])   # the preset for each (Noises tab)
     res["peaks"] = peaks(x, sr)
     step = max(1, len(lv) // 4000)
     res["envelope"] = {"dt": HOP_S * step, "db": np.round(level[::step], 1).tolist()}

@@ -932,15 +932,33 @@ def test_live_chain_is_kept_when_the_sound_changes(app):
 
 def test_repair_as_sniff_from_the_noises_list(app):
     """A noise labelled sniff or breath has Repair as sniff, which adds a Sniff or breath repair reaching 0.4 s past
-    its start; other noises don't have the button."""
-    app.js("S.cfg.repairs = []; S.a.noise_candidates.forEach((c, i) => c.guess = i ? 'burst or click' : 'sniff or breath');"
-           "renderNoises(); showTab('noises')")
-    assert app.page.locator("#tab-noises button:has-text('Repair as sniff')").count() == 1
+    its start; other noises don't have the button. An analysis from before suggestions (no "suggest") does the same."""
+    for js in ("delete c.suggest", "c.suggest = i ? { preset: null, why: 'no preset' } : { preset: 'sniff', why: 'a hiss' }"):
+        app.js("S.cfg.repairs = []; S.a.noise_candidates.forEach((c, i) => { c.guess = i ? 'burst or click' : 'sniff or breath'; "
+               + js + "; }); renderNoises(); showTab('noises')")
+        assert app.page.locator("#tab-noises button:has-text('Repair as sniff')").count() == 1
+        c = app.js("S.a.noise_candidates[0]")
+        app.page.click("#tab-noises button:has-text('Repair as sniff')")
+        r = app.js("S.cfg.repairs[0]")
+        assert r["preset"] == "sniff"
+        assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], max(c["t1"] + 0.05, c["t0"] + 0.4), 0.002)
+
+
+def test_suggested_preset_from_the_noises_list(app):
+    """Each listed noise has a Repair as button for its suggested preset, giving the reason when the mouse is over it,
+    which adds that repair over the noise and 0.05 s each side; a noise with no suggestion says so, with the reason."""
+    app.js("S.cfg.repairs = []; S.a.noise_candidates.forEach((c, i) => c.suggest = i ? { preset: null, why: 'may be a note' } :"
+           " { preset: 'cough_fill', why: 'tried on this noise' }); renderNoises(); showTab('noises')")
+    b = app.page.locator("#tab-noises button:has-text('Repair as cough')")
+    assert b.count() == 1 and "tried on this noise" in b.get_attribute("title")
+    n = app.js("S.a.noise_candidates.length")
+    assert app.page.locator("#tab-noises .no-suggest").count() == n - 1
+    assert app.page.locator("#tab-noises .no-suggest").first.get_attribute("title") == "may be a note"
     c = app.js("S.a.noise_candidates[0]")
-    app.page.click("#tab-noises button:has-text('Repair as sniff')")
+    b.click()
     r = app.js("S.cfg.repairs[0]")
-    assert r["preset"] == "sniff"
-    assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], max(c["t1"] + 0.05, c["t0"] + 0.4), 0.002)
+    assert r["preset"] == "cough_fill"
+    assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], c["t1"] + 0.05, 0.002)
 
 
 def test_start_fresh_keeps_repairs_when_ticked(app):

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A suggested repair for each noise.** Each noise in the Noises tab has a button for the preset that suits it,
+  such as **Repair as click** or **Repair as cough**; hold the mouse over it to see why. A thump is given Low thud, a
+  click Click and a sniff Sniff or breath. For a cough or rustle, which the detector can't tell apart, both Cough fill
+  and Click are tried on that noise and the one that removes more of it without changing the music is suggested. On
+  the noises repaired by hand, nothing worked well for bursts, so those, and anything that may be a note starting, say
+  *no suggestion*, with the reason ([#38](https://github.com/sstewart-architect/hallnotes/issues/38)).
+
 ## [0.8.6](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.6) · 2026-12-28
 
 Steady pitch while you move an EQ fader.
