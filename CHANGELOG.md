@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Find more like this.** A repair card's new button lists the other noises shaped like the one it repairs, most alike
+  first, each with Play and **Repair the same way**, which copies the repair onto it, with its preset, Range and
+  adjustments. For one person coughing through a concert, repair one cough and find the rest. The preferences file's
+  `similar_n` and `similar_max` set how many are listed and how alike they must be
+  ([#64](https://github.com/sstewart-architect/hallnotes/issues/64)).
 - **A suggested repair for each noise.** Each noise in the Noises tab has a button for the preset that suits it,
   such as **Repair as click** or **Repair as cough**; hold the mouse over it to see why. A thump is given Low thud, a
   click Click and a sniff Sniff or breath. For a cough or rustle, which the detector can't tell apart, both Cough fill

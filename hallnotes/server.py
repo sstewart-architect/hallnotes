@@ -43,7 +43,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from . import pipeline, measure, project, demo, limits, __version__
-from . import analysis, spectrum
+from . import analysis, similar, spectrum
 from .analysis import analyze
 from .preferences import (load_prefs, save_prefs, user_prefs_path, DEFAULT_PREFS, SOUND_PRESETS, load_sets, save_set,
                           delete_set, load_ui, save_ui, load_repair_presets, save_repair_preset,
@@ -841,6 +841,24 @@ def api_noise_range(req: RangeReq):
         x, sr = pipeline.load(str(src))
         r = analysis.noise_range(x, sr, *req.event)
     return dict(r, found=True) if r else {"found": False}
+
+
+@app.post("/api/similar")
+def api_similar(req: RangeReq):
+    """Find more like this: the noises the detector found that are shaped most like the one repaired from a to b
+    (similar.py), at most the preference similar_n of them within similar_max. Returns {ref: [t0, t1], found: [...]},
+    found being noise candidates with their distance, closest first."""
+    src = _safe(req.path)
+    ev = req.event
+    if len(ev) != 2 or not all(isinstance(v, (int, float)) for v in ev) or not 0 <= ev[0] < ev[1]:
+        raise HTTPException(400, "event must be [start, end] in seconds")
+    P = load_prefs(_prefs_path())
+    a = _analysis(src)
+    with _render_slot():   # it reads the whole recording: shares the render slots, like the other whole-piece tools
+        x, sr = pipeline.load(str(src))
+        ref, found = similar.similar(x, sr, ev, a["noise_candidates"] + a["more_candidates"],
+                                     n=int(P["similar_n"]), max_d=float(P["similar_max"]))
+    return {"ref": [round(ref[0], 3), round(ref[1], 3)], "found": found}
 
 
 @app.post("/api/verify")

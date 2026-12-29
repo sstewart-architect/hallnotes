@@ -961,6 +961,22 @@ def test_suggested_preset_from_the_noises_list(app):
     assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], c["t1"] + 0.05, 0.002)
 
 
+def test_find_more_like_this(app):
+    """Find more like this lists noises shaped like the repaired one under its card; Repair the same way copies the
+    repair (preset, Range, adjustments) onto one, with the same margins, and it then drops out of the list."""
+    app.js("S.cfg.repairs = [{ preset: 'click', events: [[14.9, 15.1]], enabled: true, below_hz: 9000, adjusted: true }]; refresh(); showTab('repairs')")
+    app.page.click("#tab-repairs .repair button:has-text('Find more like this')")
+    app.page.wait_for_selector("#tab-repairs .similar", timeout=60000)
+    app.js("S.similar.set(S.cfg.repairs[0], { ref: [14.95, 15.0], found: [{ t0: 30.0, t1: 30.05, guess: 'click or sharp attack', distance: 0.6 }] }); renderRepairs()")
+    row = app.page.locator("#tab-repairs .similar tr")
+    assert row.count() == 1 and "very alike" in row.inner_text()
+    row.locator("button:has-text('Repair the same way')").click()
+    r = app.js("S.cfg.repairs[1]")
+    assert r["preset"] == "click" and r["below_hz"] == 9000 and r["adjusted"]
+    assert near(r["events"][0][0], 29.95, 0.002) and near(r["events"][0][1], 30.15, 0.002)
+    assert "has a repair now" in app.page.locator("#tab-repairs .similar").first.inner_text()
+
+
 def test_start_fresh_keeps_repairs_when_ticked(app):
     """Start fresh with keep repairs ticked (the default) brings the repairs and the noises marked as not a noise into
     the new project, and nothing else; unticked, the new project has none."""

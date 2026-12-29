@@ -569,6 +569,17 @@ NOISE_EDGE = dict(rise_db=3.0, max_s=0.3)
 NOISE_SNIFF = dict(top_db=6.0, mid_db=7.0, low_db=7.0, flat=0.05, min_s=0.08)
 
 
+def band_rises(F):
+    """The level of each band the detector watches, and how far it jumps out from the second around it.
+
+    Technically: level is 10 log10 of each band's power per 10 ms frame (hi 1.5-12 kHz, hi4k above 4 kHz, low 30-150 Hz,
+    mid 300 Hz-3 kHz); rise is that minus its running median over 1 s. Returns (level, rise), dicts of arrays in dB.
+    """
+    level = {k: _db(F[k]) for k in ("hi", "hi4k", "low", "mid")}
+    rise = {k: v - median_filter(v, size=int(1.0 / HOP_S) + 1, mode="nearest") for k, v in level.items()}
+    return level, rise
+
+
 def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
     """Find events that may be noises, anywhere outside the applause (a cough before the detected music
     start is still in the master), and return the max_n most likely, in time order.
@@ -587,8 +598,7 @@ def noise_candidates(x, sr, F, lv, onset, end, in_app, max_n=15):
     Each candidate has t0, t1 (seconds), kind, guess (in words), rise_db, score, at_loud_peak, rank (1 = most likely a
     noise) and n (its number in time order). t0 and t1 reach over the noise's softer start and end (_grow).
     """
-    level = {k: _db(F[k]) for k in ("hi", "hi4k", "low", "mid")}
-    rise = {k: v - median_filter(v, size=int(1.0 / HOP_S) + 1, mode="nearest") for k, v in level.items()}
+    level, rise = band_rises(F)
     inside = ~in_app[:len(lv)]
     found = ((rise["hi"] > 6) & (F["flat_hi"] > 0.12)) | (rise["hi4k"] > 8) | (rise["low"] > 10)
     loud = _loudest_level(lv, onset, end, inside)
