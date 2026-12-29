@@ -139,7 +139,7 @@ textarea { width: 100%; background: var(--well); color: var(--muted); font: 12px
 .lg.rep { background: var(--repair); } .lg.cand { background: var(--accent-hover); } .lg.fixed { background: var(--ok); }
 .lg.false { background: var(--bad); }
 .lg.cand, .lg.fixed, .lg.false { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }   /* triangles, like the markers */
-#tab-noises tr.fixed td:first-child { box-shadow: inset 2px 0 0 var(--ok); } .fixed-tag { color: var(--ok); font-size: 12px; }
+#tab-noises tr.fixed td:first-child { box-shadow: inset 2px 0 0 var(--ok); } .fixed-tag { color: var(--ok); font-size: 12px; } .no-suggest { font-size: 12px; cursor: help; }
 #tab-noises tr.false td:first-child { box-shadow: inset 2px 0 0 var(--bad); } #tab-noises tr.false td:not(:last-child):not(.fp) { color: var(--muted); }
 #tab-noises td.fp { text-align: center; } .lg.trim { background: #4a443d; }
 .lg.line { width: 0; height: 12px; border-radius: 0; border-left: 2px dashed var(--noise); vertical-align: -2px; }

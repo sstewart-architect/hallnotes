@@ -10,7 +10,8 @@ GPL-3.0-or-later. Owner: Scott Allen Stewart (composer/violist, also does DevOps
   when refactoring (see "Null test").
 - `hallnotes/pipeline.py` cached stages: repair -> clean (room reduction + opening) -> finish. Config = JSON dict,
   ALL times are RAW-file seconds (the old master_piece.py used the trimmed timeline for fades/duck/music).
-- `hallnotes/analysis.py` measurements + structure + noise candidates. `hallnotes/recommend.py` rules -> suggestions;
+- `hallnotes/analysis.py` measurements + structure + noise candidates; `hallnotes/suggest.py` the repair preset suggested
+  for each (it also measures repairs for `tools/repair_eval.py`). `hallnotes/recommend.py` rules -> suggestions;
   `hallnotes/preferences.py` the targets and limits they use, sound profiles, and their files.
 - `hallnotes/update.py` which suggestions are new or changed since a project was saved (the project's "suggestions"
   record) and `hallnotes update`; app.js `newSuggestions` follows the same rules: keep them in step.

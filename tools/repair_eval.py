@@ -32,14 +32,12 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-from scipy.signal import stft
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hallnotes.dsp.repair import PRESETS, apply_repair  # noqa: E402
+from hallnotes.suggest import measure_repair as measure  # noqa: E402
 
-BANDS = [(80, 300), (300, 1500), (1500, 5000), (5000, 12000)]
 PAD = 3.0          # seconds read either side of an event
-NOISE_RISE = 6.0   # a band the noise raised by this much counts as a noise band
 FLAG_DB = 3.0
 
 # kind (word in the repair's note) -> preset the app would use for it
@@ -67,32 +65,6 @@ def shifted(entry, off):
     if e.get("windows"):
         e["windows"] = [[a - off, b - off] for a, b in e["windows"]]
     return e
-
-
-def band_env(x, sr, off):
-    f, t, Z = stft(x.mean(axis=1), sr, nperseg=512, noverlap=512 - 96)
-    P = np.abs(Z) ** 2
-    E = np.array([10 * np.log10(P[(f >= lo) & (f < hi)].sum(0) + 1e-20) for lo, hi in BANDS])
-    return t + off, E
-
-
-def measure(raw, rep, sr, off, ev, sur):
-    """left (dB above surroundings, noise bands) and cut (dB lowered, other bands) for one event."""
-    t, R = band_env(raw, sr, off)
-    _, Y = band_env(rep, sr, off)
-    k = (t >= ev[0]) & (t <= ev[1])
-    s = np.zeros_like(t, bool)
-    for a, b in sur:
-        s |= (t >= a) & (t <= b)
-    smooth = lambda v: np.convolve(v, np.ones(3) / 3, mode="same")
-    base = np.median(R[:, s], axis=1)
-    rise = np.array([smooth(R[i])[k].max() for i in range(len(BANDS))]) - base
-    noise = rise >= NOISE_RISE
-    left = np.array([smooth(Y[i])[k].max() for i in range(len(BANDS))]) - base
-    p = lambda M: 10 * np.log10(np.mean(10 ** (M[:, k] / 10), axis=1))
-    cut = p(R) - p(Y)
-    return (float(left[noise].max()) if noise.any() else None,
-            float(cut[~noise].max()) if (~noise).any() else 0.0, float(rise.max()))
 
 
 def cases_from(configs, truth):
