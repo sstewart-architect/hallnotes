@@ -356,11 +356,47 @@ function reconnectAudio() {
   }, { once: true });
   pl.addEventListener("error", done, { once: true });
 }
+// ---------- WebKit's leftover sound after a jump ----------
+// In plain words: in Safari and the Mac app (both WebKit), after the player jumps to another place, the live chain
+// first plays up to 1.5 s of what was playing before the jump, while the playhead already moves at the new place.
+// Unplugging and plugging the player back in doesn't clear it; a fresh player does. So, in WebKit only, a jump
+// replaces the player with a copy at the new place, plugged into the same chain.
+// Technically: measured with an AnalyserNode after the level, on Playwright's WebKit: a seek, paused or playing, gave
+// 0.7-1.5 s of the previous position's sound; Chrome gave the new position's at once. A media element can feed only
+// one source node, so freshPlayer makes a new element (cloneNode, same src), a new MediaElementSource in the same
+// AudioContext connected to the chain's first node, and sets the player's listeners up again (setupPlayer, setupEq,
+// setupMeters), as reconnectAudio does but without a new context. It runs just after the seek, so the code that seeked
+// has also called play() by then, and the copy plays if the old one was.
+const WEBKIT_STALE = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg/.test(navigator.userAgent);
+function freshPlayer() {
+  if (!LIVE.ctx || LIVE.rebuilding || LIVE.ctx.state === "closed") return;
+  const old = $("#player"), src = old.getAttribute("src");
+  if (!src) return;
+  LIVE.rebuilding = true;
+  const t = old.currentTime, playing = !old.paused;
+  old.pause();
+  const pl = old.cloneNode(false);
+  pl.volume = old.volume; pl.muted = old.muted;
+  old.replaceWith(pl); old.removeAttribute("src"); old.load();
+  try { LIVE.src.disconnect(); } catch (e) { /* already */ }
+  LIVE.src = LIVE.ctx.createMediaElementSource(pl);
+  LIVE.src.connect(LIVE.eq || LIVE.nodes[0] || LIVE.level);
+  setupPlayer(); setupEq(); setupMeters();
+  const done = () => { LIVE.rebuilding = false; };
+  pl.addEventListener("loadedmetadata", () => {
+    S.codeSeek = Date.now();                    // keeping the place: not a seek by the user
+    pl.currentTime = Math.min(t, Math.max(0, pl.duration - 0.05));
+    if (playing) play(pl);
+    pl.addEventListener("seeked", done, { once: true });
+  }, { once: true });
+  pl.addEventListener("error", done, { once: true });
+}
 function setupEq() {
   const pl = $("#player");
   // A new sound in the player (a variant, a clip) may have its own EQ; and the browser starts audio only after a click.
   pl.addEventListener("loadstart", () => liveEq());
   pl.addEventListener("play", () => { wakeAudio(); liveEq(true); });
+  if (WEBKIT_STALE) pl.addEventListener("seeking", () => { if (!LIVE.rebuilding) setTimeout(freshPlayer, 0); });
 }
 function setupAudioOutput() {
   let timer = 0;

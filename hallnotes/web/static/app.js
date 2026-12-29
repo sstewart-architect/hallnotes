@@ -1233,13 +1233,16 @@ function showNewRepair(r) {
   if (i < 0) return;
   S.hiRepair = i; drawWave();
   const card = document.querySelector(`#tab-repairs .repair[data-i="${i}"]`);
-  if (!card) return;
+  if (card) toPanelTop(card);
+}
+// Scroll the side panel so that el is at its top, just under the tabs, and light it up for a moment.
+function toPanelTop(el) {
   const R = $(".right");
   if (getComputedStyle(R).position === "sticky") {   // the panel scrolls on its own: move it, not the page
     const tabs = R.querySelector(".tabs");
-    R.scrollTop += card.getBoundingClientRect().top - R.getBoundingClientRect().top - (tabs ? tabs.offsetHeight : 0) - 8;
-  } else card.scrollIntoView({ block: "start" });   // a narrow window: the panel is under the waveform
-  card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 1500);
+    R.scrollTop += el.getBoundingClientRect().top - R.getBoundingClientRect().top - (tabs ? tabs.offsetHeight : 0) - 8;
+  } else el.scrollIntoView({ block: "start" });   // a narrow window: the panel is under the waveform
+  el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1500);
 }
 // Show a repair's card in the Repairs tab, from a click on its number on the waveform, and light it up.
 function focusRepair(i) {
@@ -1679,8 +1682,12 @@ function spectro(r, out) {
 
 // ---------- noise candidates ----------
 const gainToMaster = () => (S.cfg.target_lufs ?? -19) - (S.a.lufs_music ?? S.a.lufs_file);
-function auditionCandidate(c) {
+// Play a noise candidate: 3 s around it, at master gain, lit up in the Noises tab. From its triangle on the waveform
+// (show), its row is also brought to the top of the panel; from the row's own Play button the list stays where it is.
+function auditionCandidate(c, show = false) {
   S.hlCand = c; renderNoises(); showTab("noises");
+  const row = show && document.querySelector("#tab-noises tr.hl");
+  if (row) toPanelTop(row);
   const m = (c.t0 + c.t1) / 2;
   playClip(m - 1.5, m + 1.5, gainToMaster());
 }

@@ -961,6 +961,38 @@ def test_suggested_preset_from_the_noises_list(app):
     assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], c["t1"] + 0.05, 0.002)
 
 
+def test_fresh_player_keeps_place_and_chain(app):
+    """freshPlayer (used in WebKit after a jump, so its leftover sound isn't played) swaps in a new player at the same
+    place, still playing, plugged into the same chain: the meter keeps hearing it."""
+    app.js("playFrom(20)")
+    app.page.wait_for_function("!$('#player').paused && $('#player').currentTime > 20.2", timeout=20000)
+    app.js("window._old = $('#player'); window._ctx = LIVE.ctx; freshPlayer()")
+    app.page.wait_for_function("$('#player') !== window._old && !LIVE.rebuilding && !$('#player').paused", timeout=20000)
+    assert app.js("LIVE.ctx === window._ctx && $('#player').currentTime >= 20")
+    app.js("window._heard = METER.heard")
+    app.page.wait_for_function("METER.heard > window._heard", timeout=5000)
+    app.pause()
+
+
+def test_click_a_noise_triangle(app):
+    """Pressing a noise's triangle at the top of the waveform plays that noise, even zoomed out and with the mouse
+    moving a little; a press elsewhere that moves a few pixels is still a click, which selects 20 s."""
+    app.js("S.view = [0, S.a.duration]; S.hlCand = null; drawWave()")
+    c = app.js("S.a.noise_candidates[0]")
+    box = app.page.locator("#wave").bounding_box()
+    x = box["x"] + app.js(f"timeToX({(c['t0'] + c['t1']) / 2})")
+    app.page.mouse.move(x + 3, box["y"] + 6)
+    app.page.mouse.down(); app.page.mouse.move(x + 5, box["y"] + 7); app.page.mouse.up()
+    assert app.js("S.hlCand && S.hlCand.t0") == c["t0"]
+    assert app.js("S.tab") == "noises" and app.page.locator("#tab-noises tr.hl").count() == 1
+    app.pause()
+    far = box["x"] + app.js("timeToX(2.0)")
+    app.page.mouse.move(far, box["y"] + box["height"] / 2)
+    app.page.mouse.down(); app.page.mouse.move(far + 2, box["y"] + box["height"] / 2); app.page.mouse.up()
+    sel = app.js("S.sel")
+    assert sel and near(sel[1] - sel[0], 20, 0.5)
+
+
 def test_find_more_like_this(app):
     """Find more like this lists noises shaped like the repaired one under its card; Repair the same way copies the
     repair (preset, Range, adjustments) onto one, with the same margins, and it then drops out of the list."""

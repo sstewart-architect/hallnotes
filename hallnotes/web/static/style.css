@@ -249,6 +249,7 @@ tr.hl td { background: var(--accent-wash); }
 .ok { color: var(--ok); } .bad { color: var(--bad); }
 .repair { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface-alt); }
 .repair:hover, .repair.flash { border-color: var(--repair); }
+#tab-noises tr td { transition: background .4s; } #tab-noises tr.flash td { background: var(--accent-dim); }
 .repair .rnum { display: inline-block; min-width: 1.6em; padding: 0 4px; border-radius: 4px; text-align: center;
   background: rgba(0,0,0,.35); font-size: 12px; }
 .repair img, .spec img { width: 100%; border-radius: 4px; margin-top: 6px; }
