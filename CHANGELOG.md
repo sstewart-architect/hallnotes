@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **No leftover sound after a jump, in the Mac app and Safari.** After a double-click elsewhere on the waveform,
+  paused or playing, up to 1.5 s of what was playing before could be heard first while the playhead was already at
+  the new place. WebKit kept that sound in the player's link to the live EQ; Hallnotes now gives the player a fresh
+  link at each jump there. A jump starts after about 0.2 s of silence instead.
 - **Clicking a noise's triangle on the waveform works when zoomed out.** It played the noise only if the mouse
   didn't move at all between press and release, since any movement of more than 0.05 s counted as a selection, and
   zoomed out that is less than a pixel. A triangle now plays its noise as soon as it is pressed, like a repair's

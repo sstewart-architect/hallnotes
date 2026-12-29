@@ -961,6 +961,19 @@ def test_suggested_preset_from_the_noises_list(app):
     assert near(r["events"][0][0], c["t0"] - 0.05, 0.002) and near(r["events"][0][1], c["t1"] + 0.05, 0.002)
 
 
+def test_fresh_player_keeps_place_and_chain(app):
+    """freshPlayer (used in WebKit after a jump, so its leftover sound isn't played) swaps in a new player at the same
+    place, still playing, plugged into the same chain: the meter keeps hearing it."""
+    app.js("playFrom(20)")
+    app.page.wait_for_function("!$('#player').paused && $('#player').currentTime > 20.2", timeout=20000)
+    app.js("window._old = $('#player'); window._ctx = LIVE.ctx; freshPlayer()")
+    app.page.wait_for_function("$('#player') !== window._old && !LIVE.rebuilding && !$('#player').paused", timeout=20000)
+    assert app.js("LIVE.ctx === window._ctx && $('#player').currentTime >= 20")
+    app.js("window._heard = METER.heard")
+    app.page.wait_for_function("METER.heard > window._heard", timeout=5000)
+    app.pause()
+
+
 def test_click_a_noise_triangle(app):
     """Pressing a noise's triangle at the top of the waveform plays that noise, even zoomed out and with the mouse
     moving a little; a press elsewhere that moves a few pixels is still a click, which selects 20 s."""
