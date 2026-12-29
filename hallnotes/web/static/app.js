@@ -1371,7 +1371,10 @@ function renderRepairs() {
         h("button", { class: "small", onclick: () => { S.view = [Math.max(0, ev[0] - 2), Math.min(S.a.duration, ev[1] + 2)]; S.sel = [Math.max(0, ev[0] - 1.5), Math.min(S.a.duration, ev[1] + 1.5)]; updateSel(); drawWave(); } }, "Zoom"),
         h("button", { class: "small", title: "Add a second repair on the same span, run after this one on what it left. For example: this one broad, then a second limited to the noise's pitch under Adjust.",
           onclick: () => repairAgain(i) }, "Repair again here"),
+        h("button", { class: "small", title: "List other noises in the recording shaped like this one, to repair them the same way",
+          onclick: () => findMore(i) }, "Find more like this"),
         h("button", { class: "small", onclick: () => { S.cfg.repairs.splice(i, 1); refresh(); } }, "Remove")),
+      similarList(r),
       out));
   });
   if (!(S.cfg.repairs || []).length) el.append(h("p", { class: "muted" }, "No repairs. Add one from a selection, or from the Noises tab."));
@@ -1504,6 +1507,48 @@ function adjustPanel(r, i) {
         onclick: (e) => proposeRepairPreset(r, e.target.closest(".repair").querySelector(".adjust-out")) }, "Propose to Hallnotes") : null),
     S.savingPreset === r ? savePresetForm(r) : null,
     h("div", { class: "adjust-out" }));
+}
+// ---------- find more like this ----------
+// Find more like this: the noises the detector found that are shaped most like the one this repair is on (similar.py:
+// which bands jump out and by how much, how noisy, how long), listed under its card. Repair the same way copies this
+// repair (preset, Range, adjustments) onto that noise, with the same margins around it. The list stays until the
+// page is reloaded; a noise drops out of it once it has a repair.
+async function findMore(i) {
+  const r = S.cfg.repairs[i];
+  await busy("Looking for noises like this one…", async () => {
+    const res = await api("/api/similar", { path: S.path, event: r.events[0] });
+    S.similar = S.similar || new WeakMap();
+    S.similar.set(r, res);
+    renderRepairs();
+  });
+}
+const alike = (d) => d < 1 ? "very alike" : d < 1.8 ? "alike" : "somewhat alike";
+function similarList(r) {
+  const res = S.similar && S.similar.get(r);
+  if (!res) return null;
+  const found = res.found.filter((c) => !hasRepair(c));
+  if (!found.length) return h("p", { class: "muted similar" }, res.found.length ? "Every noise found like this one has a repair now." :
+    "No other noise shaped like this one. Only noises the detector found are compared: for one it missed, select it on the waveform and click Add repair here.");
+  return h("div", { class: "similar" },
+    h("p", { class: "muted" }, `${found.length} noise${found.length > 1 ? "s" : ""} shaped like this one, most alike first. Listen to each before repairing it.`),
+    h("table", {}, ...found.map((c) => h("tr", {},
+      h("td", { class: "num" }, fmt(c.t0)),
+      h("td", { title: `Distance ${c.distance}: 0 is the same shape, 1 about one step of 6 dB in one band, a doubled length or a clear change in noisiness` }, alike(c.distance)),
+      h("td", {}, c.guess),
+      h("td", {}, h("div", { class: "row" },
+        h("button", { class: "small", onclick: () => { const m = (c.t0 + c.t1) / 2; playClip(m - 1.5, m + 1.5, gainToMaster()); } }, "Play"),
+        h("button", { class: "small", onclick: () => repairSameWay(r, res.ref, c) }, "Repair the same way")))))));
+}
+function repairSameWay(r, ref, c) {
+  const [a, b] = r.events[0];
+  let ev = [c.t0 - (ref[0] - a), c.t1 + (b - ref[1])];
+  if (!(ev[1] > ev[0])) ev = [c.t0 - 0.05, c.t1 + 0.05];
+  const copy = JSON.parse(JSON.stringify(r));
+  copy.events = [[r3(Math.max(0, ev[0])), r3(Math.min(S.a.duration, ev[1]))]];
+  copy.enabled = true;
+  S.cfg.repairs.push(copy);
+  S.cfg.repairs.sort((x, y) => x.events[0][0] - y.events[0][0]);
+  refresh();
 }
 // ---------- the pitch range of a noise ----------
 // Set range to the noise: asks where in pitch the noise between the repair's start and end stands out from the sound

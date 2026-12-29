@@ -51,6 +51,10 @@ DEFAULT_PREFS = {
     "auto_timing": False,
     "ride": None,                  # {"thr_db": -26, "ratio": 1.8}: downward-only ride, keeps quiet parts, lowers peaks
     "noise_list_first": 15,        # the Noises tab lists this many likeliest noises, and Show more adds as many again
+    # Find more like this (a repair card) lists at most similar_n noises whose shape is within similar_max of the repaired
+    # one (similar.py: 1 is about one step of 6 dB in one band, a doubled length or a clear change in noisiness).
+    "similar_n": 10,
+    "similar_max": 2.5,
     # The suggested hall (Settings > Reverb > Hall) matches the recording's own decay. It is "fairly sure" with at least
     # room_falls_sure measured falls whose pitches agree within room_band_spread (a fraction), "less sure" from
     # room_falls_least, and below that not measured (Concert hall is suggested). On four approved concert recordings two
@@ -81,6 +85,8 @@ PREF_SPEC = {
     "auto_timing": ("bool",),
     "ride": ("ride",),
     "noise_list_first": ("num", 5, 100),
+    "similar_n": ("num", 1, 50),
+    "similar_max": ("num", 0.5, 10.0),
     "room_falls_sure": ("num", 10, 2000),
     "room_falls_least": ("num", 1, 1000),
     "room_band_spread": ("num", 0.05, 1.0),
