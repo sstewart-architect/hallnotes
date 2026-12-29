@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.8.7](https://github.com/sstewart-architect/hallnotes/releases/tag/v0.8.7) · 2026-12-29
+
+A suggested repair for each noise, Find more like this, and steadier clicking and playing on the waveform.
+
 - **No leftover sound after a jump, in the Mac app and Safari.** After a double-click elsewhere on the waveform,
   paused or playing, up to 1.5 s of what was playing before could be heard first while the playhead was already at
   the new place. WebKit kept that sound in the player's link to the live EQ; Hallnotes now gives the player a fresh

@@ -40,6 +40,7 @@ Where it is heading:
       Start fresh can keep repairs; a repair keeps its Range when its preset changes
 - [x] 0.8.5: playback follows a change of speakers or earphones (AirPods), with a No sound? Reconnect button
 - [x] 0.8.6: the live EQ runs in the audio thread, so moving a fader while playing no longer raises the pitch
+- [x] 0.8.7: a suggested repair preset for each noise, Find more like this, noise triangles that play on press, and no leftover sound after a jump in the Mac app
 
 ## 0.7
 - [x] An EQ tab for each piece, separate from sound profiles: low cut, five faders with adjustable frequencies, a
@@ -120,10 +121,10 @@ Where it is heading:
 - [ ] Calibrate the detectors on more recordings (other ensembles and halls) ([#5](https://github.com/sstewart-architect/hallnotes/issues/5))
 - [ ] Performer credits for the showcase clips
 - [ ] Drag the music start, music end and applause duck lines on the waveform, as for repairs and the noise sample ([#34](https://github.com/sstewart-architect/hallnotes/issues/34))
-- [ ] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
+- [x] Repair suggestions: pick the preset from the candidate's measurements (band, duration, pitched or not) ([#38](https://github.com/sstewart-architect/hallnotes/issues/38))
 - [ ] Gap fill for destroyed audio (dropouts / digital corruption)
 - [ ] Read markers or a cue list from a DAW for the music start, the end and the noises
-- [ ] Repairs: find more noises like one you marked ([#64](https://github.com/sstewart-architect/hallnotes/issues/64))
+- [x] Repairs: find more noises like one you marked ([#64](https://github.com/sstewart-architect/hallnotes/issues/64))
 - [x] An installable DMG for the Mac app (drag to Applications), with a small ffmpeg built from source
 - [x] DMGs built by GitHub Actions for each tagged version, for Intel and Apple Silicon, attached to the release
       (GitHub's Intel runners end with macOS 15 in fall 2027: [#107](https://github.com/sstewart-architect/hallnotes/issues/107))
