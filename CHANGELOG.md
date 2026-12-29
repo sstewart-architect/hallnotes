@@ -5,7 +5,8 @@
 - **Clicking a noise's triangle on the waveform works when zoomed out.** It played the noise only if the mouse
   didn't move at all between press and release, since any movement of more than 0.05 s counted as a selection, and
   zoomed out that is less than a pixel. A triangle now plays its noise as soon as it is pressed, like a repair's
-  number, with a pointer over it, and a click elsewhere is counted in pixels.
+  number, with a pointer over it, and brings that noise's row to the top of the Noises tab. A click elsewhere is
+  counted in pixels.
 - **Find more like this.** A repair card's new button lists the other noises shaped like the one it repairs, most alike
   first, each with Play and **Repair the same way**, which copies the repair onto it, with its preset, Range and
   adjustments. For one person coughing through a concert, repair one cough and find the rest. The preferences file's

@@ -971,6 +971,7 @@ def test_click_a_noise_triangle(app):
     app.page.mouse.move(x + 3, box["y"] + 6)
     app.page.mouse.down(); app.page.mouse.move(x + 5, box["y"] + 7); app.page.mouse.up()
     assert app.js("S.hlCand && S.hlCand.t0") == c["t0"]
+    assert app.js("S.tab") == "noises" and app.page.locator("#tab-noises tr.hl").count() == 1
     app.pause()
     far = box["x"] + app.js("timeToX(2.0)")
     app.page.mouse.move(far, box["y"] + box["height"] / 2)

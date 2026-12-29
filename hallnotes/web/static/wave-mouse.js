@@ -53,7 +53,7 @@ function pressWave(e) {
   const tag = hitTag(e);
   if (tag) { focusRepair(tag.ris[0]); return; }   // a click on a number: its card in the Repairs tab
   const mark = hitMarker(e);
-  if (mark) { auditionCandidate(mark); S.sel = null; updateSel(); drawWave(); return; }   // a noise's triangle: hear it
+  if (mark) { auditionCandidate(mark, true); S.sel = null; updateSel(); drawWave(); return; }   // a noise's triangle: hear it
   const x = mouseX(e), hit = hitRegionEdge(x);
   if (hit) W.edgeDrag = { ...hit, x0: x, from: regionPair(hit)[hit.edge], moved: false };
   else startSelecting(xToTime(x));
